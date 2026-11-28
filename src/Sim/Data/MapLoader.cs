@@ -1,0 +1,356 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Rts.Sim.GameWorld;
+
+namespace Rts.Sim.Data
+{
+    /// <summary>
+    /// Načte HERNÍ vrstvu mapy z textového souboru (<c>data/maps/*.map</c>)
+    /// a zvaliduje ji. Při chybě vyhodí <see cref="GameDataException"/>
+    /// se seznamem chyb (soubor:řádek: popis).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Sekce, které čte: <c>[map]</c> (název, rozměry, počet hráčů),
+    /// <c>[starts]</c>, <c>[deposits]</c>, <c>[terrain]</c>.
+    /// Každou sekci <c>[visual.*]</c> (grafická vrstva) PŘESKOČÍ bez čtení –
+    /// ani nekontroluje, jestli je platná (CLAUDE.md, sekce 4: simulace grafickou
+    /// vrstvu nenačítá vůbec). Grafiku načítá prezentace přes <see cref="MapSurfaceLoader"/>.
+    /// </para>
+    /// <para>
+    /// Načítání není součástí simulačního kroku – soubory a výjimky jsou tu v pořádku.
+    /// </para>
+    /// </remarks>
+    public static class MapLoader
+    {
+        /// <summary>Přípona souborů map.</summary>
+        public const string MapExtension = ".map";
+
+        /// <summary>Sekce s hlavičkou mapy.</summary>
+        public const string HeaderSection = "map";
+
+        /// <summary>Sekce se startovními pozicemi hráčů.</summary>
+        public const string StartsSection = "starts";
+
+        /// <summary>Sekce s ložisky surovin.</summary>
+        public const string DepositsSection = "deposits";
+
+        /// <summary>Sekce s mřížkou terénu.</summary>
+        public const string TerrainSection = "terrain";
+
+        /// <summary>
+        /// Nejvýš tolik chyb se ohlásí z jedné mřížky (rozbitá mapa 1024 × 1024
+        /// by jinak vyrobila milion stejných hlášek a skutečná příčina by se ztratila).
+        /// </summary>
+        public const int MaxReportedGridErrors = MapTextReader.MaxGridErrors;
+
+        /// <summary>Klíče povolené v sekci [map].</summary>
+        private static readonly string[] HeaderKeys = { "name", "width", "height", "players" };
+
+        /// <summary>Sekce, které herní vrstva zná (ostatní mimo <c>visual.*</c> jsou chyba – překlep).</summary>
+        private static readonly string[] GameSections = { HeaderSection, StartsSection, DepositsSection, TerrainSection };
+
+        /// <summary>Počet slov na řádku [starts]: hráč x y.</summary>
+        private const int StartWords = 3;
+
+        /// <summary>Počet slov na řádku [deposits]: surovina x y množství.</summary>
+        private const int DepositWords = 4;
+
+        /// <summary>
+        /// Načte mapu ze souboru. V chybových hláškách je jen název souboru.
+        /// </summary>
+        /// <exception cref="FileNotFoundException">Když soubor neexistuje.</exception>
+        /// <exception cref="GameDataException">Když mapa obsahuje chyby.</exception>
+        public static Map Load(string path, GameData data)
+        {
+            if (!File.Exists(path))
+            {
+                throw new FileNotFoundException("Soubor mapy neexistuje: " + path, path);
+            }
+
+            return Parse(File.ReadAllText(path), Path.GetFileName(path), data);
+        }
+
+        /// <summary>
+        /// Načte mapu z textu (testy, generátory, editor map).
+        /// </summary>
+        /// <param name="text">Obsah souboru mapy.</param>
+        /// <param name="source">Název pro chybové hlášky.</param>
+        /// <param name="data">Herní data (typy terénu, suroviny).</param>
+        /// <exception cref="GameDataException">Když mapa obsahuje chyby.</exception>
+        public static Map Parse(string text, string source, GameData data)
+        {
+            var errors = new DataErrorList();
+
+            // Sekce visual.* se zahodí už při dělení – simulace z nich nedrží ani řádek.
+            List<MapTextSection> sections = MapTextReader.Split(
+                text,
+                source,
+                errors,
+                name => !name.StartsWith(MapTextReader.VisualSectionPrefix, StringComparison.Ordinal));
+
+            foreach (MapTextSection section in sections)
+            {
+                if (Array.IndexOf(GameSections, section.Name) < 0)
+                {
+                    errors.Add(MapTextReader.Location(source, section.HeaderLine), "neznámá sekce [" + section.Name + "] (grafické sekce musí začínat \"visual.\").");
+                }
+            }
+
+            MapTextSection? header = Find(sections, HeaderSection, source, errors);
+            MapTextSection? starts = Find(sections, StartsSection, source, errors);
+            MapTextSection? deposits = Find(sections, DepositsSection, source, errors);
+            MapTextSection? terrain = Find(sections, TerrainSection, source, errors);
+
+            // Bez platné hlavičky (rozměry) nemá smysl číst zbytek – každý řádek
+            // terénu by hlásil „špatná šířka“.
+            if (header == null || !TryReadHeader(header, source, errors, out string name, out int width, out int height, out int players))
+            {
+                errors.ThrowIfAny();
+                throw new InvalidOperationException("Chybná hlavička bez chyby – chyba v kódu.");
+            }
+
+            byte[]? terrainData = terrain == null ? null : ReadTerrain(terrain, width, height, data.Movement, source, errors);
+            List<TileCoord> startPositions = starts == null ? new List<TileCoord>() : ReadStarts(starts, width, height, players, source, errors);
+            List<MapDeposit> depositList = deposits == null ? new List<MapDeposit>() : ReadDeposits(deposits, width, height, data, source, errors);
+
+            errors.ThrowIfAny();
+            return new Map(name, width, height, terrainData!, startPositions, depositList, data.Movement);
+        }
+
+        /// <summary>Najde povinnou sekci; když chybí, zapíše chybu.</summary>
+        private static MapTextSection? Find(List<MapTextSection> sections, string name, string source, DataErrorList errors)
+        {
+            foreach (MapTextSection section in sections)
+            {
+                if (section.Name == name)
+                {
+                    return section;
+                }
+            }
+
+            errors.Add(source, "chybí povinná sekce [" + name + "].");
+            return null;
+        }
+
+        /// <summary>
+        /// Přečte [map]: název, rozměry (validace 128 až 1024 na stranu) a počet hráčů.
+        /// </summary>
+        private static bool TryReadHeader(
+            MapTextSection header,
+            string source,
+            DataErrorList errors,
+            out string name,
+            out int width,
+            out int height,
+            out int players)
+        {
+            int before = errors.Count;
+            Dictionary<string, KeyValuePair<int, string>> values = MapTextReader.ReadKeyValues(header, source, errors);
+
+            // Kontrola neznámých klíčů (překlep „widht“) – pořadí hlášek podle řádků v souboru.
+            foreach (KeyValuePair<int, string> line in header.Lines)
+            {
+                int separator = line.Value.IndexOf('=');
+                if (separator > 0 && !MapTextReader.IsBlankOrComment(line.Value))
+                {
+                    string key = line.Value.Substring(0, separator).Trim();
+                    if (Array.IndexOf(HeaderKeys, key) < 0)
+                    {
+                        errors.Add(MapTextReader.Location(source, line.Key), "[map]: neznámý klíč \"" + key + "\" (povoleno: " + string.Join(", ", HeaderKeys) + ").");
+                    }
+                }
+            }
+
+            name = values.TryGetValue("name", out KeyValuePair<int, string> nameEntry) ? nameEntry.Value : string.Empty;
+            if (name.Length == 0)
+            {
+                errors.Add(MapTextReader.Location(source, header.HeaderLine), "[map]: chybí název mapy (name = …).");
+            }
+
+            bool hasWidth = MapTextReader.TryReadInt(values, "width", header, source, errors, out width);
+            bool hasHeight = MapTextReader.TryReadInt(values, "height", header, source, errors, out height);
+            bool hasPlayers = MapTextReader.TryReadInt(values, "players", header, source, errors, out players);
+
+            if (hasWidth && !Map.IsValidSide(width))
+            {
+                errors.Add(MapTextReader.Location(source, values["width"].Key), SizeError("šířka", width));
+            }
+
+            if (hasHeight && !Map.IsValidSide(height))
+            {
+                errors.Add(MapTextReader.Location(source, values["height"].Key), SizeError("výška", height));
+            }
+
+            if (hasPlayers && (players < 1 || players > Map.MaxPlayers))
+            {
+                errors.Add(MapTextReader.Location(source, values["players"].Key), "počet hráčů " + players + " je mimo rozsah 1 až " + Map.MaxPlayers + ".");
+            }
+
+            return errors.Count == before;
+        }
+
+        private static string SizeError(string what, int value)
+        {
+            return what + " mapy " + value + " je mimo povolený rozsah " + Map.MinSideTiles + " až " + Map.MaxSideTiles + " dlaždic.";
+        }
+
+        /// <summary>
+        /// Přečte mřížku terénu a převede znaky na indexy typů terénu.
+        /// </summary>
+        /// <remarks>
+        /// VÝKON: závisí na velikosti mapy – projde každou dlaždici jednou
+        /// (1024 × 1024 ≈ 1 milion znaků). Běží jen při načtení mapy.
+        /// </remarks>
+        private static byte[]? ReadTerrain(MapTextSection section, int width, int height, MovementRules movement, string source, DataErrorList errors)
+        {
+            List<KeyValuePair<int, string>>? rows = MapTextReader.ReadGrid(section, width, height, source, errors);
+            if (rows == null)
+            {
+                return null;
+            }
+
+            var terrain = new byte[width * height];
+            int reported = 0;
+            for (int y = 0; y < height; y++)
+            {
+                string row = rows[y].Value;
+                for (int x = 0; x < width; x++)
+                {
+                    if (movement.TryGetTerrainBySymbol(row[x], out int terrainIndex))
+                    {
+                        terrain[y * width + x] = (byte)terrainIndex;
+                    }
+                    else if (reported < MapTextReader.MaxGridErrors)
+                    {
+                        errors.Add(
+                            MapTextReader.Location(source, rows[y].Key),
+                            "[terrain]: neznámý znak terénu \"" + row[x] + "\" na dlaždici [" + x + ", " + y + "] (znaky jsou v " + GameDataLoader.MovementFile + ").");
+                        reported++;
+                    }
+                }
+            }
+
+            return terrain;
+        }
+
+        /// <summary>
+        /// Přečte [starts]: řádky „hráč x y“. Každý hráč 0 … players−1 právě jednou.
+        /// </summary>
+        private static List<TileCoord> ReadStarts(MapTextSection section, int width, int height, int players, string source, DataErrorList errors)
+        {
+            var byPlayer = new TileCoord?[Math.Max(players, 0)];
+            foreach (KeyValuePair<int, string> line in section.Lines)
+            {
+                string[] words = MapTextReader.SplitWords(line.Value);
+                if (words.Length == 0)
+                {
+                    continue;
+                }
+
+                string location = MapTextReader.Location(source, line.Key);
+                if (words.Length != StartWords
+                    || !MapTextReader.TryParseInt(words[0], out int player)
+                    || !MapTextReader.TryParseInt(words[1], out int x)
+                    || !MapTextReader.TryParseInt(words[2], out int y))
+                {
+                    errors.Add(location, "[starts]: očekáváno \"hráč x y\" (tři celá čísla).");
+                    continue;
+                }
+
+                if (player < 0 || player >= players)
+                {
+                    errors.Add(location, "[starts]: hráč " + player + " neexistuje (hráči 0 až " + (players - 1) + ").");
+                }
+                else if (byPlayer[player] != null)
+                {
+                    errors.Add(location, "[starts]: hráč " + player + " má startovní pozici dvakrát.");
+                }
+                else if (x < 0 || y < 0 || x >= width || y >= height)
+                {
+                    errors.Add(location, "[starts]: pozice [" + x + ", " + y + "] je mimo mapu.");
+                }
+                else
+                {
+                    byPlayer[player] = new TileCoord(x, y);
+                }
+            }
+
+            var result = new List<TileCoord>(byPlayer.Length);
+            for (int player = 0; player < byPlayer.Length; player++)
+            {
+                if (byPlayer[player] is TileCoord start)
+                {
+                    result.Add(start);
+                }
+                else
+                {
+                    errors.Add(MapTextReader.Location(source, section.HeaderLine), "[starts]: chybí startovní pozice hráče " + player + ".");
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Přečte [deposits]: řádky „surovina x y množství“. Surovina musí
+        /// existovat v <c>resources.json</c>, na jedné dlaždici nejvýš jedno ložisko.
+        /// </summary>
+        private static List<MapDeposit> ReadDeposits(MapTextSection section, int width, int height, GameData data, string source, DataErrorList errors)
+        {
+            var result = new List<MapDeposit>();
+
+            // HashSet jen pro test „už tu ložisko je?“ – neiteruje se přes něj.
+            var occupied = new HashSet<TileCoord>();
+            var resourceIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ResourceDef resource in data.Resources)
+            {
+                resourceIds.Add(resource.Id);
+            }
+
+            foreach (KeyValuePair<int, string> line in section.Lines)
+            {
+                string[] words = MapTextReader.SplitWords(line.Value);
+                if (words.Length == 0)
+                {
+                    continue;
+                }
+
+                string location = MapTextReader.Location(source, line.Key);
+                if (words.Length != DepositWords
+                    || !MapTextReader.TryParseInt(words[1], out int x)
+                    || !MapTextReader.TryParseInt(words[2], out int y)
+                    || !MapTextReader.TryParseInt(words[3], out int amount))
+                {
+                    errors.Add(location, "[deposits]: očekáváno \"surovina x y množství\".");
+                    continue;
+                }
+
+                var tile = new TileCoord(x, y);
+                if (!resourceIds.Contains(words[0]))
+                {
+                    errors.Add(location, "[deposits]: neznámá surovina \"" + words[0] + "\" (viz " + GameDataLoader.ResourcesFile + ").");
+                }
+                else if (x < 0 || y < 0 || x >= width || y >= height)
+                {
+                    errors.Add(location, "[deposits]: pozice " + tile + " je mimo mapu.");
+                }
+                else if (amount < 1 || amount > DataLimits.MaxResourceAmount)
+                {
+                    errors.Add(location, "[deposits]: množství " + amount + " je mimo rozsah 1 až " + DataLimits.MaxResourceAmount + ".");
+                }
+                else if (!occupied.Add(tile))
+                {
+                    errors.Add(location, "[deposits]: na dlaždici " + tile + " už ložisko je.");
+                }
+                else
+                {
+                    result.Add(new MapDeposit(words[0], tile, amount));
+                }
+            }
+
+            return result;
+        }
+    }
+}

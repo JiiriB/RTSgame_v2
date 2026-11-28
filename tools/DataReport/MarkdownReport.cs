@@ -60,7 +60,7 @@ namespace Rts.Tools.DataReport
             string[] header =
             {
                 "Jednotka", "Role", "Cena", "Výroba", "Pop", "HP", "Regen/s", "Brnění",
-                "Poškození", "Dosah", "Cooldown", "DPS", "Rychlost/s", "Poloměr", "Vidění", "Těžba/s", "Nosnost",
+                "Poškození", "Dosah", "Cooldown", "DPS", "Pohyb", "Rychlost/s", "Poloměr", "Vidění", "Těžba/s", "Nosnost",
             };
             AppendRow(text, header);
             AppendSeparator(text, header.Length);
@@ -84,6 +84,7 @@ namespace Rts.Tools.DataReport
                         Format(unit.AttackRange),
                         Seconds(unit.AttackCooldown),
                         Format(Fix.FromInt(unit.Damage * Simulation.TicksPerSecond) / unit.AttackCooldown),
+                        unit.MovementType,
                         Format(unit.MoveSpeed * Simulation.TicksPerSecond),
                         Format(unit.CollisionRadius),
                         Format(unit.SightRange),

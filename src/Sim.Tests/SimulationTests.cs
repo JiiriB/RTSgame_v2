@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Rts.Sim.Commands;
 using Rts.Sim.Core;
 using Rts.Sim.GameWorld;
+using Rts.Sim.Tests.Support;
 using Xunit;
 
 namespace Rts.Sim.Tests
@@ -18,7 +19,7 @@ namespace Rts.Sim.Tests
         [Fact]
         public void Step_AdvancesTick()
         {
-            var simulation = new Simulation(1);
+            var simulation = new Simulation(1, TestMaps.OpenLand);
             simulation.Step(NoCommands);
             simulation.Step(NoCommands);
             Assert.Equal(2, simulation.World.CurrentTick);
@@ -32,7 +33,7 @@ namespace Rts.Sim.Tests
         [Fact]
         public void Step_ThrowsForCommandFromAnotherTick()
         {
-            var simulation = new Simulation(1);
+            var simulation = new Simulation(1, TestMaps.OpenLand);
             Entity unit = simulation.World.CreateEntity(0, FixVec2.Zero, Fix.One);
 
             Assert.Throws<ArgumentException>(() =>
@@ -57,7 +58,7 @@ namespace Rts.Sim.Tests
             const int IdealTicks = 10;
             const int MaxTicks = IdealTicks + 1;
 
-            var simulation = new Simulation(1);
+            var simulation = new Simulation(1, TestMaps.OpenLand);
             Entity unit = simulation.World.CreateEntity(0, FixVec2.FromInt(0, 0), Fix.One);
             FixVec2 target = FixVec2.FromInt(6, 8); // vzdálenost přesně 10
 
@@ -81,7 +82,7 @@ namespace Rts.Sim.Tests
         [Fact]
         public void MoveCommand_DiagonalWithFractionsEndsExactlyAtTarget()
         {
-            var simulation = new Simulation(1);
+            var simulation = new Simulation(1, TestMaps.OpenLand);
             Entity unit = simulation.World.CreateEntity(0, FixVec2.FromInt(1, 1), Fix.FromFraction(3, 10));
             var target = new FixVec2(Fix.FromRaw(54_321), Fix.FromRaw(12_345));
 
@@ -101,7 +102,7 @@ namespace Rts.Sim.Tests
         [Fact]
         public void InvalidCommands_AreRejectedWithoutChangingState()
         {
-            var simulation = new Simulation(1);
+            var simulation = new Simulation(1, TestMaps.OpenLand);
             Entity unit = simulation.World.CreateEntity(0, FixVec2.FromInt(5, 5), Fix.One);
 
             simulation.Step(new Command[]
@@ -109,7 +110,7 @@ namespace Rts.Sim.Tests
                 new MoveCommand(1, 0, unit.Id, FixVec2.FromInt(9, 9)),                         // cizí hráč
                 new MoveCommand(0, 0, new EntityId(42), FixVec2.FromInt(9, 9)),                // neexistuje
                 new MoveCommand(0, 0, unit.Id, FixVec2.FromInt(-1, 5)),                        // mimo svět
-                new MoveCommand(0, 0, unit.Id, FixVec2.FromInt(World.MaxCoordinateTiles + 1, 5)),
+                new MoveCommand(0, 0, unit.Id, FixVec2.FromInt(TestMaps.OpenLandSize, 5)),           // pravý okraj už k mapě nepatří
                 new StopCommand(1, 0, unit.Id),                                                // cizí hráč
             });
 
@@ -122,7 +123,7 @@ namespace Rts.Sim.Tests
         [Fact]
         public void StopCommand_StopsMovingUnit()
         {
-            var simulation = new Simulation(1);
+            var simulation = new Simulation(1, TestMaps.OpenLand);
             Entity unit = simulation.World.CreateEntity(0, FixVec2.Zero, Fix.One);
 
             simulation.Step(new[] { new MoveCommand(0, 0, unit.Id, FixVec2.FromInt(100, 0)) });
@@ -142,7 +143,7 @@ namespace Rts.Sim.Tests
         [Fact]
         public void CommandsOfOnePlayer_KeepTheirOrder()
         {
-            var simulation = new Simulation(1);
+            var simulation = new Simulation(1, TestMaps.OpenLand);
             Entity unit = simulation.World.CreateEntity(0, FixVec2.Zero, Fix.One);
 
             simulation.Step(new Command[]

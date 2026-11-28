@@ -86,6 +86,12 @@ namespace Rts.Sim.Data
 
         // --- Pohyb ---
 
+        /// <summary>
+        /// Způsob pohybu (odkaz do <c>movement.json</c>): <c>ground</c>, <c>naval</c>,
+        /// <c>hybrid</c> nebo <c>air</c>. Určuje, po kterém terénu jednotka smí jít a jak rychle.
+        /// </summary>
+        public string MovementType { get; init; } = string.Empty;
+
         /// <summary>Rychlost pohybu v dlaždicích za krok.</summary>
         public Fix MoveSpeed { get; init; }
 
@@ -148,6 +154,7 @@ namespace Rts.Sim.Data
                 DamageType = reader.ReadId("damage_type"),
                 AttackRange = reader.ReadFix("attack_range", Fix.Epsilon, DataLimits.MaxDistance),
                 AttackCooldown = reader.ReadInt("attack_cooldown", 1, DataLimits.MaxDurationTicks),
+                MovementType = reader.ReadId("movement_type"),
                 MoveSpeed = reader.ReadFix("move_speed", Fix.Epsilon, DataLimits.MaxSpeed),
                 CollisionRadius = reader.ReadFix("collision_radius", Fix.Epsilon, DataLimits.MaxCollisionRadius),
                 SightRange = reader.ReadFix("sight_range", Fix.Epsilon, DataLimits.MaxDistance),

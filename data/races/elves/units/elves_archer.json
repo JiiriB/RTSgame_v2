@@ -14,6 +14,7 @@
   "damage_type": "pierce",
   "attack_range": 7,
   "attack_cooldown": 18,
+  "movement_type": "ground",
   "move_speed": "3/10",
   "collision_radius": "2/5",
   "sight_range": 10,

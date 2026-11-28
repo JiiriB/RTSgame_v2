@@ -20,6 +20,12 @@ namespace Rts.Sim.Data
         /// </summary>
         public const long MaxNumberMagnitude = 1_000_000_000;
 
+        /// <summary>První viditelný znak ASCII („!“, kód 33) – mezera (32) už viditelná není.</summary>
+        public const char FirstVisibleAscii = '!';
+
+        /// <summary>Poslední viditelný znak ASCII („~“, kód 126) – 127 je řídicí znak DEL.</summary>
+        public const char LastVisibleAscii = '~';
+
         /// <summary>
         /// True, pokud je text platné id: malá písmena a–z, číslice a podtržítko,
         /// začíná písmenem (snake_case, CLAUDE.md sekce 5), nejvýš <see cref="MaxIdLength"/> znaků.
@@ -46,6 +52,27 @@ namespace Rts.Sim.Data
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// True, pokud je text platný znak dlaždice pro textovou mapu: právě
+        /// jeden viditelný znak ASCII (33–126) kromě hranatých závorek.
+        /// </summary>
+        /// <remarks>
+        /// Proč tato omezení: mezera a řídicí znaky jsou v editoru neviditelné
+        /// (a mezery na konci řádku editory rády mažou); znaky mimo ASCII mají
+        /// v různých kódováních různé bajty; „[“ a „]“ označují v souboru mapy
+        /// začátek sekce, takže řádek mřížky začínající „[“ by se spletl s hlavičkou.
+        /// </remarks>
+        public static bool IsValidMapSymbol(string text)
+        {
+            if (text == null || text.Length != 1)
+            {
+                return false;
+            }
+
+            char c = text[0];
+            return c >= FirstVisibleAscii && c <= LastVisibleAscii && c != '[' && c != ']';
         }
 
         /// <summary>

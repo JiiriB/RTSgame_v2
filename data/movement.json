@@ -1,0 +1,20 @@
+{
+  "terrain_types": [
+    { "id": "land", "name": "Souš", "symbol": "." },
+    { "id": "blocked", "name": "Neprůchozí terén", "symbol": "#" },
+    { "id": "shallow_water", "name": "Mělká voda", "symbol": "~" },
+    { "id": "deep_water", "name": "Hluboká voda", "symbol": "W" }
+  ],
+  "movement_types": [
+    { "id": "ground", "name": "Pozemní", "uses_pathfinding": true },
+    { "id": "naval", "name": "Vodní", "uses_pathfinding": true },
+    { "id": "hybrid", "name": "Hybridní", "uses_pathfinding": true },
+    { "id": "air", "name": "Létající", "uses_pathfinding": false }
+  ],
+  "speed_percent": {
+    "ground": { "land": 100, "blocked": 0, "shallow_water": 50, "deep_water": 0 },
+    "naval": { "land": 0, "blocked": 0, "shallow_water": 100, "deep_water": 100 },
+    "hybrid": { "land": 100, "blocked": 0, "shallow_water": 100, "deep_water": 100 },
+    "air": { "land": 100, "blocked": 100, "shallow_water": 100, "deep_water": 100 }
+  }
+}

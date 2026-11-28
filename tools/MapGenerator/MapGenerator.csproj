@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Konzolový nástroj: vygeneruje testovací mapy do data/maps/ a hned je
+    zkontroluje stejným kódem, kterým je načítá hra (MapLoader, MapSurfaceLoader).
+    Spuštění z kořene repozitáře: viz data/maps/README.md (dotnet run, parametr project).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Rts.Tools.MapGenerator</AssemblyName>
+    <RootNamespace>Rts.Tools.MapGenerator</RootNamespace>
+    <!-- Stejně jako u testů: spustí se i na novějším runtime, pokud chybí .NET 8. -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sim\Sim.csproj" />
+  </ItemGroup>
+</Project>

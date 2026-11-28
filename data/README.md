@@ -25,6 +25,9 @@ dotnet run --project tools/DataReport
 ```
 resources.json                 suroviny
 combat.json                    typy útoku, typy brnění, násobitele
+movement.json                  typy terénu, způsoby pohybu, násobitele rychlosti
+surfaces.json                  povrchy terénu (JEN grafika, simulace je nečte)
+maps/*.map                     mapy (formát viz maps/README.md)
 abilities/<id>.json            schopnosti (formát viz abilities/README.md)
 races/<rasa>/race.json         rasa
 races/<rasa>/units/<id>.json   jednotky
@@ -50,6 +53,28 @@ Pořadí v seznamu = pořadí zobrazení v HUD.
 
 Poškození (PROVIZORNÍ): `max(minimum_damage, damage × násobitel / 100 − armor)`.
 
+## movement.json
+
+| Pole | Význam |
+|---|---|
+| `terrain_types` | `{ "id", "name", "symbol" }` – `symbol` = znak v mapě (jeden viditelný ASCII, ne `[` `]`) |
+| `movement_types` | `{ "id", "name", "uses_pathfinding" }` – `false` = letí přímo (air) |
+| `speed_percent` | `{ pohyb: { terén: procenta } }`, musí být **úplná**; `0` = neprůchozí |
+
+Pořadí typů terénu = hodnota v mapě (max. 256 typů).
+
+## surfaces.json
+
+Jen pro prezentaci (splatmap shader, minimapa) – **není** součástí herních
+dat, hráči ho nemusí mít stejný.
+
+| Pole | Význam |
+|---|---|
+| `id`, `name` | povrch |
+| `symbol` | znak v sekci `[visual.surface]` mapy |
+| `color` | zástupná barva `#RRGGBB` |
+| `textures` | `albedo` (povinná), `normal` (nepovinná), cesty `res://…` |
+
 ## race.json
 
 | Pole | Význam |
@@ -73,6 +98,7 @@ Poškození (PROVIZORNÍ): `max(minimum_damage, damage × násobitel / 100 − a
 | `damage`, `damage_type` | celé, id | útok |
 | `attack_range` | zlomek | dosah v dlaždicích |
 | `attack_cooldown` | kroky | prodleva mezi útoky |
+| `movement_type` | id | způsob pohybu z `movement.json` (`ground` / `naval` / `hybrid` / `air`) |
 | `move_speed` | zlomek | dlaždice za krok |
 | `collision_radius` | zlomek | poloměr v dlaždicích |
 | `sight_range` | zlomek | dohled v dlaždicích |

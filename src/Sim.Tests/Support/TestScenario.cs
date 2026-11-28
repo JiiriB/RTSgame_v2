@@ -23,8 +23,8 @@ namespace Rts.Sim.Tests.Support
         /// <summary>Celkový počet jednotek ve scénáři.</summary>
         public const int TotalUnits = PlayerCount * UnitsPerPlayer;
 
-        /// <summary>Strana čtvercové oblasti (v dlaždicích), kam se jednotky posílají – mapa 256×256.</summary>
-        public const int AreaSizeTiles = 256;
+        /// <summary>Strana čtvercové oblasti (v dlaždicích), kam se jednotky posílají – celá mapa <see cref="TestMaps.OpenLand"/>.</summary>
+        public const int AreaSizeTiles = TestMaps.OpenLandSize;
 
         /// <summary>Okraj od kraje mapy (v dlaždicích) pro rozestavění jednotek.</summary>
         private const int StartMarginTiles = 10;
@@ -39,11 +39,11 @@ namespace Rts.Sim.Tests.Support
         private const int SpeedVariants = 4;
 
         /// <summary>
-        /// Vytvoří simulaci se seedem <paramref name="seed"/> a rozestavěnými jednotkami.
+        /// Vytvoří simulaci se seedem <paramref name="seed"/> na mapě <see cref="TestMaps.OpenLand"/> a rozestavěnými jednotkami.
         /// </summary>
         public static Simulation Create(ulong seed)
         {
-            var simulation = new Simulation(seed);
+            var simulation = new Simulation(seed, TestMaps.OpenLand);
 
             for (int player = 0; player < PlayerCount; player++)
             {

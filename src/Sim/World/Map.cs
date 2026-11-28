@@ -1,0 +1,218 @@
+using System;
+using System.Collections.Generic;
+using Rts.Sim.Core;
+using Rts.Sim.Data;
+
+namespace Rts.Sim.GameWorld
+{
+    /// <summary>
+    /// Herní vrstva mapy: rozměry, typ terénu každé dlaždice, startovní
+    /// pozice hráčů a počáteční ložiska. Po vytvoření NEMĚNNÁ.
+    /// Vytváří ji <see cref="MapLoader"/> ze souboru mapy.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Mapa NENÍ součástí dynamického stavu: není v hashi stavu
+    /// (<see cref="World.ComputeHash"/>) ani ve snapshotu – je to vstup
+    /// zápasu, stejně jako seed. Všichni hráči ji musí mít stejnou; snapshot
+    /// si proto ukládá jen její otisk (<see cref="Fingerprint"/>).
+    /// </para>
+    /// <para>
+    /// Grafická vrstva (povrch, dekorace) tu záměrně NENÍ (CLAUDE.md, sekce 4):
+    /// simulace ji vůbec nenačítá, takže změna vzhledu mapy nemůže způsobit desync.
+    /// </para>
+    /// <para>
+    /// Terén je uložený v jednorozměrném poli po řádcích:
+    /// <c>index = y · Width + x</c>. Jeden souvislý blok paměti je pro procházení
+    /// mapy výrazně rychlejší než pole polí (lepší využití cache procesoru).
+    /// </para>
+    /// </remarks>
+    public sealed class Map
+    {
+        /// <summary>Nejmenší povolená strana mapy v dlaždicích (CLAUDE.md, sekce 4).</summary>
+        public const int MinSideTiles = 128;
+
+        /// <summary>
+        /// Největší povolená strana mapy v dlaždicích (CLAUDE.md, sekce 1 a 4).
+        /// Souřadnice pak jsou 0 až 1 048 576 surově a druhá mocnina vzdálenosti
+        /// přes celou mapu (~2,2 · 10¹²) se do <c>long</c> vejde s velkou rezervou.
+        /// </summary>
+        public const int MaxSideTiles = 1024;
+
+        /// <summary>Nejvyšší počet hráčů na mapě (4v4).</summary>
+        public const int MaxPlayers = 8;
+
+        /// <summary>Terén po řádcích: index typu terénu z <see cref="MovementRules.TerrainTypes"/>.</summary>
+        private readonly byte[] terrain;
+
+        /// <summary>
+        /// Vytvoří mapu a předpočítá oblasti dosažitelnosti. Volá jen
+        /// <see cref="MapLoader"/>, který vstup předem zvaliduje; kontroly tady
+        /// jsou pojistka proti chybě v kódu.
+        /// </summary>
+        /// <exception cref="ArgumentException">Pro rozměry mimo povolený rozsah nebo nesouhlasnou velikost terénu.</exception>
+        internal Map(
+            string name,
+            int width,
+            int height,
+            byte[] terrain,
+            IReadOnlyList<TileCoord> startPositions,
+            IReadOnlyList<MapDeposit> deposits,
+            MovementRules movement)
+        {
+            if (!IsValidSide(width) || !IsValidSide(height))
+            {
+                throw new ArgumentException("Rozměry mapy " + width + "×" + height + " jsou mimo povolený rozsah.");
+            }
+
+            if (terrain.Length != width * height)
+            {
+                throw new ArgumentException("Terén nemá velikost šířka × výška.", nameof(terrain));
+            }
+
+            Name = name;
+            Width = width;
+            Height = height;
+            this.terrain = terrain;
+            StartPositions = startPositions;
+            Deposits = deposits;
+            Movement = movement;
+
+            // Odvozená data: spočítají se vždy znovu ze stejného vstupu,
+            // proto se nikam neukládají (CLAUDE.md, sekce 2).
+            Regions = ReachabilityRegions.Compute(this);
+            Fingerprint = ComputeFingerprint();
+        }
+
+        /// <summary>Zobrazovaný název mapy.</summary>
+        public string Name { get; }
+
+        /// <summary>Šířka v dlaždicích (osa X), 128 až 1024.</summary>
+        public int Width { get; }
+
+        /// <summary>Výška v dlaždicích (osa Y), 128 až 1024.</summary>
+        public int Height { get; }
+
+        /// <summary>Počet hráčů, pro které je mapa určena (= počet startovních pozic).</summary>
+        public int PlayerCount => StartPositions.Count;
+
+        /// <summary>Startovní dlaždice hráčů; index v seznamu = číslo hráče (od 0).</summary>
+        public IReadOnlyList<TileCoord> StartPositions { get; }
+
+        /// <summary>Počáteční ložiska v pořadí ze souboru mapy.</summary>
+        public IReadOnlyList<MapDeposit> Deposits { get; }
+
+        /// <summary>Pravidla pohybu, podle kterých se terén vykládá.</summary>
+        public MovementRules Movement { get; }
+
+        /// <summary>Předpočítané oblasti dosažitelnosti pro každý způsob pohybu s hledáním cesty.</summary>
+        public ReachabilityRegions Regions { get; }
+
+        /// <summary>
+        /// 64bitový otisk herní vrstvy (rozměry, terén, starty, ložiska).
+        /// Dvě mapy se stejným otiskem jsou pro simulaci totožné. Grafická
+        /// vrstva v otisku není – její změna otisk nezmění.
+        /// </summary>
+        /// <remarks>
+        /// Použití: snapshot si otisk uloží a při načtení odmítne jinou mapu;
+        /// síťová vrstva jím před zápasem ověří, že všichni mají stejnou mapu.
+        /// </remarks>
+        public ulong Fingerprint { get; }
+
+        /// <summary>True, pokud strana mapy leží v povoleném rozsahu 128 až 1024.</summary>
+        public static bool IsValidSide(int tiles) => tiles >= MinSideTiles && tiles <= MaxSideTiles;
+
+        /// <summary>True, pokud dlaždice (x, y) leží na mapě.</summary>
+        public bool IsInside(int x, int y)
+        {
+            // Trik: (uint)x < (uint)Width pokryje i x < 0 – záporné číslo
+            // se převodem na uint změní na obrovské kladné.
+            return (uint)x < (uint)Width && (uint)y < (uint)Height;
+        }
+
+        /// <summary>True, pokud dlaždice leží na mapě.</summary>
+        public bool IsInside(TileCoord tile) => IsInside(tile.X, tile.Y);
+
+        /// <summary>
+        /// True, pokud bod leží na mapě: 0 ≤ X &lt; Width a 0 ≤ Y &lt; Height.
+        /// Pravý a dolní okraj už k mapě nepatří (bod X = Width by ležel
+        /// na neexistující dlaždici Width).
+        /// </summary>
+        public bool IsInside(FixVec2 point)
+        {
+            return point.X >= Fix.Zero && point.Y >= Fix.Zero
+                && point.X < Fix.FromInt(Width) && point.Y < Fix.FromInt(Height);
+        }
+
+        /// <summary>Index typu terénu na dlaždici (do <see cref="MovementRules.TerrainTypes"/>).</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Pro dlaždici mimo mapu.</exception>
+        public int GetTerrain(int x, int y)
+        {
+            if (!IsInside(x, y))
+            {
+                throw new ArgumentOutOfRangeException(nameof(x), "Dlaždice [" + x + ", " + y + "] je mimo mapu.");
+            }
+
+            return terrain[y * Width + x];
+        }
+
+        /// <summary>Typ terénu na dlaždici jako definice z dat.</summary>
+        public TerrainTypeDef GetTerrainType(int x, int y) => Movement.TerrainTypes[GetTerrain(x, y)];
+
+        /// <summary>Násobitel rychlosti v % pro způsob pohybu na dlaždici (0 = neprůchozí).</summary>
+        public int GetSpeedPercent(int movementIndex, int x, int y)
+        {
+            return Movement.GetSpeedPercent(movementIndex, GetTerrain(x, y));
+        }
+
+        /// <summary>True, pokud způsob pohybu smí vstoupit na dlaždici.</summary>
+        public bool IsPassable(int movementIndex, int x, int y)
+        {
+            return Movement.IsPassable(movementIndex, GetTerrain(x, y));
+        }
+
+        /// <summary>
+        /// Přímý přístup k terénu po řádcích pro rychlé algoritmy uvnitř
+        /// simulace (oblasti dosažitelnosti, později hledání cesty).
+        /// </summary>
+        internal ReadOnlySpan<byte> TerrainSpan => terrain;
+
+        /// <summary>
+        /// Otisk herní vrstvy hashem FNV-1a (viz <see cref="StateHasher"/>).
+        /// </summary>
+        /// <remarks>
+        /// VÝKON: závisí na velikosti mapy – projde všechny dlaždice
+        /// (1024 × 1024 ≈ 1 milion bajtů). Počítá se jen jednou při načtení.
+        /// DETERMINISMUS: pevné pořadí – rozměry, terén po řádcích, starty
+        /// podle čísla hráče, ložiska v pořadí ze souboru.
+        /// </remarks>
+        private ulong ComputeFingerprint()
+        {
+            var hasher = new StateHasher();
+            hasher.Add(Width);
+            hasher.Add(Height);
+            foreach (byte value in terrain)
+            {
+                hasher.AddByte(value);
+            }
+
+            hasher.Add(StartPositions.Count);
+            foreach (TileCoord start in StartPositions)
+            {
+                hasher.Add(start.X);
+                hasher.Add(start.Y);
+            }
+
+            hasher.Add(Deposits.Count);
+            foreach (MapDeposit deposit in Deposits)
+            {
+                hasher.Add(deposit.ResourceId);
+                hasher.Add(deposit.Tile.X);
+                hasher.Add(deposit.Tile.Y);
+                hasher.Add(deposit.Amount);
+            }
+
+            return hasher.Value;
+        }
+    }
+}

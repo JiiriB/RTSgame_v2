@@ -20,6 +20,7 @@ namespace Rts.Sim.Data
         public static void Validate(
             IReadOnlyList<ResourceDef> resources,
             CombatRules combat,
+            MovementRules movement,
             IReadOnlyList<RaceDef> races,
             IReadOnlyList<UnitDef> units,
             IReadOnlyList<BuildingDef> buildings,
@@ -65,6 +66,11 @@ namespace Rts.Sim.Data
                 CheckCost(unit.Cost, resourceIds, unit.SourceFile, errors);
                 CheckArmorType(combat, unit.ArmorType, unit.SourceFile, errors);
                 CheckAttackType(combat, unit.DamageType, unit.SourceFile, "damage_type", errors);
+
+                if (movement.IndexOfMovement(unit.MovementType) < 0)
+                {
+                    errors.Add(unit.SourceFile, "movement_type: neznámý způsob pohybu \"" + unit.MovementType + "\" (viz " + GameDataLoader.MovementFile + ").");
+                }
 
                 foreach (string abilityId in unit.Abilities)
                 {

@@ -66,7 +66,8 @@ namespace Rts.Sim.Data
             return visual;
         }
 
-        private static bool IsHexColor(string text)
+        /// <summary>True, pokud je text barva ve tvaru „#RRGGBB“ (šestnáctkově). Používá i <see cref="SurfaceDef"/>.</summary>
+        internal static bool IsHexColor(string text)
         {
             if (text.Length != ColorTextLength || text[0] != '#')
             {

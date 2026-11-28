@@ -40,7 +40,7 @@ namespace Rts.Sim.Commands
         {
             return world.TryGetEntity(UnitId, out Entity? unit)
                 && unit.OwnerId == PlayerId
-                && World.IsInsideWorld(Target);
+                && world.IsInsideWorld(Target);
         }
 
         /// <inheritdoc />

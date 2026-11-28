@@ -29,9 +29,9 @@ namespace Rts.Sim
         /// <summary>Počet kroků simulace za sekundu (CLAUDE.md, sekce 1).</summary>
         public const int TicksPerSecond = 10;
 
-        /// <summary>Vytvoří simulaci s prázdným světem a seedem zápasu.</summary>
-        public Simulation(ulong seed)
-            : this(new World(seed))
+        /// <summary>Vytvoří simulaci s novým světem na mapě <paramref name="map"/> a seedem zápasu.</summary>
+        public Simulation(ulong seed, Map map)
+            : this(new World(seed, map))
         {
         }
 

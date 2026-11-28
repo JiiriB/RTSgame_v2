@@ -1,0 +1,46 @@
+{
+  "surfaces": [
+    {
+      "id": "grass",
+      "name": "Tráva",
+      "symbol": "g",
+      "color": "#5E9E45",
+      "textures": { "albedo": "res://assets/terrain/grass_albedo.png", "normal": "res://assets/terrain/grass_normal.png" }
+    },
+    {
+      "id": "desert",
+      "name": "Poušť",
+      "symbol": "s",
+      "color": "#D8C27A",
+      "textures": { "albedo": "res://assets/terrain/desert_albedo.png", "normal": "res://assets/terrain/desert_normal.png" }
+    },
+    {
+      "id": "dirt",
+      "name": "Hlína",
+      "symbol": "d",
+      "color": "#8A6A45",
+      "textures": { "albedo": "res://assets/terrain/dirt_albedo.png", "normal": "res://assets/terrain/dirt_normal.png" }
+    },
+    {
+      "id": "snow",
+      "name": "Sníh",
+      "symbol": "n",
+      "color": "#EEF2F5",
+      "textures": { "albedo": "res://assets/terrain/snow_albedo.png", "normal": "res://assets/terrain/snow_normal.png" }
+    },
+    {
+      "id": "rocks",
+      "name": "Kamení",
+      "symbol": "r",
+      "color": "#7D7A75",
+      "textures": { "albedo": "res://assets/terrain/rocks_albedo.png", "normal": "res://assets/terrain/rocks_normal.png" }
+    },
+    {
+      "id": "mud",
+      "name": "Bahno",
+      "symbol": "m",
+      "color": "#5A4A35",
+      "textures": { "albedo": "res://assets/terrain/mud_albedo.png", "normal": "res://assets/terrain/mud_normal.png" }
+    }
+  ]
+}

@@ -14,6 +14,7 @@
   "damage_type": "normal",
   "attack_range": 1,
   "attack_cooldown": 15,
+  "movement_type": "ground",
   "move_speed": "3/10",
   "collision_radius": "1/2",
   "sight_range": 9,

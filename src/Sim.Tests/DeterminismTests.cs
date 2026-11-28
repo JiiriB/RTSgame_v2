@@ -210,7 +210,7 @@ namespace Rts.Sim.Tests
             World loadedWorld;
             using (var reader = new BinaryReader(stream))
             {
-                loadedWorld = World.ReadSnapshot(reader);
+                loadedWorld = World.ReadSnapshot(reader, TestMaps.OpenLand);
             }
 
             var loaded = new Simulation(loadedWorld);

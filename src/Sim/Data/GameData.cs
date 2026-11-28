@@ -33,6 +33,7 @@ namespace Rts.Sim.Data
         internal GameData(
             IReadOnlyList<ResourceDef> resources,
             CombatRules combat,
+            MovementRules movement,
             List<RaceDef> races,
             List<UnitDef> units,
             List<BuildingDef> buildings,
@@ -45,6 +46,7 @@ namespace Rts.Sim.Data
 
             Resources = resources;
             Combat = combat;
+            Movement = movement;
             Races = races;
             Units = units;
             Buildings = buildings;
@@ -62,6 +64,9 @@ namespace Rts.Sim.Data
 
         /// <summary>Pravidla souboje (typy útoku a brnění, násobitele).</summary>
         public CombatRules Combat { get; }
+
+        /// <summary>Pravidla pohybu (typy terénu, způsoby pohybu, násobitele rychlosti).</summary>
+        public MovementRules Movement { get; }
 
         /// <summary>Rasy seřazené podle id.</summary>
         public IReadOnlyList<RaceDef> Races { get; }

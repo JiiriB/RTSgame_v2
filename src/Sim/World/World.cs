@@ -7,9 +7,10 @@ using Rts.Sim.Core;
 namespace Rts.Sim.GameWorld
 {
     /// <summary>
-    /// Celý stav simulace v jednom objektu: číslo kroku, generátor náhody
-    /// a všechny entity. Co tu není, není ve hře – a co tu je, musí být
-    /// v hashi i ve snapshotu.
+    /// Celý stav simulace v jednom objektu: číslo kroku, generátor náhody,
+    /// všechny entity a ložiska surovin. Co tu není, není ve hře – a co tu je,
+    /// musí být v hashi i ve snapshotu. Výjimkou je <see cref="Map"/>: statický
+    /// vstup zápasu, který se do hashe ani snapshotu nedává (CLAUDE.md, sekce 4).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -29,43 +30,62 @@ namespace Rts.Sim.GameWorld
     /// strom – iterace i vyhledávání jsou pomalejší (O(log n), špatná práce
     /// s cache procesoru), což by se u ~1 600 jednotek každý krok projevilo.
     /// </para>
+    /// <para>
+    /// Ložiska surovin mají vlastní seznam se stejným principem (seřazený
+    /// seznam + slovník jen pro hledání), ale ID berou ze SPOLEČNÉ řady
+    /// s jednotkami – jedno ID tak nikdy neoznačuje dvě věci.
+    /// </para>
     /// </remarks>
     public sealed class World
     {
-        /// <summary>
-        /// PROVIZORNÍ: největší povolená souřadnice v dlaždicích, dokud neexistuje
-        /// mapa (úkol 2.2). Odpovídá největší povolené mapě 1024×1024
-        /// (CLAUDE.md, sekce 1). Po přidání mapy se nahradí rozměry mapy.
-        /// </summary>
-        public const int MaxCoordinateTiles = 1024;
-
         /// <summary>Značka na začátku snapshotu („RTSW“) – rozpozná cizí soubor.</summary>
         private const int SnapshotMagic = 0x57535452;
 
         /// <summary>
         /// Verze formátu snapshotu. Při každé změně uložených dat se zvýší,
         /// aby šlo staré uložené hry rozpoznat (a případně převést).
+        /// Verze 2: přibyl otisk mapy a ložiska surovin.
         /// </summary>
-        private const int SnapshotVersion = 1;
+        private const int SnapshotVersion = 2;
 
         private readonly List<Entity> entities = new List<Entity>();
         private readonly Dictionary<EntityId, Entity> byId = new Dictionary<EntityId, Entity>();
+        private readonly List<ResourceDeposit> deposits = new List<ResourceDeposit>();
+        private readonly Dictionary<EntityId, ResourceDeposit> depositsById = new Dictionary<EntityId, ResourceDeposit>();
 
-        /// <summary>Hodnota ID, která se přidělí příští nové entitě.</summary>
+        /// <summary>Hodnota ID, která se přidělí příští nové entitě nebo ložisku.</summary>
         private int nextEntityId = 1;
 
         /// <summary>
-        /// Vytvoří prázdný svět na kroku 0 s generátorem náhody ze seedu zápasu.
+        /// Vytvoří svět na kroku 0: generátor náhody ze seedu zápasu, mapa
+        /// a ložiska surovin podle mapy. Jednotky zatím žádné.
         /// </summary>
-        public World(ulong seed)
-            : this(SimRandom.FromSeed(seed))
+        /// <remarks>
+        /// Ložiska dostanou ID 1, 2, 3… v pořadí ze souboru mapy – dřív než
+        /// jakákoli jednotka. DETERMINISMUS: stejná mapa = stejná ID ložisek.
+        /// </remarks>
+        /// <param name="seed">Seed zápasu.</param>
+        /// <param name="map">Mapa zápasu (herní vrstva).</param>
+        public World(ulong seed, Map map)
+            : this(SimRandom.FromSeed(seed), map)
         {
+            foreach (MapDeposit deposit in map.Deposits)
+            {
+                AddDeposit(new ResourceDeposit(AllocateId(), deposit.ResourceId, deposit.Tile, deposit.Amount));
+            }
         }
 
-        private World(SimRandom random)
+        private World(SimRandom random, Map map)
         {
             Random = random;
+            Map = map ?? throw new ArgumentNullException(nameof(map));
         }
+
+        /// <summary>
+        /// Herní vrstva mapy (terén, starty, oblasti dosažitelnosti).
+        /// Neměnná, není v hashi ani ve snapshotu.
+        /// </summary>
+        public Map Map { get; }
 
         /// <summary>
         /// Číslo kroku, který se bude provádět jako příští. Na začátku 0;
@@ -81,6 +101,9 @@ namespace Rts.Sim.GameWorld
         /// Jen pro čtení – v tomto pořadí je zpracovávají všechny systémy.
         /// </summary>
         public IReadOnlyList<Entity> Entities => entities;
+
+        /// <summary>Ložiska surovin seřazená vzestupně podle <see cref="EntityId"/>.</summary>
+        public IReadOnlyList<ResourceDeposit> Deposits => deposits;
 
         /// <summary>
         /// Vytvoří novou entitu s dalším volným ID a přidá ji do světa.
@@ -107,10 +130,7 @@ namespace Rts.Sim.GameWorld
                 throw new ArgumentOutOfRangeException(nameof(position), "Pozice je mimo svět.");
             }
 
-            // DETERMINISMUS: ID se přidělují vzestupně, takže přidání na konec
-            // zachová seřazení seznamu podle ID.
-            var entity = new Entity(new EntityId(nextEntityId), ownerId, position, moveSpeed);
-            nextEntityId = checked(nextEntityId + 1);
+            var entity = new Entity(AllocateId(), ownerId, position, moveSpeed);
             Add(entity);
             return entity;
         }
@@ -122,6 +142,15 @@ namespace Rts.Sim.GameWorld
         public bool TryGetEntity(EntityId id, [MaybeNullWhen(false)] out Entity entity)
         {
             return byId.TryGetValue(id, out entity);
+        }
+
+        /// <summary>
+        /// Najde ložisko suroviny podle ID.
+        /// </summary>
+        /// <returns>True a ložisko, pokud existuje; jinak false.</returns>
+        public bool TryGetDeposit(EntityId id, [MaybeNullWhen(false)] out ResourceDeposit deposit)
+        {
+            return depositsById.TryGetValue(id, out deposit);
         }
 
         /// <summary>
@@ -137,14 +166,10 @@ namespace Rts.Sim.GameWorld
         }
 
         /// <summary>
-        /// True, pokud bod leží uvnitř světa (PROVIZORNĚ čtverec
-        /// 0 až <see cref="MaxCoordinateTiles"/>; později rozměry mapy).
+        /// True, pokud bod leží uvnitř světa = na mapě
+        /// (0 ≤ X &lt; šířka, 0 ≤ Y &lt; výška, viz <see cref="GameWorld.Map.IsInside(FixVec2)"/>).
         /// </summary>
-        public static bool IsInsideWorld(FixVec2 point)
-        {
-            Fix max = Fix.FromInt(MaxCoordinateTiles);
-            return point.X >= Fix.Zero && point.Y >= Fix.Zero && point.X <= max && point.Y <= max;
-        }
+        public bool IsInsideWorld(FixVec2 point) => Map.IsInside(point);
 
         /// <summary>
         /// Spočítá 64bitový hash celého dynamického stavu (FNV-1a).
@@ -154,10 +179,12 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         /// <remarks>
         /// Obsah: číslo kroku, příští ID, stav generátoru náhody, počet entit
-        /// a pak každá entita v pořadí ID. Počet entit je v hashi kvůli
-        /// jednoznačnosti – bez něj by se teoreticky mohly „slít“ hranice
-        /// mezi daty různých entit.
-        /// DETERMINISMUS: iteruje se seřazený seznam, ne slovník.
+        /// a každá entita v pořadí ID, pak počet ložisek a každé ložisko v pořadí ID.
+        /// Počty jsou v hashi kvůli jednoznačnosti – bez nich by se teoreticky
+        /// mohly „slít“ hranice mezi daty různých entit.
+        /// Statická mapa (terén) v hashi NENÍ (CLAUDE.md, sekce 4 „Hash stavu“):
+        /// nemění se, takže by jen zdržovala. Shodu map hlídá <see cref="GameWorld.Map.Fingerprint"/>.
+        /// DETERMINISMUS: iterují se seřazené seznamy, ne slovníky.
         /// </remarks>
         public ulong ComputeHash()
         {
@@ -172,6 +199,12 @@ namespace Rts.Sim.GameWorld
                 entity.AddToHash(ref hasher);
             }
 
+            hasher.Add(deposits.Count);
+            foreach (ResourceDeposit deposit in deposits)
+            {
+                deposit.AddToHash(ref hasher);
+            }
+
             return hasher.Value;
         }
 
@@ -181,12 +214,15 @@ namespace Rts.Sim.GameWorld
         /// <remarks>
         /// <c>BinaryWriter</c> zapisuje čísla vždy v pořadí little-endian,
         /// takže soubor je stejný na všech počítačích. Odvozená data
-        /// (slovník <c>byId</c>) se neukládají – po načtení se přepočítají.
+        /// (slovníky pro hledání) se neukládají – po načtení se přepočítají.
+        /// Mapa se neukládá celá, jen její otisk: snapshot jde načíst jen
+        /// se stejnou mapou.
         /// </remarks>
         public void WriteSnapshot(BinaryWriter writer)
         {
             writer.Write(SnapshotMagic);
             writer.Write(SnapshotVersion);
+            writer.Write(Map.Fingerprint);
             writer.Write(CurrentTick);
             writer.Write(nextEntityId);
             writer.Write(Random.State);
@@ -196,6 +232,12 @@ namespace Rts.Sim.GameWorld
             {
                 entity.WriteTo(writer);
             }
+
+            writer.Write(deposits.Count);
+            foreach (ResourceDeposit deposit in deposits)
+            {
+                deposit.WriteTo(writer);
+            }
         }
 
         /// <summary>
@@ -203,9 +245,16 @@ namespace Rts.Sim.GameWorld
         /// Výsledek má stejný <see cref="ComputeHash"/> jako uložený svět
         /// a dál se vyvíjí naprosto stejně.
         /// </summary>
-        /// <exception cref="InvalidDataException">Pro poškozený nebo cizí soubor.</exception>
-        public static World ReadSnapshot(BinaryReader reader)
+        /// <param name="reader">Zdroj dat snapshotu.</param>
+        /// <param name="map">Mapa zápasu – musí být stejná jako při uložení.</param>
+        /// <exception cref="InvalidDataException">Pro poškozený nebo cizí soubor nebo jinou mapu.</exception>
+        public static World ReadSnapshot(BinaryReader reader, Map map)
         {
+            if (map == null)
+            {
+                throw new ArgumentNullException(nameof(map));
+            }
+
             if (reader.ReadInt32() != SnapshotMagic)
             {
                 throw new InvalidDataException("Nejde o snapshot světa.");
@@ -215,6 +264,13 @@ namespace Rts.Sim.GameWorld
             if (version != SnapshotVersion)
             {
                 throw new InvalidDataException("Nepodporovaná verze snapshotu: " + version + ".");
+            }
+
+            if (reader.ReadUInt64() != map.Fingerprint)
+            {
+                // Pokračovat na jiné mapě by znamenalo jednotky ve skalách
+                // a ložiska na nesmyslných místech – raději odmítnout hned.
+                throw new InvalidDataException("Snapshot patří k jiné mapě (nesouhlasí otisk mapy).");
             }
 
             int tick = reader.ReadInt32();
@@ -227,7 +283,7 @@ namespace Rts.Sim.GameWorld
                 throw new InvalidDataException("Snapshot obsahuje neplatnou hlavičku.");
             }
 
-            var world = new World(SimRandom.FromState(randomState))
+            var world = new World(SimRandom.FromState(randomState), map)
             {
                 CurrentTick = tick,
                 nextEntityId = nextId,
@@ -240,16 +296,52 @@ namespace Rts.Sim.GameWorld
 
                 // Kontrola, že seznam zůstane seřazený a ID nepřesahují nextEntityId –
                 // jinak by se porušilo pravidlo pevného pořadí iterace.
-                if (entity.Id.Value <= previous.Value || entity.Id.Value >= nextId)
+                if (entity.Id.Value <= previous.Value || entity.Id.Value >= nextId || !map.IsInside(entity.Position))
                 {
-                    throw new InvalidDataException("Snapshot má entity v neplatném pořadí.");
+                    throw new InvalidDataException("Snapshot má entity v neplatném pořadí nebo mimo mapu.");
                 }
 
                 world.Add(entity);
                 previous = entity.Id;
             }
 
+            int depositCount = reader.ReadInt32();
+            if (depositCount < 0)
+            {
+                throw new InvalidDataException("Snapshot obsahuje neplatný počet ložisek.");
+            }
+
+            previous = EntityId.None;
+            for (int i = 0; i < depositCount; i++)
+            {
+                ResourceDeposit deposit = ResourceDeposit.ReadFrom(reader, map);
+
+                // Stejná kontrola pořadí jako u entit; navíc ID nesmí patřit
+                // zároveň entitě (řada ID je společná).
+                if (deposit.Id.Value <= previous.Value || deposit.Id.Value >= nextId || world.byId.ContainsKey(deposit.Id))
+                {
+                    throw new InvalidDataException("Snapshot má ložiska v neplatném pořadí.");
+                }
+
+                world.AddDeposit(deposit);
+                previous = deposit.Id;
+            }
+
             return world;
+        }
+
+        /// <summary>
+        /// Přidělí další volné ID (společná řada pro entity i ložiska).
+        /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS: ID se přidělují vzestupně, takže přidání nového
+        /// objektu na konec seznamu zachová seřazení podle ID.
+        /// </remarks>
+        private EntityId AllocateId()
+        {
+            var id = new EntityId(nextEntityId);
+            nextEntityId = checked(nextEntityId + 1);
+            return id;
         }
 
         /// <summary>Přidá entitu do obou úložišť (seznam i slovník).</summary>
@@ -257,6 +349,13 @@ namespace Rts.Sim.GameWorld
         {
             entities.Add(entity);
             byId.Add(entity.Id, entity);
+        }
+
+        /// <summary>Přidá ložisko do obou úložišť (seznam i slovník).</summary>
+        private void AddDeposit(ResourceDeposit deposit)
+        {
+            deposits.Add(deposit);
+            depositsById.Add(deposit.Id, deposit);
         }
     }
 }

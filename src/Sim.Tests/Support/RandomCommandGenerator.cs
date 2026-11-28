@@ -74,7 +74,7 @@ namespace Rts.Sim.Tests.Support
             }
 
             FixVec2 target = Chance(OutsideTargetPercent)
-                ? FixVec2.FromInt(-1, World.MaxCoordinateTiles + 1)
+                ? FixVec2.FromInt(-1, TestMaps.OpenLandSize + 1)
                 : new FixVec2(RandomCoordinate(), RandomCoordinate());
 
             return new MoveCommand(player, tick, unit, target);
@@ -82,11 +82,12 @@ namespace Rts.Sim.Tests.Support
 
         /// <summary>
         /// Náhodná souřadnice v oblasti scénáře s plnou přesností 1/1024 dlaždice –
-        /// ať se testuje i zaokrouhlování, ne jen celé dlaždice.
+        /// ať se testuje i zaokrouhlování, ne jen celé dlaždice. Rozsah 0 až těsně pod
+        /// AreaSizeTiles: pravý okraj (X = šířka mapy) už k mapě nepatří.
         /// </summary>
         private Fix RandomCoordinate()
         {
-            return Fix.FromRaw(random.NextInt(TestScenario.AreaSizeTiles * (int)Fix.Scale + 1));
+            return Fix.FromRaw(random.NextInt(TestScenario.AreaSizeTiles * (int)Fix.Scale));
         }
 
         private bool Chance(int percent) => random.NextInt(Percent) < percent;

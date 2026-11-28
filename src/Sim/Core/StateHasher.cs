@@ -103,6 +103,24 @@ namespace Rts.Sim.Core
             Add(data.Y);
         }
 
+        /// <summary>
+        /// Přidá text: nejdřív délku, pak každý znak (kód UTF-16) zvlášť.
+        /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS: NIKDY ne <c>text.GetHashCode()</c> – v .NET je pro
+        /// řetězce náhodně solený při každém spuštění programu, takže by dva
+        /// počítače (i dvě spuštění na jednom) daly různý hash.
+        /// Délka na začátku zajistí jednoznačnost: „ab“ + „c“ ≠ „a“ + „bc“.
+        /// </remarks>
+        public void Add(string text)
+        {
+            Add(text.Length);
+            foreach (char c in text)
+            {
+                Add((int)c);
+            }
+        }
+
         /// <summary>Přidá ID entity.</summary>
         public void Add(EntityId data) => Add(data.Value);
     }

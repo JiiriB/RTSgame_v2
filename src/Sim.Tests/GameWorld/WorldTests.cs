@@ -3,6 +3,7 @@ using System.IO;
 using Rts.Sim.Commands;
 using Rts.Sim.Core;
 using Rts.Sim.GameWorld;
+using Rts.Sim.Tests.Support;
 using Xunit;
 
 namespace Rts.Sim.Tests.GameWorld
@@ -19,7 +20,7 @@ namespace Rts.Sim.Tests.GameWorld
         [Fact]
         public void CreateEntity_AssignsAscendingIdsInOrder()
         {
-            var world = new World(1);
+            var world = new World(1, TestMaps.OpenLand);
             for (int i = 0; i < 5; i++)
             {
                 world.CreateEntity(0, FixVec2.Zero, Fix.One);
@@ -35,7 +36,7 @@ namespace Rts.Sim.Tests.GameWorld
         [Fact]
         public void TryGetEntity_FindsOnlyExisting()
         {
-            var world = new World(1);
+            var world = new World(1, TestMaps.OpenLand);
             Entity created = world.CreateEntity(3, FixVec2.FromInt(1, 2), Fix.One);
 
             Assert.True(world.TryGetEntity(created.Id, out Entity? found));
@@ -49,7 +50,7 @@ namespace Rts.Sim.Tests.GameWorld
         [Fact]
         public void CreateEntity_RejectsInvalidInput()
         {
-            var world = new World(1);
+            var world = new World(1, TestMaps.OpenLand);
             Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateEntity(0, FixVec2.Zero, -Fix.One));
             Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateEntity(0, FixVec2.FromInt(-1, 0), Fix.One));
             Assert.Empty(world.Entities);
@@ -65,7 +66,7 @@ namespace Rts.Sim.Tests.GameWorld
         {
             ulong Hash(int owner, FixVec2 position, Fix speed)
             {
-                var world = new World(1);
+                var world = new World(1, TestMaps.OpenLand);
                 world.CreateEntity(owner, position, speed);
                 return world.ComputeHash();
             }
@@ -75,7 +76,7 @@ namespace Rts.Sim.Tests.GameWorld
             Assert.NotEqual(baseline, Hash(1, FixVec2.FromInt(5, 5), Fix.One));
             Assert.NotEqual(baseline, Hash(0, new FixVec2(Fix.FromInt(5), Fix.FromInt(5) + Fix.Epsilon), Fix.One));
             Assert.NotEqual(baseline, Hash(0, FixVec2.FromInt(5, 5), Fix.Half));
-            Assert.NotEqual(baseline, new World(1).ComputeHash());
+            Assert.NotEqual(baseline, new World(1, TestMaps.OpenLand).ComputeHash());
         }
 
         /// <summary>
@@ -86,7 +87,7 @@ namespace Rts.Sim.Tests.GameWorld
         [Fact]
         public void Snapshot_RoundTripPreservesHashAndData()
         {
-            var simulation = new Simulation(5);
+            var simulation = new Simulation(5, TestMaps.OpenLand);
             Entity unit = simulation.World.CreateEntity(2, FixVec2.FromInt(3, 4), Fix.Half);
             simulation.Step(new[] { new MoveCommand(2, 0, unit.Id, FixVec2.FromInt(50, 60)) });
 
@@ -109,10 +110,112 @@ namespace Rts.Sim.Tests.GameWorld
         public void ReadSnapshot_RejectsGarbage()
         {
             using var reader = new BinaryReader(new MemoryStream(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }));
-            Assert.Throws<InvalidDataException>(() => World.ReadSnapshot(reader));
+            Assert.Throws<InvalidDataException>(() => World.ReadSnapshot(reader, TestMaps.OpenLand));
         }
 
-        private static World RoundTrip(World world)
+        /// <summary>
+        /// Svět na mapě převezme ložiska v pořadí ze souboru mapy. Dostanou ID
+        /// 1, 2… dřív než jednotky (společná řada ID) – stejná mapa = stejná ID.
+        /// </summary>
+        [Fact]
+        public void World_CreatesDepositsFromMap_BeforeUnits()
+        {
+            Map map = MapWithDeposits("stone 10 12 700", "food 3 4 90");
+            var world = new World(1, map);
+
+            Assert.Equal(2, world.Deposits.Count);
+            Assert.Equal(new EntityId(1), world.Deposits[0].Id);
+            Assert.Equal("stone", world.Deposits[0].ResourceId);
+            Assert.Equal(new TileCoord(10, 12), world.Deposits[0].Tile);
+            Assert.Equal(700, world.Deposits[0].Amount);
+            Assert.False(world.Deposits[0].IsDepleted);
+            Assert.True(world.TryGetDeposit(new EntityId(2), out ResourceDeposit? food));
+            Assert.Equal("food", food!.ResourceId);
+
+            Entity unit = world.CreateEntity(0, FixVec2.FromInt(5, 5), Fix.One);
+            Assert.Equal(new EntityId(3), unit.Id);
+            Assert.False(world.TryGetDeposit(unit.Id, out _));
+            Assert.False(world.TryGetEntity(new EntityId(1), out _));
+        }
+
+        /// <summary>
+        /// Ložiska jsou dynamický stav, a proto jsou v hashi: jiná zásoba
+        /// nebo surovina = jiný hash. (Statický terén v hashi není –
+        /// viz <see cref="Data.MapSurfaceLayerTests"/>.)
+        /// </summary>
+        [Fact]
+        public void ComputeHash_IncludesDeposits()
+        {
+            ulong baseline = new World(1, MapWithDeposits("stone 10 12 700")).ComputeHash();
+            Assert.Equal(baseline, new World(1, MapWithDeposits("stone 10 12 700")).ComputeHash());
+            Assert.NotEqual(baseline, new World(1, MapWithDeposits("stone 10 12 701")).ComputeHash());
+            Assert.NotEqual(baseline, new World(1, MapWithDeposits("steel 10 12 700")).ComputeHash());
+            Assert.NotEqual(baseline, new World(1, MapWithDeposits("stone 12 10 700")).ComputeHash());
+            Assert.NotEqual(baseline, new World(1, TestMaps.OpenLand).ComputeHash());
+        }
+
+        /// <summary>Snapshot uloží a obnoví i ložiska; hash se nezmění.</summary>
+        [Fact]
+        public void Snapshot_PreservesDeposits()
+        {
+            Map map = MapWithDeposits("stone 10 12 700", "dragonglass 100 3 50");
+            var world = new World(9, map);
+            world.CreateEntity(1, FixVec2.FromInt(20, 20), Fix.Half);
+
+            World loaded = RoundTrip(world, map);
+
+            Assert.Equal(world.ComputeHash(), loaded.ComputeHash());
+            Assert.Equal(2, loaded.Deposits.Count);
+            Assert.Equal("dragonglass", loaded.Deposits[1].ResourceId);
+            Assert.Equal(new TileCoord(100, 3), loaded.Deposits[1].Tile);
+            Assert.True(loaded.TryGetDeposit(new EntityId(2), out _));
+        }
+
+        /// <summary>
+        /// Snapshot je svázaný s mapou (otisk herní vrstvy): načíst ho s jinou
+        /// mapou nejde – jednotky by se ocitly ve skalách nebo mimo mapu.
+        /// </summary>
+        [Fact]
+        public void ReadSnapshot_RejectsDifferentMap()
+        {
+            var world = new World(1, TestMaps.OpenLand);
+            Map other = TestMaps.Parse(new MapTextBuilder(TestMaps.OpenLandSize, TestMaps.OpenLandSize) { Terrain = (x, y) => y == 0 ? '#' : '.' }.Build());
+
+            InvalidDataException error = Assert.Throws<InvalidDataException>(() => RoundTrip(world, other));
+            Assert.Contains("jiné mapě", error.Message, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Hranice světa = rozměry mapy (i nečtvercové): jednotku nejde vytvořit
+        /// mimo mapu a příkaz k přesunu mimo mapu je neplatný.
+        /// </summary>
+        [Fact]
+        public void WorldBounds_FollowMapSize()
+        {
+            Map map = TestMaps.Parse(new MapTextBuilder(Map.MinSideTiles, 300).Build());
+            var world = new World(1, map);
+
+            Assert.True(world.IsInsideWorld(FixVec2.FromInt(127, 299)));
+            Assert.False(world.IsInsideWorld(FixVec2.FromInt(128, 10)));
+            Assert.False(world.IsInsideWorld(FixVec2.FromInt(10, 300)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateEntity(0, FixVec2.FromInt(200, 10), Fix.One));
+
+            Entity unit = world.CreateEntity(0, FixVec2.FromInt(10, 250), Fix.One);
+            Assert.True(new MoveCommand(0, 0, unit.Id, FixVec2.FromInt(100, 290)).IsValid(world));
+            Assert.False(new MoveCommand(0, 0, unit.Id, FixVec2.FromInt(150, 290)).IsValid(world));
+        }
+
+        /// <summary>Mapa 256 × 256 ze souše se zadanými ložisky.</summary>
+        private static Map MapWithDeposits(params string[] deposits)
+        {
+            var builder = new MapTextBuilder(TestMaps.OpenLandSize, TestMaps.OpenLandSize);
+            builder.Deposits.AddRange(deposits);
+            return TestMaps.Parse(builder.Build());
+        }
+
+        private static World RoundTrip(World world) => RoundTrip(world, TestMaps.OpenLand);
+
+        private static World RoundTrip(World world, Map map)
         {
             var stream = new MemoryStream();
             using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
@@ -122,7 +225,7 @@ namespace Rts.Sim.Tests.GameWorld
 
             stream.Position = 0;
             using var reader = new BinaryReader(stream);
-            return World.ReadSnapshot(reader);
+            return World.ReadSnapshot(reader, map);
         }
     }
 }

@@ -15,6 +15,7 @@ namespace Rts.Sim.Data
     /// <code>
     /// data/resources.json
     /// data/combat.json
+    /// data/movement.json
     /// data/abilities/&lt;id&gt;.json
     /// data/races/&lt;rasa&gt;/race.json
     /// data/races/&lt;rasa&gt;/units/&lt;id&gt;.json
@@ -37,6 +38,9 @@ namespace Rts.Sim.Data
 
         /// <summary>Soubor s pravidly souboje.</summary>
         public const string CombatFile = "combat.json";
+
+        /// <summary>Soubor s pravidly pohybu (typy terénu, způsoby pohybu, násobitele rychlosti).</summary>
+        public const string MovementFile = "movement.json";
 
         /// <summary>Složka se schopnostmi.</summary>
         public const string AbilitiesDirectory = "abilities";
@@ -75,6 +79,7 @@ namespace Rts.Sim.Data
             List<ResourceDef> resources = ReadFile(dataDirectory, ResourcesFile, errors, ParseResources)
                 ?? new List<ResourceDef>();
             CombatRules? combat = ReadFile(dataDirectory, CombatFile, errors, CombatRules.Parse);
+            MovementRules? movement = ReadFile(dataDirectory, MovementFile, errors, MovementRules.Parse);
 
             var abilities = new List<AbilityDef>();
             string abilitiesPath = Path.Combine(dataDirectory, AbilitiesDirectory);
@@ -99,10 +104,10 @@ namespace Rts.Sim.Data
             errors.ThrowIfAny();
 
             // --- Fáze 2: odkazy mezi soubory ---
-            GameDataValidator.Validate(resources, combat!, races, units, buildings, abilities, errors);
+            GameDataValidator.Validate(resources, combat!, movement!, races, units, buildings, abilities, errors);
             errors.ThrowIfAny();
 
-            return new GameData(resources, combat!, races, units, buildings, abilities);
+            return new GameData(resources, combat!, movement!, races, units, buildings, abilities);
         }
 
         private static void ReadRaces(
@@ -186,7 +191,7 @@ namespace Rts.Sim.Data
         /// Soubory tak přečte jakýkoli nástroj (Python skripty v <c>tools/</c>, editory).
         /// <c>File.ReadAllText</c> sám rozpozná a odstraní případný UTF-8 BOM.
         /// </remarks>
-        private static T? ReadFile<T>(string dataDirectory, string relativePath, DataErrorList errors, Func<JsonObjectReader, T> parse)
+        internal static T? ReadFile<T>(string dataDirectory, string relativePath, DataErrorList errors, Func<JsonObjectReader, T> parse)
             where T : class
         {
             string fullPath = Path.Combine(dataDirectory, relativePath);
