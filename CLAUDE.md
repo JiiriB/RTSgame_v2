@@ -135,7 +135,56 @@ nástroj – Godot k tomu není potřeba.
   Povolený rozsah: 128 až 1024 dlaždic na stranu (nemusí být čtvercová).
   Výchozí mapa prototypu je 256 × 256, pro více hráčů se počítá s 512 × 512.
 - Validace mapy odmítne velikost mimo povolený rozsah.
-- Dlaždice je průchozí / neprůchozí.
+
+### Terén a způsoby pohybu
+Každá dlaždice má **typ terénu**, každá jednotka **způsob pohybu**
+(`movement_type` v datech jednotky).
+
+Typy terénu: `land` (souš), `blocked` (neprůchozí – skály, útesy),
+`shallow_water` (mělká voda), `deep_water` (hluboká voda).
+
+Způsoby pohybu: `ground` (pozemní), `naval` (vodní), `hybrid` (hybridní),
+`air` (létající).
+
+Násobitel rychlosti v % (`–` = neprůchozí), uložený v `/data/movement.json`:
+
+| Pohyb \ Terén | land | shallow_water | deep_water | blocked |
+|---|---|---|---|---|
+| ground | 100 | 50 | – | – |
+| naval | – | 100 | 100 | – |
+| hybrid | 100 | 100 | 100 | – |
+| air | 100 | 100 | 100 | 100 |
+
+Pravidla:
+- Tabulka je v datech, nový terén nebo způsob pohybu = změna dat.
+- Hledání cesty běží **zvlášť pro každý pozemní/vodní způsob pohybu**
+  (ground, naval, hybrid) jako vážený graf: cena průchodu dlaždicí =
+  1 / násobitel rychlosti (mělká voda je pro ground 2× dražší).
+- Pro každý způsob pohybu se předpočítají **oblasti dosažitelnosti**
+  (souvislé komponenty). Nedosažitelný cíl → jednotka jde na nejbližší
+  dosažitelné místo, bez prohledávání celé mapy.
+- Rychlost se v každém kroku násobí podle terénu, na kterém jednotka stojí.
+- `air` nepoužívá hledání cesty (letí přímo) a má vlastní vrstvu kolizí –
+  nesráží se s pozemními ani vodními jednotkami.
+- Budovy blokují dlaždice pro ground/naval/hybrid, ne pro air.
+### Grafická vrstva mapy (oddělená od herní)
+- Mapa má **dvě nezávislé vrstvy**:
+  1. **herní** – typ terénu (land / blocked / shallow_water / deep_water),
+     používá ji jen simulace;
+  2. **grafická** – povrch (tráva, poušť, hlína, sníh, kamení, bahno…),
+     dekorace (stromy bez dřeva, kameny, keře), výška terénu.
+- Simulace grafickou vrstvu **nenačítá vůbec** – není ve stavu, v hashi,
+  ani v uložené hře. Změna vzhledu mapy nemůže způsobit desync.
+- Seznam povrchů je v datech (`/data/surfaces.json`: id, název, textury).
+  Nový povrch = nová data, ne kód.
+- Prezentace kreslí terén prolínáním povrchů (splatmap shader),
+  vodu vlastním shaderem (mělká světlá a průhledná, hluboká tmavá).
+- Výška terénu je zatím jen vizuální.
+- Má-li vzhled mít herní efekt (např. „poušť zpomaluje“), je to
+  nový **typ terénu** v herní vrstvě, ne grafika.
+
+- Otevřené otázky (zatím neřešit): kdo může útočit na létající jednotky
+  (pole `can_target_air` u útoku?), budovy na vodě a na pobřeží (přístav).
 - Výšky terénu zatím ne.
 - Testovací mapy jsou textové soubory (znak = dlaždice), aby je šlo snadno
   generovat a číst.
@@ -203,7 +252,7 @@ nikdy jako `1.5` (viz `Fix.FromFraction`).
 | Životy | `max_hp`, `hp_regen` | regenerace za krok (může být 0) |
 | Obrana | `armor`, `armor_type` | typ brnění odkazuje do `combat.json` |
 | Útok | `damage`, `damage_type`, `attack_range`, `attack_cooldown` | dosah v dlaždicích, cooldown v krocích |
-| Pohyb | `move_speed`, `collision_radius` | dlaždice za krok, poloměr v dlaždicích |
+| Pohyb | `movement_type`, `move_speed`, `collision_radius` | ground / naval / hybrid / air; dlaždice za krok, poloměr v dlaždicích |
 | Vidění | `sight_range` | pro mlhu války |
 | Schopnosti | `abilities` | seznam id schopností z `/data/abilities/` |
 | Stavitel | `gather_rate`, `carry_capacity`, `can_build` | jen pro roli `builder` |

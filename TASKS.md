@@ -55,8 +55,14 @@ abych je mohl zkontrolovat.*
 
 **2.2 Mapa**
 Zadání: *Implementuj mapu s proměnnou velikostí (128–1024 dlaždic na stranu,
-podle CLAUDE.md) s průchozími a neprůchozími dlaždicemi a ložisky všech
-6 surovin. Načítání z textového souboru s validací velikosti. Vytvoř testovací
+podle CLAUDE.md) se čtyřmi typy terénu (souš, neprůchozí, mělká a hluboká
+voda), tabulkou pohybu `/data/movement.json` a polem `movement_type`
+u jednotek (stávající jednotky jsou `ground`). Mapa obsahuje ložiska všech
+6 surovin. Předpočítej oblasti dosažitelnosti pro ground, naval a hybrid,
+s testy (ostrov, řeka s brodem). Formát mapy má i grafickou vrstvu
+(povrch pro každou dlaždici, seznam povrchů v `/data/surfaces.json`),
+kterou simulace nenačítá – přidej test, že změna grafické vrstvy
+nezmění hash stavu. Načítání z textového souboru s validací velikosti. Vytvoř testovací
 mapu 256×256 pro 2 hráče a 512×512 pro 8 hráčů. Přidej test přetečení `Fix`
 výpočtů (vzdálenost, druhá mocnina vzdálenosti) v rozích mapy 1024×1024.*
 
@@ -66,7 +72,10 @@ výpočtů (vzdálenost, druhá mocnina vzdálenosti) v rozích mapy 1024×1024.
 
 **3.1 Hledání cesty**
 Zadání: *Implementuj deterministický A* na mřížce a flow field pro skupinu
-se stejným cílem. Testy: cesta kolem překážky, nedosažitelný cíl,
+se stejným cílem jako vážený graf podle tabulky pohybu (zvlášť pro ground,
+naval, hybrid; air letí přímo). Testy: cesta kolem překážky, nedosažitelný
+cíl (jednotka jde na nejbližší dosažitelné místo), pozemní jednotka zvolí
+brod jen když je rychlejší než objížďka, loď nevyjede na souš,
 stejný výsledek při opakování.*
 
 **3.2 Pohyb a kolize**
@@ -110,7 +119,9 @@ Než začneš, zeptej se mě, jaké ukázkové schopnosti chci.*
 ## Fáze 6 – Zobrazení v Godotu
 
 **6.1 Prezentace**
-Zadání: *V Godotu zobraz stav simulace: mapa jako plocha, jednotky jako
+Zadání: *V Godotu zobraz stav simulace: terén z grafické vrstvy mapy
+(prolínání povrchů přes splatmap shader se zástupnými texturami,
+voda vlastním shaderem – mělká světlá, hluboká tmavá), jednotky jako
 barevné válce/kostky podle rasy a typu (MultiMesh), budovy jako kvádry,
 interpolace pozic mezi kroky. RTS kamera (posun, zoom).*
 
