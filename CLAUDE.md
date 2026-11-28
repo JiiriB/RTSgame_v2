@@ -183,8 +183,7 @@ Pravidla:
 - Má-li vzhled mít herní efekt (např. „poušť zpomaluje“), je to
   nový **typ terénu** v herní vrstvě, ne grafika.
 
-- Otevřené otázky (zatím neřešit): kdo může útočit na létající jednotky
-  (pole `can_target_air` u útoku?), budovy na vodě a na pobřeží (přístav).
+- Otevřená otázka (zatím neřešit): budovy na vodě a na pobřeží (přístav).
 - Výšky terénu zatím ne.
 - Testovací mapy jsou textové soubory (znak = dlaždice), aby je šlo snadno
   generovat a číst.
@@ -251,7 +250,8 @@ nikdy jako `1.5` (viz `Fix.FromFraction`).
 | Cena | `cost` (po surovinách), `build_time`, `population` | čas v krocích simulace |
 | Životy | `max_hp`, `hp_regen` | regenerace za krok (může být 0) |
 | Obrana | `armor`, `armor_type` | typ brnění odkazuje do `combat.json` |
-| Útok | `damage`, `damage_type`, `attack_range`, `attack_cooldown` | dosah v dlaždicích, cooldown v krocích |
+| Útok | `attack_style`, `damage`, `damage_type`, `attack_range`, `attack_cooldown` | melee / ranged; dosah v dlaždicích, cooldown v krocích |
+| Cíle (volitelné) | `can_target_air`, `can_target_ground` | výjimka z pravidla „Cíle útoku“; bez nich platí pravidlo |
 | Pohyb | `movement_type`, `move_speed`, `collision_radius` | ground / naval / hybrid / air; dlaždice za krok, poloměr v dlaždicích |
 | Vidění | `sight_range` | pro mlhu války |
 | Schopnosti | `abilities` | seznam id schopností z `/data/abilities/` |
@@ -266,6 +266,25 @@ v dlaždicích, co vyrábí, zda slouží jako sklad surovin, příp. přidaná 
 násobitelů (např. průrazný útok proti těžkému brnění = 50 %).
 Výsledné poškození = (damage × násobitel) − snížení z `armor`,
 minimálně 1. Přesný vzorec pro brnění je PROVIZORNÍ.
+
+### Cíle útoku (kdo může útočit na koho)
+Cíl je **letecký** (`movement_type: air`), nebo **pozemní** (vše ostatní,
+včetně vodních a hybridních jednotek a všech budov).
+
+| Útočník \ Cíl | pozemní cíl | letecký cíl |
+|---|---|---|
+| ne-air, `melee` | ano | ne |
+| ne-air, `ranged` | ano | ano |
+| air, `melee` | ne | ano |
+| air, `ranged` | ano | ano |
+
+- Pravidlo se odvozuje z `movement_type` a `attack_style` útočníka.
+- Volitelná pole `can_target_air` / `can_target_ground` v datech jednotky
+  ho pro výjimky přepíšou.
+- Vždy navíc platí, že cíl musí být v dostřelu. Dostřel se měří
+  vodorovně (2D), výška letu se nezapočítává.
+- Pravidlo platí pro automatické hledání cíle i pro `AttackCommand`
+  (neplatný cíl = příkaz se odmítne).
 
 ### Schopnosti
 Schopnost je v datech složená z obecných **efektů**
@@ -285,6 +304,16 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
 - Hledání cesty: flow field pro skupinu se stejným cílem, A* na mřížce pro
   jednotlivce. Obojí deterministické.
 - Kolize jednotek: jednoduché odpuzování přes prostorovou mřížku.
+- `MoveCommand` nese seznam jednotek. Skupina ≥ 8 jednotek se stejným
+  způsobem pohybu dostane společný flow field, menší skupina A* pro každou
+  jednotku (PROVIZORNÍ práh, `MovementTuning`).
+- Kolize s terénem: žádný posun (ani odstrčení) nedostane jednotku
+  na neprůchozí dlaždici; vůči terénu je jednotka bod (svůj střed).
+- PROVIZORNÍ pravidlo příchodu: jednotka zastaví v cíli, nebo když se dotkne
+  spoluhráče ze stejného rozkazu, který už dorazil, a je blízko cíle
+  („poloměr shluku“ roste s √počtu dorazivších). Formace zatím nejsou.
+- PROVIZORNÍ: všechny jednotky se odpuzují stejně (vlastní i cizí, stojící
+  i jdoucí).
 
 ---
 
@@ -314,6 +343,10 @@ dotnet test src/Sim.Tests        # všechny testy simulace
 3. Nová mechanika má vlastní test.
 4. Nic z pravidel v sekci 1 není porušeno.
 5. Commit s krátkou zprávou, co se změnilo.
+6. **Po dokončení každého zadání commitni i změny v `CLAUDE.md`
+   a `TASKS.md`**, pokud nějaké jsou (i ty, které udělal vývojář) –
+   samostatným commitem se zprávou „Aktualizace CLAUDE.md / TASKS.md“.
+   Nenechávej je necommitnuté.
 
 Když si nejsi jistý herním designem, **zeptej se**, nevymýšlej – mechaniky
 označené jako PROVIZORNÍ se teprve upřesní.

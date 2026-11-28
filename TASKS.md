@@ -83,6 +83,25 @@ Zadání: *Implementuj `MoveCommand`, pohyb jednotek po cestě a jednoduché
 odpuzování jednotek přes prostorovou mřížku. Test: 200 jednotek
 se přesune přes mapu, nikdo neuvízne v překážce, hash je deterministický.*
 
+**3.3 Výkon flow fieldu – předčasné ukončení Dijkstry**
+Kontext: v úkolu 3.1 trval flow field přes oblast 246 000 dlaždic
+na mapě 512×512 ~150 ms, rozpočet celého kroku je 20 ms.
+Zadání: *Implementuj předčasné ukončení Dijkstry ve flow fieldu:
+výpočet skončí, jakmile zpracuje (vybere z fronty) dlaždice všech jednotek
+skupiny. Jednotky, které se později ocitnou mimo spočítanou oblast
+(např. vytlačením), použijí záložní A*. Testy:*
+- *pro dlaždice ve spočítané oblasti dává zkrácený flow field přesně
+  stejné směry a ceny jako úplný,*
+- *jednotka mimo oblast dojde k cíli přes záložní A*,*
+- *test determinismu.*
+
+*Změř výkon v Release na `test_8p_512.map` před změnou a po ní:
+skupina blízko cíle (~20 dlaždic), skupina ve středu mapy (~150 dlaždic),
+skupina rozptýlená přes celou mapu (nejhorší případ) a 8 hráčů s rozkazem
+ve stejném kroku. Výsledky vypiš v tabulce (ms za výpočet, počet
+zpracovaných dlaždic) a zhodnoť, zda nejhorší případ splní rozpočet
+20 ms za krok.*
+
 ---
 
 ## Fáze 4 – Ekonomika a výroba
@@ -106,7 +125,12 @@ kasárna bojovníky a střelce. Kontrola surovin a limitu populace 200.*
 **5.1 Útok a smrt**
 Zadání: *Implementuj `AttackCommand`, automatické vyhledání cíle v dosahu,
 boj zblízka i na dálku, cooldown, tabulku typů útoku a brnění, smrt jednotky
-a zničení budovy. Konec hry, když hráč přijde o všechny budovy.*
+a zničení budovy. Konec hry, když hráč přijde o všechny budovy.
+Dodrž pravidlo „Cíle útoku“ z CLAUDE.md: doplň všem jednotkám pole
+`attack_style`, implementuj odvození, kdo může útočit na koho,
+včetně výjimek `can_target_air` / `can_target_ground`. Pro testy přidej
+dočasné testovací jednotky (letecká zblízka, letecká na dálku) jen
+do testovacích dat. Testy pro všechny čtyři řádky tabulky.*
 
 **5.2 Schopnosti**
 Zadání: *Implementuj systém schopností podle CLAUDE.md: aktivní, pasivní
