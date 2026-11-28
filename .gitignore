@@ -1,0 +1,56 @@
+# =====================================================================
+# .gitignore – co git NEMÁ sledovat.
+# Pravidlo: do gitu patří jen to, co člověk napsal nebo vytvořil
+# (kód, data, scény, assety). Cokoliv, co si nástroj umí vygenerovat
+# znovu, sem nepatří – jen by to dělalo konflikty a zvětšovalo repozitář.
+#
+# POZOR: .gitignore se týká jen souborů, které git ZATÍM nesleduje.
+# Už sledovaný soubor je potřeba vyřadit ručně: git rm --cached <soubor>
+# =====================================================================
+
+# --- Godot 4 ---------------------------------------------------------
+# Cache editoru: importované assety, shadery, rozložení oken, C# build.
+# Godot ji při otevření projektu vygeneruje znovu.
+.godot/
+
+# Exporty hry (spustitelné buildy) a jejich lokální nastavení s cestami.
+/export/
+/build/
+export_credentials.cfg
+
+# Godot 3 (pro jistotu, kdyby se otevřel starší verzí).
+.import/
+
+# --- .NET / C# -------------------------------------------------------
+# Výstup kompilátoru – vznikne znovu příkazem `dotnet build`.
+[Bb]in/
+[Oo]bj/
+
+# Výsledky testů (dotnet test / Microsoft.Testing.Platform).
+TestResults/
+*.trx
+*.coverage
+
+# Lokální NuGet balíčky (pokud by se obnovovaly do repozitáře).
+*.nupkg
+/packages/
+
+# --- IDE a editory ---------------------------------------------------
+# Visual Studio
+.vs/
+*.user
+*.suo
+# JetBrains Rider
+.idea/
+*.sln.DotSettings.user
+# VS Code (sdílené nastavení by se dalo přidat výjimkou !.vscode/settings.json)
+.vscode/
+
+# --- Operační systém -------------------------------------------------
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# --- Blender (tools/) --------------------------------------------------
+# Automatické zálohy Blenderu (model.blend1, model.blend2…).
+*.blend[0-9]
