@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Simulace hry – čistá C# knihovna.
+    ZÁMĚRNĚ zde není žádný odkaz na Godot (GodotSharp): simulace musí běžet
+    headless (testy, server, benchmark) a nesmí záviset na enginu, jehož
+    float matematika není deterministická mezi počítači.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Rts.Sim</AssemblyName>
+    <RootNamespace>Rts.Sim</RootNamespace>
+
+    <!--
+      Vygeneruje XML dokumentaci. Vedlejší efekt, který chceme: chybějící
+      /// <summary> u veřejného typu nebo metody je varování CS1591
+      → díky TreatWarningsAsErrors chyba. CLAUDE.md sekce 8 se tak hlídá sama.
+    -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+</Project>

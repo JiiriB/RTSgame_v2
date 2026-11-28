@@ -1,0 +1,31 @@
+<Project>
+  <!--
+    Directory.Build.props: MSBuild tento soubor automaticky načte pro KAŽDÝ
+    projekt v této složce a podsložkách (Godot projekt, Sim, Sim.Tests).
+    Společná pravidla tak stačí napsat jen jednou.
+  -->
+  <PropertyGroup>
+    <!-- Kontrola null referencí při překladu (méně NullReferenceException za běhu). -->
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+
+    <!--
+      Definice hotového úkolu: „kód se zkompiluje bez varování“.
+      Proto je každé varování chybou – nedá se přehlédnout.
+    -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <!--
+      Deterministický překlad: stejný zdrojový kód = bajtově stejné DLL.
+      (Je to výchozí hodnota, uvádíme ji explicitně, protože na ní stavíme.)
+    -->
+    <Deterministic>true</Deterministic>
+
+    <!--
+      .NET 8 skončil s podporou 10. 11. 2026 a novější SDK pak hlásí varování
+      NETSDK1138. CLAUDE.md i Godot 4 ale cílí na net8.0, takže varování
+      vědomě vypínáme. Až se projekt přesune na novější .NET, tento řádek smaž.
+    -->
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,31 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <!--
+    Godot projekt = PREZENTACE (zobrazení, vstup, UI, kamera).
+    Godot vyžaduje, aby .csproj ležel v kořeni vedle project.godot a jmenoval se
+    stejně jako `dotnet/project/assembly_name` v project.godot ("RTS").
+
+    Verze v Sdk="Godot.NET.Sdk/x.y.z" musí odpovídat verzi Godot editoru.
+    Když projekt otevřeš v jiné verzi Godotu, editor ji sám přepíše.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>Rts.Game</RootNamespace>
+  </PropertyGroup>
+
+  <!--
+    .NET SDK standardně přeloží VŠECHNY *.cs soubory pod složkou projektu.
+    Protože je Godot projekt v kořeni, chytil by i zdrojáky simulace a testů
+    a přeložil je podruhé (duplicitní typy, xUnit v herním DLL).
+    Proto je vyřadíme a simulaci připojíme jako samostatnou knihovnu.
+  -->
+  <ItemGroup>
+    <Compile Remove="src/Sim/**" />
+    <Compile Remove="src/Sim.Tests/**" />
+    <Compile Remove="tools/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="src/Sim/Sim.csproj" />
+  </ItemGroup>
+</Project>

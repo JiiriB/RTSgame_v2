@@ -1,0 +1,506 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Rts.Sim</name>
+    </assembly>
+    <members>
+        <member name="T:Rts.Sim.Core.Fix">
+            <summary>
+            Číslo s pevnou desetinnou čárkou (fixed-point) – náhrada za <c>float</c>
+            v simulaci. Uvnitř je jediné celé číslo <see cref="F:Rts.Sim.Core.Fix.Raw"/> typu <c>long</c>,
+            které vyjadřuje hodnotu vynásobenou škálou <see cref="F:Rts.Sim.Core.Fix.Scale"/> (1024).
+            Např. 1,5 je uloženo jako 1536, 1 dlaždice mapy je <see cref="F:Rts.Sim.Core.Fix.One"/> = 1024.
+            </summary>
+            <remarks>
+            <para>
+            Princip: místo „1,5“ si pamatujeme „1536 dílků po 1/1024“.
+            Sčítání a odčítání je obyčejné celočíselné. Při násobení se škála
+            započítá dvakrát (1024 · 1024), proto se výsledek jednou vydělí škálou;
+            při dělení naopak dělenec škálou předem vynásobíme.
+            </para>
+            <para>
+            DETERMINISMUS: celočíselná aritmetika dává na každém CPU, OS i verzi .NET
+            bit po bitu stejný výsledek. U <c>float</c>/<c>double</c> to zaručeno není
+            (různé instrukční sady, FMA, optimalizace JIT) – a v lockstep multiplayeru
+            by i rozdíl v posledním bitu časem vedl k desyncu.
+            </para>
+            <para>
+            Všechny aritmetické operace jsou <c>checked</c>: přetečení vyhodí
+            <see cref="T:System.OverflowException"/> místo tichého „přetočení“ na nesmyslné číslo.
+            Chyba se tak projeví hned v testu, ne jako záhadné chování o hodinu hry později.
+            </para>
+            </remarks>
+        </member>
+        <member name="F:Rts.Sim.Core.Fix.FractionBits">
+            <summary>
+            Počet bitů desetinné části. Škála = 2^10 = 1024 (viz CLAUDE.md, sekce 1).
+            </summary>
+        </member>
+        <member name="F:Rts.Sim.Core.Fix.Scale">
+            <summary>
+            Škála: kolik surových jednotek odpovídá hodnotě 1. Mocnina dvou,
+            aby šlo převádět na celé dlaždice posunem bitů.
+            </summary>
+        </member>
+        <member name="F:Rts.Sim.Core.Fix.MaxSqrtRaw">
+            <summary>
+            Největší surová hodnota, ze které umí <see cref="M:Rts.Sim.Core.Fix.Sqrt(Rts.Sim.Core.Fix)"/> spočítat
+            odmocninu. Vstup se před odmocněním násobí škálou (posun o 10 bitů)
+            a musí se vejít do <c>ulong</c> (64 bitů) → vstup má nejvýš 54 bitů.
+            To je přes 17 bilionů dlaždic – v praxi nedosažitelné.
+            </summary>
+        </member>
+        <member name="F:Rts.Sim.Core.Fix.Zero">
+            <summary>Hodnota 0.</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.Fix.One">
+            <summary>Hodnota 1 (= jedna dlaždice mapy).</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.Fix.Half">
+            <summary>Hodnota 0,5.</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.Fix.Epsilon">
+            <summary>Nejmenší zobrazitelná kladná hodnota (1/1024).</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.Fix.MaxValue">
+            <summary>Největší zobrazitelná hodnota (cca 9 · 10^15).</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.Fix.MinValue">
+            <summary>Nejmenší (nejzápornější) zobrazitelná hodnota.</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.Fix.Raw">
+            <summary>
+            Surová (vnitřní) hodnota = skutečná hodnota · 1024.
+            Používá se pro hash stavu, serializaci a přesné výpočty
+            (např. délka vektoru v <see cref="T:Rts.Sim.Core.FixVec2"/>).
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.FromRaw(System.Int64)">
+            <summary>
+            Vytvoří <see cref="T:Rts.Sim.Core.Fix"/> přímo ze surové hodnoty (bez násobení škálou).
+            <c>FromRaw(512)</c> je 0,5.
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.FromInt(System.Int32)">
+            <summary>
+            Převede celé číslo na <see cref="T:Rts.Sim.Core.Fix"/>: <c>FromInt(3)</c> je 3,0.
+            </summary>
+            <remarks>
+            Vstup je <c>int</c>, takže výsledek se do <c>long</c> vejde vždy
+            (2^31 · 2^10 = 2^41) a přetečení tu nehrozí.
+            </remarks>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.FromFraction(System.Int64,System.Int64)">
+            <summary>
+            Vytvoří zlomek <paramref name="numerator"/> / <paramref name="denominator"/>,
+            např. <c>FromFraction(3, 2)</c> = 1,5. Hodí se pro hodnoty z herních dat
+            („rychlost 3/10 dlaždice za krok“) bez použití desetinných čísel.
+            Výsledek se zaokrouhlí k nule.
+            </summary>
+            <exception cref="T:System.DivideByZeroException">Když je jmenovatel 0.</exception>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.FloorToInt">
+            <summary>
+            Celá část zaokrouhlená DOLŮ (k −∞): 1,7 → 1; −0,5 → −1.
+            Správná volba pro převod pozice na index dlaždice – dlaždice −1
+            pokrývá interval ⟨−1; 0), takže −0,5 do ní patří.
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.ToIntTruncated">
+            <summary>
+            Celá část zaokrouhlená K NULE (useknutí desetinné části): 1,7 → 1; −1,7 → −1.
+            Odpovídá chování přetypování <c>(int)</c> u desetinných čísel.
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.RoundToInt">
+            <summary>
+            Zaokrouhlí na nejbližší celé číslo; přesná polovina se zaokrouhlí
+            směrem nahoru (k +∞): 1,5 → 2; −1,5 → −1; −1,6 → −2.
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.Abs(Rts.Sim.Core.Fix)">
+            <summary>Absolutní hodnota. Pro <see cref="F:Rts.Sim.Core.Fix.MinValue"/> vyhodí přetečení.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.Min(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>Menší ze dvou hodnot.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.Max(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>Větší ze dvou hodnot.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.Clamp(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>
+            Omezí hodnotu do intervalu ⟨<paramref name="min"/>; <paramref name="max"/>⟩.
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.Sqrt(Rts.Sim.Core.Fix)">
+            <summary>
+            Druhá odmocnina čísla <paramref name="value"/>, zaokrouhlená dolů
+            na nejbližší surovou jednotku (1/1024).
+            </summary>
+            <remarks>
+            Princip: hledáme r takové, že (r/1024)² = x/1024, tedy r² = x · 1024.
+            Stačí tedy vynásobit surovou hodnotu škálou a vzít celočíselnou
+            odmocninu (<see cref="M:Rts.Sim.Core.Fix.IntegerSqrt(System.UInt64)"/>). Žádný <c>double</c> se nepoužije.
+            </remarks>
+            <exception cref="T:System.ArgumentOutOfRangeException">Pro záporný vstup.</exception>
+            <exception cref="T:System.OverflowException">Pro vstup větší než <see cref="F:Rts.Sim.Core.Fix.MaxSqrtRaw"/>.</exception>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.IntegerSqrt(System.UInt64)">
+             <summary>
+             Celočíselná odmocnina: největší celé r, pro které platí r² ≤ <paramref name="value"/>.
+             Např. IntegerSqrt(10) = 3. Výsledek se vždy vejde do 32 bitů.
+             </summary>
+             <remarks>
+             Algoritmus „bit po bitu“ (digit-by-digit, binární obdoba písemného
+             odmocňování ze školy). Výsledek skládáme od nejvyššího bitu: v každém
+             kroku zkusíme přidat další bit a ponecháme ho, pokud se druhá mocnina
+             pořád vejde pod vstup. Proměnná <c>bit</c> je vždy sudá mocnina dvou
+             (4^k), protože odmocnina z 4^k je 2^k – posouvá se o 2 bity za krok.
+            
+             Výhody oproti Newtonově metodě: pevný počet kroků (nejvýš 32), žádné
+             dělení, žádný odhad počáteční hodnoty a triviálně ověřitelná správnost.
+             DETERMINISMUS: pouze sčítání, odčítání, posuny a porovnání celých čísel.
+             </remarks>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_Addition(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>Součet. Při přetečení vyhodí <see cref="T:System.OverflowException"/>.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_Subtraction(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>Rozdíl. Při přetečení vyhodí <see cref="T:System.OverflowException"/>.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_UnaryNegation(Rts.Sim.Core.Fix)">
+            <summary>Opačná hodnota. Pro <see cref="F:Rts.Sim.Core.Fix.MinValue"/> vyhodí přetečení.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_Multiply(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>
+            Součin dvou čísel, zaokrouhlený k nule na surovou jednotku.
+            Při přetečení vyhodí <see cref="T:System.OverflowException"/>.
+            </summary>
+            <remarks>
+            Mezivýsledek a.Raw · b.Raw má škálu 1024² a musí se vejít do <c>long</c>.
+            Pro souřadnice mapy 256×256 (surově nejvýš 2^18) je součin nejvýš 2^36,
+            rezerva je tedy obrovská (limit je 2^63).
+            </remarks>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_Multiply(Rts.Sim.Core.Fix,System.Int32)">
+            <summary>Součin s celým číslem (bez ztráty přesnosti).</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_Multiply(System.Int32,Rts.Sim.Core.Fix)">
+            <summary>Součin s celým číslem (bez ztráty přesnosti).</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_Division(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>
+            Podíl dvou čísel, zaokrouhlený k nule na surovou jednotku.
+            </summary>
+            <exception cref="T:System.DivideByZeroException">Při dělení nulou.</exception>
+            <exception cref="T:System.OverflowException">Když se dělenec vynásobený škálou nevejde do <c>long</c>.</exception>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_Division(Rts.Sim.Core.Fix,System.Int32)">
+            <summary>Podíl celým číslem, zaokrouhlený k nule.</summary>
+            <exception cref="T:System.DivideByZeroException">Při dělení nulou.</exception>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_Equality(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>Porovnání rovnosti.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_Inequality(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>Porovnání nerovnosti.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_LessThan(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>Menší než.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_GreaterThan(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>Větší než.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_LessThanOrEqual(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>Menší nebo rovno.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.op_GreaterThanOrEqual(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>Větší nebo rovno.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.Equals(Rts.Sim.Core.Fix)">
+            <summary>Vrací true, pokud mají obě hodnoty stejnou surovou hodnotu.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.Equals(System.Object)">
+            <inheritdoc />
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.GetHashCode">
+            <summary>
+            Hash kód pro použití ve slovnících.
+            </summary>
+            <remarks>
+            DETERMINISMUS: <c>long.GetHashCode</c> je čistě aritmetický (není
+            náhodně solený jako u <c>string</c>), takže je stejný na všech počítačích.
+            Pro hash stavu hry se ale používá přímo <see cref="F:Rts.Sim.Core.Fix.Raw"/>.
+            </remarks>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.CompareTo(Rts.Sim.Core.Fix)">
+            <summary>
+            Porovná s jinou hodnotou: záporné číslo = menší, 0 = rovno, kladné = větší.
+            Umožňuje stabilní řazení (např. podle vzdálenosti).
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.Fix.ToString">
+            <summary>
+            Textová podoba se třemi desetinnými místy (useknutými), např. „-1.500“.
+            Jen pro ladění a logy – počítá se bez <c>double</c>, takže je i výpis
+            na všech počítačích stejný (hodí se pro porovnání logů při hledání desyncu).
+            </summary>
+        </member>
+        <member name="T:Rts.Sim.Core.FixMath">
+            <summary>
+            Deterministická goniometrie pro simulaci: sinus a kosinus přes
+            vyhledávací tabulku (lookup table), bez <c>Math.Sin</c> a bez <c>double</c>.
+            </summary>
+            <remarks>
+            <para>
+            Úhly jsou celá čísla v „binárních úhlových jednotkách“ (BAM, binary angle
+            measurement): celá otočka = <see cref="F:Rts.Sim.Core.FixMath.FullTurn"/> = 1024 jednotek,
+            tj. jedna jednotka ≈ 0,35°. Úhel 0 míří ve směru +X, úhel
+            <see cref="F:Rts.Sim.Core.FixMath.QuarterTurn"/> (256) ve směru +Y.
+            </para>
+            <para>
+            Proč BAM a ne radiány: otočka je mocnina dvou, takže „modulo 360°“ je jen
+            bitový AND (<c>angle &amp; 1023</c>) – funguje i pro záporné úhly a přetočení
+            přes 360° je zdarma. Radiány by vyžadovaly iracionální π.
+            </para>
+            </remarks>
+        </member>
+        <member name="F:Rts.Sim.Core.FixMath.FullTurn">
+            <summary>Celá otočka (360°) v úhlových jednotkách.</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.FixMath.HalfTurn">
+            <summary>Polovina otočky (180°).</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.FixMath.QuarterTurn">
+            <summary>Čtvrt otočky (90°) – zároveň počet kroků tabulky na čtvrtvlnu.</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.FixMath.AngleMask">
+            <summary>Maska pro převod libovolného úhlu do rozsahu 0 … FullTurn − 1.</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.FixMath.SinQuarterTable">
+             <summary>
+             Surové hodnoty sin(i · 90° / 256) · 1024 pro i = 0 … 256 (257 hodnot,
+             včetně obou krajů 0° a 90°).
+             </summary>
+             <remarks>
+             Tabulka pokrývá jen první čtvrtinu periody; zbytek se odvodí ze symetrie
+             sinusoidy (viz <see cref="M:Rts.Sim.Core.FixMath.Sin(System.Int32)"/>). Je 4× menší a symetrie je přesná –
+             např. sin(−x) == −sin(x) platí bit po bitu.
+            
+             DETERMINISMUS: hodnoty jsou PEVNÝ LITERÁL vygenerovaný skriptem
+             tools/GenerateSinTable.ps1, ne výpočet přes Math.Sin při startu.
+             Math.Sin (double) se mezi platformami může lišit v posledním bitu,
+             což by po zaokrouhlení mohlo dát na dvou počítačích jinou tabulku.
+             </remarks>
+        </member>
+        <member name="M:Rts.Sim.Core.FixMath.NormalizeAngle(System.Int32)">
+            <summary>
+            Převede libovolný úhel (i záporný nebo větší než otočka) do rozsahu
+            0 … <see cref="F:Rts.Sim.Core.FixMath.FullTurn"/> − 1. Např. −1 → 1023, 1030 → 6.
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixMath.Sin(System.Int32)">
+            <summary>
+            Sinus úhlu v úhlových jednotkách (celá otočka = 1024).
+            Vrací hodnotu v rozsahu −1 … 1 s přesností na 1/1024.
+            </summary>
+            <remarks>
+            Princip: kruh rozdělíme na 4 kvadranty po 256 jednotkách a využijeme
+            symetrie sinusoidy:
+            <list type="bullet">
+            <item>0. kvadrant (0°–90°): sin(x) = T[x]</item>
+            <item>1. kvadrant (90°–180°): sin(x) = T[180° − x] (zrcadlo kolem 90°)</item>
+            <item>2. kvadrant (180°–270°): sin(x) = −T[x − 180°]</item>
+            <item>3. kvadrant (270°–360°): sin(x) = −T[360° − x]</item>
+            </list>
+            </remarks>
+        </member>
+        <member name="M:Rts.Sim.Core.FixMath.Cos(System.Int32)">
+            <summary>
+            Kosinus úhlu v úhlových jednotkách (celá otočka = 1024).
+            Vrací hodnotu v rozsahu −1 … 1 s přesností na 1/1024.
+            </summary>
+            <remarks>
+            cos(x) = sin(x + 90°) – kosinus je jen posunutý sinus, takže
+            sdílí tabulku i všechny její vlastnosti.
+            </remarks>
+        </member>
+        <member name="T:Rts.Sim.Core.FixVec2">
+            <summary>
+            Dvourozměrný vektor ze dvou <see cref="T:Rts.Sim.Core.Fix"/> čísel – pozice, směr
+            nebo rychlost na mapě. Jednotka = 1 dlaždice.
+            </summary>
+            <remarks>
+            Neměnný (<c>readonly struct</c>): každá operace vrací nový vektor.
+            Struktura se kopíruje hodnotou, takže nehrozí, že by si dvě entity
+            omylem sdílely a navzájem přepisovaly jednu pozici.
+            </remarks>
+        </member>
+        <member name="F:Rts.Sim.Core.FixVec2.MaxSafeComponentRaw">
+            <summary>
+            Největší absolutní surová hodnota složky, pro kterou je zaručeno,
+            že <see cref="M:Rts.Sim.Core.FixVec2.Length"/> a <see cref="M:Rts.Sim.Core.FixVec2.LengthSquared"/> nepřetečou.
+            </summary>
+            <remarks>
+            Délka se počítá z X.Raw² + Y.Raw², což se musí vejít do <c>long</c> (&lt; 2^63).
+            Pro |složku| ≤ 2^31 − 1 platí 2 · (2^31 − 1)² = 2^63 − 2^33 + 2 &lt; 2^63. ✔
+            To je ~2 miliony dlaždic; mapa 256×256 má surově nejvýš 2^18 – rezerva je obrovská.
+            </remarks>
+        </member>
+        <member name="F:Rts.Sim.Core.FixVec2.Zero">
+            <summary>Nulový vektor (0, 0).</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.FixVec2.UnitX">
+            <summary>Jednotkový vektor ve směru +X (1, 0).</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.FixVec2.UnitY">
+            <summary>Jednotkový vektor ve směru +Y (0, 1).</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.FixVec2.X">
+            <summary>Složka X.</summary>
+        </member>
+        <member name="F:Rts.Sim.Core.FixVec2.Y">
+            <summary>Složka Y.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.#ctor(Rts.Sim.Core.Fix,Rts.Sim.Core.Fix)">
+            <summary>Vytvoří vektor ze dvou složek.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.FromInt(System.Int32,System.Int32)">
+            <summary>Vytvoří vektor z celých čísel (v dlaždicích): <c>FromInt(3, 4)</c> = (3,0; 4,0).</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.FromAngle(System.Int32)">
+            <summary>
+            Jednotkový vektor ve směru úhlu <paramref name="angle"/> (úhlové jednotky
+            <see cref="T:Rts.Sim.Core.FixMath"/>, celá otočka = 1024): (cos, sin).
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.LengthSquared">
+            <summary>
+            Druhá mocnina délky (X² + Y²) jako <see cref="T:Rts.Sim.Core.Fix"/>.
+            </summary>
+            <remarks>
+            Typické použití: „je cíl v dosahu?“ → <c>DistanceSquared(a, b) &lt;= range * range</c>.
+            Ušetří se odmocnina a porovnání je přesné. Výsledek je zaokrouhlen
+            k nule na 1/1024, takže pro velmi krátké vektory (pod ~1/32 dlaždice)
+            vyjde 0 – na porovnávání dosahu to nevadí; pro přesnou délku použij <see cref="M:Rts.Sim.Core.FixVec2.Length"/>.
+            </remarks>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.Length">
+            <summary>
+            Délka vektoru √(X² + Y²), zaokrouhlená dolů na 1/1024.
+            </summary>
+            <remarks>
+            Trik pro přesnost: odmocninu počítáme přímo ze surových hodnot.
+            Pro surové složky xr = X·1024, yr = Y·1024 platí
+            √(xr² + yr²) = 1024 · √(X² + Y²) – tedy přímo surová hodnota délky.
+            Kdybychom šli přes <see cref="M:Rts.Sim.Core.FixVec2.LengthSquared"/> (už zaokrouhlené
+            na 1/1024) a pak <see cref="M:Rts.Sim.Core.Fix.Sqrt(Rts.Sim.Core.Fix)"/>, ztratili bychom u krátkých
+            vektorů skoro všechnu přesnost: vektor (1/1024, 1/1024) by měl délku 0.
+            </remarks>
+            <exception cref="T:System.OverflowException">Když složka přesáhne <see cref="F:Rts.Sim.Core.FixVec2.MaxSafeComponentRaw"/>.</exception>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.Normalized">
+            <summary>
+            Vrátí vektor stejného směru s délkou 1 (s přesností na pár jednotek 1/1024).
+            Nulový vektor nemá směr – pro něj se vrací <see cref="F:Rts.Sim.Core.FixVec2.Zero"/>.
+            </summary>
+            <remarks>
+            Vracet nulu místo výjimky je záměr: v simulaci běžně nastane situace
+            „jednotka už stojí v cíli“ a směr k cíli je pak nulový. Volající
+            nemusí tento případ ošetřovat zvlášť – jednotka se prostě nepohne.
+            </remarks>
+        </member>
+        <member name="F:Rts.Sim.Core.FixVec2.NormalizePrecisionLimit">
+            <summary>
+            Hranice (surově 2^20 = 1024 dlaždic), pod kterou <see cref="M:Rts.Sim.Core.FixVec2.Normalized"/>
+            vektor před výpočtem zvětší 1024×. Po zvětšení má složka nejvýš 2^30,
+            takže X² + Y² ≤ 2^61 a nic nepřeteče.
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.Distance(Rts.Sim.Core.FixVec2,Rts.Sim.Core.FixVec2)">
+            <summary>Vzdálenost dvou bodů (délka jejich rozdílu).</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.DistanceSquared(Rts.Sim.Core.FixVec2,Rts.Sim.Core.FixVec2)">
+            <summary>
+            Druhá mocnina vzdálenosti dvou bodů – bez odmocniny, vhodné pro
+            porovnávání („kdo je nejblíž“, „je v dosahu“).
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.Dot(Rts.Sim.Core.FixVec2,Rts.Sim.Core.FixVec2)">
+            <summary>
+            Skalární součin a.X·b.X + a.Y·b.Y. Kladný = vektory míří „podobným“
+            směrem, nula = jsou kolmé, záporný = míří proti sobě.
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.Cross(Rts.Sim.Core.FixVec2,Rts.Sim.Core.FixVec2)">
+            <summary>
+            2D vektorový součin (z-složka 3D součinu) a.X·b.Y − a.Y·b.X.
+            Kladný = b leží proti směru hodinových ručiček od a, záporný = po směru.
+            Hodí se na test „na které straně přímky leží bod“.
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.op_Addition(Rts.Sim.Core.FixVec2,Rts.Sim.Core.FixVec2)">
+            <summary>Součet vektorů.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.op_Subtraction(Rts.Sim.Core.FixVec2,Rts.Sim.Core.FixVec2)">
+            <summary>Rozdíl vektorů.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.op_UnaryNegation(Rts.Sim.Core.FixVec2)">
+            <summary>Opačný vektor.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.op_Multiply(Rts.Sim.Core.FixVec2,Rts.Sim.Core.Fix)">
+            <summary>Násobení vektoru číslem.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.op_Multiply(Rts.Sim.Core.Fix,Rts.Sim.Core.FixVec2)">
+            <summary>Násobení vektoru číslem.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.op_Multiply(Rts.Sim.Core.FixVec2,System.Int32)">
+            <summary>Násobení vektoru celým číslem (bez ztráty přesnosti).</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.op_Division(Rts.Sim.Core.FixVec2,Rts.Sim.Core.Fix)">
+            <summary>Dělení vektoru číslem.</summary>
+            <exception cref="T:System.DivideByZeroException">Při dělení nulou.</exception>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.op_Equality(Rts.Sim.Core.FixVec2,Rts.Sim.Core.FixVec2)">
+            <summary>Porovnání rovnosti po složkách.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.op_Inequality(Rts.Sim.Core.FixVec2,Rts.Sim.Core.FixVec2)">
+            <summary>Porovnání nerovnosti po složkách.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.Equals(Rts.Sim.Core.FixVec2)">
+            <summary>Vrací true, pokud jsou obě složky stejné.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.Equals(System.Object)">
+            <inheritdoc />
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.GetHashCode">
+            <summary>
+            Hash kód pro slovníky. DETERMINISMUS: počítá se ručně z <see cref="F:Rts.Sim.Core.Fix.Raw"/>,
+            ne přes <c>HashCode.Combine</c>, který je v .NET záměrně náhodně solený
+            a v každém spuštění programu dává jiné číslo.
+            </summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.ToString">
+            <summary>Textová podoba pro ladění, např. „(1.500, -2.000)“.</summary>
+        </member>
+        <member name="M:Rts.Sim.Core.FixVec2.RawLengthSquared">
+            <summary>
+            X.Raw² + Y.Raw² – druhá mocnina délky ve škále 1024² (bez zaokrouhlení).
+            </summary>
+        </member>
+        <member name="T:Rts.Sim.SimAssembly">
+            <summary>
+            Značka knihovny simulace. Slouží jako pevný bod, přes který se
+            prezentace (Godot) a testy dostanou k sestavení <c>Rts.Sim</c>
+            (např. <c>typeof(SimAssembly).Assembly</c>), dokud v knihovně nejsou
+            skutečné herní typy.
+            </summary>
+        </member>
+        <member name="F:Rts.Sim.SimAssembly.Name">
+            <summary>
+            Lidsky čitelný název knihovny – prezentace ho vypíše při startu,
+            čímž ověří, že je odkaz z Godot projektu na simulaci funkční.
+            </summary>
+        </member>
+    </members>
+</doc>

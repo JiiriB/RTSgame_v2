@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Testy simulace (xUnit v3). Běží bez Godotu: `dotnet test src/Sim.Tests`.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Rts.Sim.Tests</AssemblyName>
+    <RootNamespace>Rts.Sim.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+
+    <!-- xUnit v3: testovací projekt je samostatně spustitelný program. -->
+    <OutputType>Exe</OutputType>
+
+    <!--
+      RollForward=Major: pokud na počítači chybí runtime .NET 8, testy se
+      spustí na nejbližším novějším nainstalovaném runtime (např. .NET 11).
+      Na výsledek simulace to vliv nemá – ta počítá jen celočíselně (Fix/long),
+      a celočíselná aritmetika je ve všech verzích .NET stejná.
+    -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <!--
+    Testy běží přes Microsoft.Testing.Platform (MTP) – nový běhový systém testů,
+    který xunit.v3 obsahuje přímo. `dotnet test` ho použije díky global.json
+    v kořeni ("test": { "runner": "Microsoft.Testing.Platform" }).
+    Starší balíčky pro VSTest (Microsoft.NET.Test.Sdk, xunit.runner.visualstudio)
+    proto nepotřebujeme – .NET 10+ SDK už VSTest s MTP nekombinuje.
+  -->
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sim\Sim.csproj" />
+  </ItemGroup>
+</Project>
