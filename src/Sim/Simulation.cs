@@ -1,0 +1,150 @@
+using System;
+using System.Collections.Generic;
+using Rts.Sim.Commands;
+using Rts.Sim.GameWorld;
+using Rts.Sim.Systems;
+
+namespace Rts.Sim
+{
+    /// <summary>
+    /// Řídí běh simulace po krocích: přijme Commandy pro aktuální krok,
+    /// provede je a spustí systémy. Je to jediný „motor“ změn stavu.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Herní takt: <see cref="TicksPerSecond"/> kroků za sekundu bez ohledu
+    /// na FPS. Godot volá <see cref="Step"/> podle reálného času a mezi kroky
+    /// jen vizuálně interpoluje pozice.
+    /// </para>
+    /// <para>
+    /// Pořadí uvnitř kroku je pevné:
+    /// 1) Commandy (seřazené podle hráče), 2) systémy v pevném pořadí,
+    /// 3) zvýšení <see cref="World.CurrentTick"/>.
+    /// Prohození pořadí systémů změní výsledek hry – proto je pořadí
+    /// zapsané na jednom místě, tady.
+    /// </para>
+    /// </remarks>
+    public sealed class Simulation
+    {
+        /// <summary>Počet kroků simulace za sekundu (CLAUDE.md, sekce 1).</summary>
+        public const int TicksPerSecond = 10;
+
+        /// <summary>Vytvoří simulaci s prázdným světem a seedem zápasu.</summary>
+        public Simulation(ulong seed)
+            : this(new World(seed))
+        {
+        }
+
+        /// <summary>
+        /// Vytvoří simulaci nad existujícím světem (např. načteným ze snapshotu).
+        /// </summary>
+        public Simulation(World world)
+        {
+            World = world ?? throw new ArgumentNullException(nameof(world));
+        }
+
+        /// <summary>Stav hry. Prezentace ho jen čte.</summary>
+        public World World { get; }
+
+        /// <summary>
+        /// Počet Commandů, které v posledním kroku neprošly validací a byly
+        /// zahozeny. Pro ladění a testy – stav hry to neovlivňuje.
+        /// </summary>
+        public int LastRejectedCommandCount { get; private set; }
+
+        /// <summary>
+        /// Provede jeden krok simulace s Commandy naplánovanými na tento krok.
+        /// </summary>
+        /// <param name="commands">
+        /// Všechny Commandy všech hráčů pro krok <see cref="World.CurrentTick"/>.
+        /// Pořadí mezi hráči nehraje roli (seřadí se); pořadí příkazů
+        /// jednoho hráče se zachová.
+        /// </param>
+        /// <exception cref="ArgumentException">
+        /// Když některý Command patří k jinému kroku – to je chyba v síťové
+        /// vrstvě nebo v přehrávání replaye, ne neplatný příkaz hráče.
+        /// </exception>
+        public void Step(IReadOnlyList<Command> commands)
+        {
+            if (commands == null)
+            {
+                throw new ArgumentNullException(nameof(commands));
+            }
+
+            int tick = World.CurrentTick;
+            foreach (Command command in commands)
+            {
+                if (command.Tick != tick)
+                {
+                    // Command z jiného kroku by na různých klientech mohl skončit
+                    // v různých krocích = desync. Raději spadnout hned a nahlas.
+                    throw new ArgumentException(
+                        "Command pro krok " + command.Tick + " předán do kroku " + tick + ".",
+                        nameof(commands));
+                }
+            }
+
+            ExecuteCommands(SortByPlayer(commands));
+
+            // DETERMINISMUS: systémy běží vždy ve stejném pořadí.
+            MovementSystem.Step(World);
+
+            World.CurrentTick = checked(tick + 1);
+        }
+
+        /// <summary>Validuje a provede Commandy v daném pořadí.</summary>
+        private void ExecuteCommands(List<Command> ordered)
+        {
+            int rejected = 0;
+            foreach (Command command in ordered)
+            {
+                // Validace až těsně před provedením: dřívější příkaz ve stejném
+                // kroku mohl stav změnit (např. budoucí převod jednotek).
+                if (command.IsValid(World))
+                {
+                    command.Execute(World);
+                }
+                else
+                {
+                    rejected++;
+                }
+            }
+
+            LastRejectedCommandCount = rejected;
+        }
+
+        /// <summary>
+        /// Seřadí Commandy podle <see cref="Command.PlayerId"/> STABILNĚ –
+        /// příkazy jednoho hráče si zachovají vzájemné pořadí.
+        /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS: po síti přicházejí příkazy hráčů v různém pořadí
+        /// (podle rychlosti spojení), na každém počítači jinak. Kdybychom je
+        /// prováděli v pořadí příchodu, dva hráči, kteří ve stejném kroku
+        /// sáhnou na tutéž věc, by na různých počítačích dopadli různě.
+        /// Řazení podle hráče dává všem stejné pořadí.
+        ///
+        /// Proč vlastní řazení vkládáním (insertion sort) místo
+        /// <c>List.Sort</c>: <c>List.Sort</c> NENÍ stabilní, prohodil by
+        /// příkazy téhož hráče. (LINQ <c>OrderBy</c> stabilní je, ale alokuje;
+        /// příkazů za krok je málo, takže insertion sort je ideální.)
+        /// </remarks>
+        private static List<Command> SortByPlayer(IReadOnlyList<Command> commands)
+        {
+            var sorted = new List<Command>(commands.Count);
+            foreach (Command command in commands)
+            {
+                // Najdi místo ZA všemi příkazy se stejným nebo menším PlayerId.
+                int index = sorted.Count;
+                while (index > 0 && sorted[index - 1].PlayerId > command.PlayerId)
+                {
+                    index--;
+                }
+
+                sorted.Insert(index, command);
+            }
+
+            return sorted;
+        }
+    }
+}
