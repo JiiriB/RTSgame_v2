@@ -178,6 +178,13 @@ namespace Rts.Sim.GameWorld
         internal ReadOnlySpan<byte> TerrainSpan => terrain;
 
         /// <summary>
+        /// Totéž pole terénu jako <see cref="TerrainSpan"/>, ale jako pole – pro
+        /// struktury, které si ho potřebují uložit (span v běžné struktuře být nesmí).
+        /// NIKDY do něj nezapisuj: mapa je neměnná a sdílí ji všechny systémy.
+        /// </summary>
+        internal byte[] TerrainArray => terrain;
+
+        /// <summary>
         /// Otisk herní vrstvy hashem FNV-1a (viz <see cref="StateHasher"/>).
         /// </summary>
         /// <remarks>
