@@ -12,8 +12,8 @@ namespace Rts.Sim.Systems.Pathfinding
     /// Body trasy (<see cref="Waypoints"/>): jednotka jde mezi po sobě jdoucími
     /// body po přímce. U cesty po mřížce jsou to všechny dlaždice cesty
     /// (sousedé), u letce jen start a cíl (<see cref="IsDirect"/>).
-    /// Výsledek je čistá data (souřadnice, čísla) – jakmile se v úkolu 3.2
-    /// cesta uloží do jednotky, půjde zapsat do snapshotu.
+    /// Výsledek je čistá data (souřadnice, čísla) – jednotka si body trasy
+    /// ukládá jako svůj stav (<see cref="GameWorld.Entity.Path"/>), který jde do hashe i snapshotu.
     /// </remarks>
     public sealed class PathResult
     {

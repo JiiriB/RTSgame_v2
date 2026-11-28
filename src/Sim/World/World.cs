@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using Rts.Sim.Core;
+using Rts.Sim.Data;
+using Rts.Sim.Systems.Movement;
+using Rts.Sim.Systems.Pathfinding;
 
 namespace Rts.Sim.GameWorld
 {
@@ -35,6 +38,11 @@ namespace Rts.Sim.GameWorld
     /// seznam + slovník jen pro hledání), ale ID berou ze SPOLEČNÉ řady
     /// s jednotkami – jedno ID tak nikdy neoznačuje dvě věci.
     /// </para>
+    /// <para>
+    /// Skupiny pohybu (<see cref="MoveGroup"/>, úkol 3.2) mají také seřazený
+    /// seznam + slovník; čísla berou z vlastní řady čísel rozkazů
+    /// (<c>nextMoveOrderId</c>), aby rozkazy neměnily ID budoucích jednotek.
+    /// </para>
     /// </remarks>
     public sealed class World
     {
@@ -45,16 +53,26 @@ namespace Rts.Sim.GameWorld
         /// Verze formátu snapshotu. Při každé změně uložených dat se zvýší,
         /// aby šlo staré uložené hry rozpoznat (a případně převést).
         /// Verze 2: přibyl otisk mapy a ložiska surovin.
+        /// Verze 3: stav pohybu jednotek (způsob pohybu, poloměr, cesta, rozkaz)
+        /// a skupiny pohybu s flow fieldem.
         /// </summary>
-        private const int SnapshotVersion = 2;
+        private const int SnapshotVersion = 3;
 
         private readonly List<Entity> entities = new List<Entity>();
         private readonly Dictionary<EntityId, Entity> byId = new Dictionary<EntityId, Entity>();
         private readonly List<ResourceDeposit> deposits = new List<ResourceDeposit>();
         private readonly Dictionary<EntityId, ResourceDeposit> depositsById = new Dictionary<EntityId, ResourceDeposit>();
+        private readonly List<MoveGroup> moveGroups = new List<MoveGroup>();
+        private readonly Dictionary<int, MoveGroup> moveGroupsById = new Dictionary<int, MoveGroup>();
 
         /// <summary>Hodnota ID, která se přidělí příští nové entitě nebo ložisku.</summary>
         private int nextEntityId = 1;
+
+        /// <summary>Číslo, které dostane příští rozkaz k pohybu nebo skupina pohybu.</summary>
+        private int nextMoveOrderId = 1;
+
+        /// <summary>Odvozená data pohybu – vytvoří se až při prvním použití (viz <see cref="Navigation"/>).</summary>
+        private NavigationRuntime? navigation;
 
         /// <summary>
         /// Vytvoří svět na kroku 0: generátor náhody ze seedu zápasu, mapa
@@ -116,13 +134,28 @@ namespace Rts.Sim.GameWorld
         /// <param name="ownerId">Hráč, kterému entita patří.</param>
         /// <param name="position">Počáteční pozice v dlaždicích.</param>
         /// <param name="moveSpeed">Rychlost v dlaždicích za krok (z herních dat).</param>
+        /// <param name="movementIndex">Způsob pohybu – index do <see cref="MovementRules.MovementTypes"/>.</param>
+        /// <param name="collisionRadius">Poloměr kolize v dlaždicích (0 až <see cref="DataLimits.MaxCollisionRadius"/>).</param>
         /// <returns>Nově vytvořená entita.</returns>
-        /// <exception cref="ArgumentOutOfRangeException">Pro zápornou rychlost nebo pozici mimo svět.</exception>
-        public Entity CreateEntity(int ownerId, FixVec2 position, Fix moveSpeed)
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// Pro zápornou rychlost, neplatný způsob pohybu nebo poloměr, pozici mimo
+        /// svět nebo na dlaždici, kam způsob pohybu nesmí (jednotka by tam uvízla).
+        /// </exception>
+        public Entity CreateEntity(int ownerId, FixVec2 position, Fix moveSpeed, int movementIndex, Fix collisionRadius)
         {
             if (moveSpeed < Fix.Zero)
             {
                 throw new ArgumentOutOfRangeException(nameof(moveSpeed), "Rychlost nesmí být záporná.");
+            }
+
+            if (movementIndex < 0 || movementIndex >= Map.Movement.MovementTypes.Count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(movementIndex), "Neznámý způsob pohybu " + movementIndex + ".");
+            }
+
+            if (collisionRadius < Fix.Zero || collisionRadius > DataLimits.MaxCollisionRadius)
+            {
+                throw new ArgumentOutOfRangeException(nameof(collisionRadius), "Poloměr kolize je mimo povolený rozsah.");
             }
 
             if (!IsInsideWorld(position))
@@ -130,9 +163,118 @@ namespace Rts.Sim.GameWorld
                 throw new ArgumentOutOfRangeException(nameof(position), "Pozice je mimo svět.");
             }
 
-            var entity = new Entity(AllocateId(), ownerId, position, moveSpeed);
+            TileCoord tile = TileCoord.FromPosition(position);
+            if (!Map.IsPassable(movementIndex, tile.X, tile.Y))
+            {
+                throw new ArgumentOutOfRangeException(nameof(position), "Dlaždice " + tile + " je pro tento způsob pohybu neprůchozí.");
+            }
+
+            var entity = new Entity(AllocateId(), ownerId, position, moveSpeed, movementIndex, collisionRadius);
             Add(entity);
             return entity;
+        }
+
+        /// <summary>
+        /// Vytvoří jednotku podle jejích herních dat (rychlost, způsob pohybu, poloměr).
+        /// </summary>
+        /// <param name="ownerId">Hráč, kterému jednotka patří.</param>
+        /// <param name="unit">Definice jednotky z <c>/data</c>.</param>
+        /// <param name="position">Počáteční pozice v dlaždicích.</param>
+        /// <returns>Nově vytvořená jednotka.</returns>
+        /// <exception cref="ArgumentException">Když způsob pohybu jednotky na mapě neexistuje.</exception>
+        public Entity CreateUnit(int ownerId, UnitDef unit, FixVec2 position)
+        {
+            if (unit == null)
+            {
+                throw new ArgumentNullException(nameof(unit));
+            }
+
+            int movementIndex = Map.Movement.IndexOfMovement(unit.MovementType);
+            if (movementIndex < 0)
+            {
+                throw new ArgumentException("Způsob pohybu \"" + unit.MovementType + "\" jednotky " + unit.Id + " neexistuje.", nameof(unit));
+            }
+
+            return CreateEntity(ownerId, position, unit.MoveSpeed, movementIndex, unit.CollisionRadius);
+        }
+
+        /// <summary>Skupiny pohybu se společným flow fieldem, seřazené vzestupně podle čísla.</summary>
+        public IReadOnlyList<MoveGroup> MoveGroups => moveGroups;
+
+        /// <summary>
+        /// Odvozená data pohybu (hledání cesty, cache flow fieldů, prostorová
+        /// mřížka). Nejsou stavem – po načtení snapshotu začínají prázdná.
+        /// Vytvoří se líně: alokují pole velikosti mapy, která svět bez pohybu
+        /// (např. v testech dat) nepotřebuje.
+        /// </summary>
+        internal NavigationRuntime Navigation => navigation ??= new NavigationRuntime(Map);
+
+        /// <summary>Najde skupinu pohybu podle čísla.</summary>
+        /// <returns>True a skupinu, pokud existuje; jinak false.</returns>
+        public bool TryGetMoveGroup(int id, [MaybeNullWhen(false)] out MoveGroup group)
+        {
+            return moveGroupsById.TryGetValue(id, out group);
+        }
+
+        /// <summary>
+        /// Přidělí číslo novému rozkazu k pohybu (nebo skupině).
+        /// DETERMINISMUS: čísla rostou, rozkazy se vykonávají v pevném pořadí,
+        /// takže stejný průběh hry dá stejná čísla na všech počítačích.
+        /// </summary>
+        internal int AllocateMoveOrderId()
+        {
+            int id = nextMoveOrderId;
+            nextMoveOrderId = checked(nextMoveOrderId + 1);
+            return id;
+        }
+
+        /// <summary>
+        /// Vytvoří skupinu pohybu s už spočítaným flow fieldem (ten jde do cache).
+        /// </summary>
+        internal MoveGroup AddMoveGroup(int movementIndex, TileCoord requestedGoal, FlowField field)
+        {
+            var group = new MoveGroup(AllocateMoveOrderId(), movementIndex, requestedGoal, field.Goal);
+            AddMoveGroupToStores(group);
+            Navigation.StoreFlowField(group.Id, field);
+            return group;
+        }
+
+        /// <summary>
+        /// Smaže skupiny pohybu, na které už žádná jednotka neukazuje
+        /// (všechny dorazily nebo dostaly jiný rozkaz), a uvolní jejich flow fieldy.
+        /// Volá se na konci kroku pohybu.
+        /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS: množina <c>UsedGroups</c> slouží jen k dotazu „je
+        /// použitá?“, prochází se seřazený seznam skupin.
+        /// </remarks>
+        internal void RemoveUnusedMoveGroups()
+        {
+            if (moveGroups.Count == 0)
+            {
+                return;
+            }
+
+            HashSet<int> used = Navigation.UsedGroups;
+            used.Clear();
+            foreach (Entity entity in entities)
+            {
+                if (entity.MoveMode == MoveMode.FlowField)
+                {
+                    used.Add(entity.MoveGroupId);
+                }
+            }
+
+            for (int i = moveGroups.Count - 1; i >= 0; i--)
+            {
+                MoveGroup group = moveGroups[i];
+                if (!used.Contains(group.Id))
+                {
+                    moveGroups.RemoveAt(i);
+                    moveGroupsById.Remove(group.Id);
+                    Navigation.ForgetFlowField(group.Id);
+                }
+            }
         }
 
         /// <summary>
@@ -178,8 +320,9 @@ namespace Rts.Sim.GameWorld
         /// a pro detekci desyncu v multiplayeru.
         /// </summary>
         /// <remarks>
-        /// Obsah: číslo kroku, příští ID, stav generátoru náhody, počet entit
-        /// a každá entita v pořadí ID, pak počet ložisek a každé ložisko v pořadí ID.
+        /// Obsah: číslo kroku, příští ID entity a rozkazu, stav generátoru náhody,
+        /// skupiny pohybu v pořadí čísla, počet entit a každá entita v pořadí ID,
+        /// pak počet ložisek a každé ložisko v pořadí ID.
         /// Počty jsou v hashi kvůli jednoznačnosti – bez nich by se teoreticky
         /// mohly „slít“ hranice mezi daty různých entit.
         /// Statická mapa (terén) v hashi NENÍ (CLAUDE.md, sekce 4 „Hash stavu“):
@@ -191,7 +334,15 @@ namespace Rts.Sim.GameWorld
             var hasher = new StateHasher();
             hasher.Add(CurrentTick);
             hasher.Add(nextEntityId);
+            hasher.Add(nextMoveOrderId);
             hasher.Add(Random.State);
+
+            hasher.Add(moveGroups.Count);
+            foreach (MoveGroup group in moveGroups)
+            {
+                group.AddToHash(ref hasher);
+            }
+
             hasher.Add(entities.Count);
 
             foreach (Entity entity in entities)
@@ -214,7 +365,8 @@ namespace Rts.Sim.GameWorld
         /// <remarks>
         /// <c>BinaryWriter</c> zapisuje čísla vždy v pořadí little-endian,
         /// takže soubor je stejný na všech počítačích. Odvozená data
-        /// (slovníky pro hledání) se neukládají – po načtení se přepočítají.
+        /// (slovníky pro hledání, flow fieldy, prostorová mřížka) se neukládají –
+        /// po načtení se přepočítají.
         /// Mapa se neukládá celá, jen její otisk: snapshot jde načíst jen
         /// se stejnou mapou.
         /// </remarks>
@@ -225,7 +377,17 @@ namespace Rts.Sim.GameWorld
             writer.Write(Map.Fingerprint);
             writer.Write(CurrentTick);
             writer.Write(nextEntityId);
+            writer.Write(nextMoveOrderId);
             writer.Write(Random.State);
+
+            // Skupiny před entitami: při načítání pak jde u každé jednotky
+            // hned ověřit, že její skupina existuje.
+            writer.Write(moveGroups.Count);
+            foreach (MoveGroup group in moveGroups)
+            {
+                group.WriteTo(writer);
+            }
+
             writer.Write(entities.Count);
 
             foreach (Entity entity in entities)
@@ -275,10 +437,10 @@ namespace Rts.Sim.GameWorld
 
             int tick = reader.ReadInt32();
             int nextId = reader.ReadInt32();
+            int nextOrderId = reader.ReadInt32();
             ulong randomState = reader.ReadUInt64();
-            int count = reader.ReadInt32();
 
-            if (tick < 0 || nextId < 1 || count < 0)
+            if (tick < 0 || nextId < 1 || nextOrderId < 1)
             {
                 throw new InvalidDataException("Snapshot obsahuje neplatnou hlavičku.");
             }
@@ -287,18 +449,51 @@ namespace Rts.Sim.GameWorld
             {
                 CurrentTick = tick,
                 nextEntityId = nextId,
+                nextMoveOrderId = nextOrderId,
             };
+
+            int groupCount = reader.ReadInt32();
+            if (groupCount < 0)
+            {
+                throw new InvalidDataException("Snapshot obsahuje neplatný počet skupin pohybu.");
+            }
+
+            int previousGroup = 0;
+            for (int i = 0; i < groupCount; i++)
+            {
+                MoveGroup group = MoveGroup.ReadFrom(reader, map);
+                if (group.Id <= previousGroup || group.Id >= nextOrderId)
+                {
+                    throw new InvalidDataException("Snapshot má skupiny pohybu v neplatném pořadí.");
+                }
+
+                world.AddMoveGroupToStores(group);
+                previousGroup = group.Id;
+            }
+
+            int count = reader.ReadInt32();
+            if (count < 0)
+            {
+                throw new InvalidDataException("Snapshot obsahuje neplatný počet entit.");
+            }
 
             EntityId previous = EntityId.None;
             for (int i = 0; i < count; i++)
             {
-                Entity entity = Entity.ReadFrom(reader);
+                Entity entity = Entity.ReadFrom(reader, map);
 
                 // Kontrola, že seznam zůstane seřazený a ID nepřesahují nextEntityId –
                 // jinak by se porušilo pravidlo pevného pořadí iterace.
                 if (entity.Id.Value <= previous.Value || entity.Id.Value >= nextId || !map.IsInside(entity.Position))
                 {
                     throw new InvalidDataException("Snapshot má entity v neplatném pořadí nebo mimo mapu.");
+                }
+
+                // Rozkaz z budoucnosti nebo odkaz na neexistující skupinu = poškozená data.
+                if (entity.MoveOrderId >= nextOrderId
+                    || (entity.MoveMode == MoveMode.FlowField && !world.moveGroupsById.ContainsKey(entity.MoveGroupId)))
+                {
+                    throw new InvalidDataException("Snapshot: entita " + entity.Id + " odkazuje na neexistující rozkaz nebo skupinu.");
                 }
 
                 world.Add(entity);
@@ -349,6 +544,16 @@ namespace Rts.Sim.GameWorld
         {
             entities.Add(entity);
             byId.Add(entity.Id, entity);
+        }
+
+        /// <summary>
+        /// Přidá skupinu pohybu do obou úložišť. Čísla skupin rostou, takže
+        /// přidání na konec zachová seřazení.
+        /// </summary>
+        private void AddMoveGroupToStores(MoveGroup group)
+        {
+            moveGroups.Add(group);
+            moveGroupsById.Add(group.Id, group);
         }
 
         /// <summary>Přidá ložisko do obou úložišť (seznam i slovník).</summary>

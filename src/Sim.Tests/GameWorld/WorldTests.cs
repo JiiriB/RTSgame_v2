@@ -23,7 +23,7 @@ namespace Rts.Sim.Tests.GameWorld
             var world = new World(1, TestMaps.OpenLand);
             for (int i = 0; i < 5; i++)
             {
-                world.CreateEntity(0, FixVec2.Zero, Fix.One);
+                world.CreateTestUnit(0, FixVec2.Zero, Fix.One);
             }
 
             for (int i = 0; i < world.Entities.Count; i++)
@@ -37,7 +37,7 @@ namespace Rts.Sim.Tests.GameWorld
         public void TryGetEntity_FindsOnlyExisting()
         {
             var world = new World(1, TestMaps.OpenLand);
-            Entity created = world.CreateEntity(3, FixVec2.FromInt(1, 2), Fix.One);
+            Entity created = world.CreateTestUnit(3, FixVec2.FromInt(1, 2), Fix.One);
 
             Assert.True(world.TryGetEntity(created.Id, out Entity? found));
             Assert.Same(created, found);
@@ -51,8 +51,8 @@ namespace Rts.Sim.Tests.GameWorld
         public void CreateEntity_RejectsInvalidInput()
         {
             var world = new World(1, TestMaps.OpenLand);
-            Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateEntity(0, FixVec2.Zero, -Fix.One));
-            Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateEntity(0, FixVec2.FromInt(-1, 0), Fix.One));
+            Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateTestUnit(0, FixVec2.Zero, -Fix.One));
+            Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateTestUnit(0, FixVec2.FromInt(-1, 0), Fix.One));
             Assert.Empty(world.Entities);
         }
 
@@ -67,7 +67,7 @@ namespace Rts.Sim.Tests.GameWorld
             ulong Hash(int owner, FixVec2 position, Fix speed)
             {
                 var world = new World(1, TestMaps.OpenLand);
-                world.CreateEntity(owner, position, speed);
+                world.CreateTestUnit(owner, position, speed);
                 return world.ComputeHash();
             }
 
@@ -88,7 +88,7 @@ namespace Rts.Sim.Tests.GameWorld
         public void Snapshot_RoundTripPreservesHashAndData()
         {
             var simulation = new Simulation(5, TestMaps.OpenLand);
-            Entity unit = simulation.World.CreateEntity(2, FixVec2.FromInt(3, 4), Fix.Half);
+            Entity unit = simulation.World.CreateTestUnit(2, FixVec2.FromInt(3, 4), Fix.Half);
             simulation.Step(new[] { new MoveCommand(2, 0, unit.Id, FixVec2.FromInt(50, 60)) });
 
             World loaded = RoundTrip(simulation.World);
@@ -102,7 +102,7 @@ namespace Rts.Sim.Tests.GameWorld
             Assert.Equal(1, loaded.CurrentTick);
 
             // Po načtení se musí přidělovat další ID, ne znovu ta stará.
-            Assert.Equal(new EntityId(2), loaded.CreateEntity(0, FixVec2.Zero, Fix.One).Id);
+            Assert.Equal(new EntityId(2), loaded.CreateTestUnit(0, FixVec2.Zero, Fix.One).Id);
         }
 
         /// <summary>Cizí data se jako snapshot nenačtou – chyba se ohlásí hned.</summary>
@@ -132,7 +132,7 @@ namespace Rts.Sim.Tests.GameWorld
             Assert.True(world.TryGetDeposit(new EntityId(2), out ResourceDeposit? food));
             Assert.Equal("food", food!.ResourceId);
 
-            Entity unit = world.CreateEntity(0, FixVec2.FromInt(5, 5), Fix.One);
+            Entity unit = world.CreateTestUnit(0, FixVec2.FromInt(5, 5), Fix.One);
             Assert.Equal(new EntityId(3), unit.Id);
             Assert.False(world.TryGetDeposit(unit.Id, out _));
             Assert.False(world.TryGetEntity(new EntityId(1), out _));
@@ -160,7 +160,7 @@ namespace Rts.Sim.Tests.GameWorld
         {
             Map map = MapWithDeposits("stone 10 12 700", "dragonglass 100 3 50");
             var world = new World(9, map);
-            world.CreateEntity(1, FixVec2.FromInt(20, 20), Fix.Half);
+            world.CreateTestUnit(1, FixVec2.FromInt(20, 20), Fix.Half);
 
             World loaded = RoundTrip(world, map);
 
@@ -198,9 +198,9 @@ namespace Rts.Sim.Tests.GameWorld
             Assert.True(world.IsInsideWorld(FixVec2.FromInt(127, 299)));
             Assert.False(world.IsInsideWorld(FixVec2.FromInt(128, 10)));
             Assert.False(world.IsInsideWorld(FixVec2.FromInt(10, 300)));
-            Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateEntity(0, FixVec2.FromInt(200, 10), Fix.One));
+            Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateTestUnit(0, FixVec2.FromInt(200, 10), Fix.One));
 
-            Entity unit = world.CreateEntity(0, FixVec2.FromInt(10, 250), Fix.One);
+            Entity unit = world.CreateTestUnit(0, FixVec2.FromInt(10, 250), Fix.One);
             Assert.True(new MoveCommand(0, 0, unit.Id, FixVec2.FromInt(100, 290)).IsValid(world));
             Assert.False(new MoveCommand(0, 0, unit.Id, FixVec2.FromInt(150, 290)).IsValid(world));
         }

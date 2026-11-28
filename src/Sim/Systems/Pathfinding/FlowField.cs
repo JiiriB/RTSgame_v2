@@ -39,7 +39,8 @@ namespace Rts.Sim.Systems.Pathfinding
     /// </para>
     /// <para>
     /// Odvozená data: flow field jde kdykoli spočítat znovu z mapy a cíle,
-    /// proto se v úkolu 3.2 do snapshotu uloží jen cíl skupiny, ne pole.
+    /// proto se do snapshotu ukládá jen cíl skupiny (<see cref="GameWorld.MoveGroup"/>),
+    /// ne pole – po načtení se pole spočítá znovu (<see cref="Pathfinder.RebuildFlowField"/>).
     /// </para>
     /// </remarks>
     public sealed class FlowField

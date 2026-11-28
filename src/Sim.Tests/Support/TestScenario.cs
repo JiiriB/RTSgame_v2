@@ -56,7 +56,7 @@ namespace Rts.Sim.Tests.Support
                     // Různé rychlosti, aby jednotky nedorážely do cíle všechny naráz.
                     Fix speed = Fix.FromFraction(1 + unit % SpeedVariants, SpeedVariants);
 
-                    simulation.World.CreateEntity(player, position, speed);
+                    simulation.World.CreateTestUnit(player, position, speed);
                 }
             }
 

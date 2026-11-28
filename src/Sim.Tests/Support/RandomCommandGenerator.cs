@@ -16,7 +16,8 @@ namespace Rts.Sim.Tests.Support
     /// simulace dostanou bit po bitu stejné příkazy.
     /// </para>
     /// <para>
-    /// Mix příkazů: většinou přesun vlastní jednotky, občas zastavení,
+    /// Mix příkazů: většinou přesun vlastní jednotky, občas zastavení, občas
+    /// přesun všech jednotek hráče (flow field),
     /// občas příkaz cizí jednotce nebo na cíl mimo svět (neplatné – simulace
     /// je musí zahodit, a to na všech počítačích stejně).
     /// </para>
@@ -35,8 +36,19 @@ namespace Rts.Sim.Tests.Support
         /// <summary>Šance v procentech, že jde o StopCommand místo MoveCommand.</summary>
         private const int StopPercent = 15;
 
+        /// <summary>
+        /// Šance v promile (‰), že se přesouvají VŠECHNY jednotky hráče najednou –
+        /// skupina dost velká na flow field, takže determinismus testuje i ten.
+        /// Málo často (~10× za 2 000 kroků): flow field přes celou mapu je drahý
+        /// (desítky ms v Debug, viz úkol 3.3).
+        /// </summary>
+        private const int GroupMovePerMille = 2;
+
         /// <summary>Sto procent.</summary>
         private const int Percent = 100;
+
+        /// <summary>Tisíc promile.</summary>
+        private const int PerMille = 1000;
 
         private readonly SimRandom random;
 
@@ -76,6 +88,17 @@ namespace Rts.Sim.Tests.Support
             FixVec2 target = Chance(OutsideTargetPercent)
                 ? FixVec2.FromInt(-1, TestMaps.OpenLandSize + 1)
                 : new FixVec2(RandomCoordinate(), RandomCoordinate());
+
+            if (random.NextInt(PerMille) < GroupMovePerMille)
+            {
+                var all = new EntityId[TestScenario.UnitsPerPlayer];
+                for (int i = 0; i < all.Length; i++)
+                {
+                    all[i] = new EntityId(TestScenario.FirstUnitIdOf(player) + i);
+                }
+
+                return new MoveCommand(player, tick, all, target);
+            }
 
             return new MoveCommand(player, tick, unit, target);
         }

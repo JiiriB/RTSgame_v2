@@ -25,7 +25,8 @@ namespace Rts.Sim.Systems.Pathfinding
     /// <para>
     /// Pathfinder není stav simulace: drží jen tabulku cen a pomocná pole A*.
     /// Mapa je neměnná, takže stejný dotaz dá vždy stejný výsledek – na
-    /// každém počítači. Patří simulaci (jedna instance na zápas); NESDÍLET
+    /// každém počítači. Patří světu (jedna instance v odvozených datech pohybu
+    /// <c>NavigationRuntime</c>); NESDÍLET
     /// mezi vlákny ani mezi souběžně běžícími simulacemi (pomocná pole A*).
     /// Budovy (úkol 4.2) zatím neblokují.
     /// </para>
@@ -121,6 +122,19 @@ namespace Rts.Sim.Systems.Pathfinding
             }
 
             return FlowField.Build(map, Costs, movementIndex, goal, resolved);
+        }
+
+        /// <summary>
+        /// Spočítá flow field znovu pro už vyřešený cíl (uložený ve skupině
+        /// pohybu). Používá se po načtení hry: pole se neukládá, ale ze stejné
+        /// mapy a stejného cíle vyjde bit po bitu stejně.
+        /// </summary>
+        /// <param name="movementIndex">Způsob pohybu skupiny.</param>
+        /// <param name="requestedGoal">Cíl zadaný hráčem.</param>
+        /// <param name="goal">Skutečný (dosažitelný, průchozí) cíl pole.</param>
+        internal FlowField RebuildFlowField(int movementIndex, TileCoord requestedGoal, TileCoord goal)
+        {
+            return FlowField.Build(map, Costs, movementIndex, requestedGoal, goal);
         }
 
         private void EnsureInside(TileCoord tile, string paramName)

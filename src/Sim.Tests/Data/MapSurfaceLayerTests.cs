@@ -174,7 +174,7 @@ namespace Rts.Sim.Tests.Data
                 for (int i = 0; i < UnitsPerPlayer; i++)
                 {
                     TileCoord start = map.StartPositions[player];
-                    units.Add(simulation.World.CreateEntity(player, new TileCoord(start.X + i, start.Y).Center, Fix.Half));
+                    units.Add(simulation.World.CreateTestUnit(player, new TileCoord(start.X + i, start.Y).Center, Fix.Half));
                 }
             }
 

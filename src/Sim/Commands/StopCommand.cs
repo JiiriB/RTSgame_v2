@@ -4,7 +4,8 @@ using Rts.Sim.GameWorld;
 namespace Rts.Sim.Commands
 {
     /// <summary>
-    /// Příkaz „jednotko, zastav“ – zruší aktuální cíl pohybu.
+    /// Příkaz „jednotko, zastav“ – zruší aktuální cíl pohybu i rozkaz
+    /// (zastavená jednotka se nepočítá jako „dorazivší“ pro pravidlo příchodu).
     /// </summary>
     public sealed class StopCommand : Command
     {
@@ -27,7 +28,7 @@ namespace Rts.Sim.Commands
         /// <inheritdoc />
         internal override void Execute(World world)
         {
-            world.GetEntity(UnitId).ClearMoveTarget();
+            world.GetEntity(UnitId).Stop();
         }
     }
 }
