@@ -304,16 +304,33 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
 - Hledání cesty: flow field pro skupinu se stejným cílem, A* na mřížce pro
   jednotlivce. Obojí deterministické.
 - Kolize jednotek: jednoduché odpuzování přes prostorovou mřížku.
-- `MoveCommand` nese seznam jednotek. Skupina ≥ 8 jednotek se stejným
-  způsobem pohybu dostane společný flow field, menší skupina A* pro každou
-  jednotku (PROVIZORNÍ práh, `MovementTuning`).
-- Kolize s terénem: žádný posun (ani odstrčení) nedostane jednotku
-  na neprůchozí dlaždici; vůči terénu je jednotka bod (svůj střed).
-- PROVIZORNÍ pravidlo příchodu: jednotka zastaví v cíli, nebo když se dotkne
-  spoluhráče ze stejného rozkazu, který už dorazil, a je blízko cíle
-  („poloměr shluku“ roste s √počtu dorazivších). Formace zatím nejsou.
-- PROVIZORNÍ: všechny jednotky se odpuzují stejně (vlastní i cizí, stojící
-  i jdoucí).
+- **Stojící jednotky propouštějí spojence, nepřátele ne.** Spojenecká
+  jednotka v pohybu stojící spojence odsune nebo jimi projde; nepřátelské
+  jednotky průchod blokují (blokování tělem je taktický prvek).
+- **Jednotky se nikdy nepřekrývají** – ani spojenci, ani při uvíznutí.
+  Překryv by šel zneužít k vytvoření nepřirozeně hustých shluků
+  (např. 200 střelců na malém prostoru).
+- **Čelní střet (pravidlo B):** když se dvě pohybující se skupiny
+  (nebo jednotky) zablokují proti sobě, **přednost má dřívější rozkaz**
+  (nižší `MoveOrderId`). Jednotky s pozdějším rozkazem uhnou na volnou
+  sousední dlaždici, nebo couvnou, dokud jim neuvolní cestu (couvání
+  i přes celou chodbu je přijatelné). Pak pokračují ve své cestě.
+  Rozkazy ze stejného kroku mají pořadí podle `MoveOrderId`, které se
+  přiděluje deterministicky v pořadí zpracování Commandů.
+- **Šířka průchodů na mapách (pravidlo C):** pozemní průchody na mapách
+  mají šířku nejméně **2 dlaždice** (konstanta `MinPassageWidth`
+  v datech). Validace mapy užší průchod ohlásí jako **varování**
+  (mapa se načte, ale autor ví o problému). Testovací mapy z generátoru
+  musí pravidlo splňovat.
+- **Hustota jednotek je hlídaná testem:** ani úmyslným mikromanagementem
+  nesmí na jedné dlaždici skončit víc jednotek, než odpovídá jejich
+  kolizním poloměrům.
+- **Formace budou součástí hry** (pozdější úkol) – pohyb skupiny
+  navrhuj tak, aby šly formace později přidat (cílová pozice v rámci
+  skupiny, ne jen společný cílový bod).
+- **Velké jednotky** (obři apod.) budou mít kolizi s terénem podle své
+  velikosti a hledání cesty podle šířky (clearance) – pozdější úkoly.
+  Do té doby se jednotky vůči terénu berou jako bod.
 
 ---
 

@@ -102,6 +102,47 @@ ve stejném kroku. Výsledky vypiš v tabulce (ms za výpočet, počet
 zpracovaných dlaždic) a zhodnoť, zda nejhorší případ splní rozpočet
 20 ms za krok.*
 
+*Součástí úkolu jsou i dva body z úkolu 3.2:*
+- *Hash stavu: kontrola desyncu jen každých 10 kroků (interval jako
+  pojmenovaná konstanta nebo nastavení), hash cesty se spočítá jednou
+  při jejím vzniku a uloží se (cesta se pak nemění). Změř čas hashe
+  před a po pro 200 a 1 600 jednotek a vypiš v tabulce.*
+- *Test determinismu: po zrychlení flow fieldu vrať četnost skupinových
+  přesunů v generátoru náhodných příkazů na normální hodnotu, aby test
+  skupinový pohyb skutečně ověřoval. Ověř, že celá sada testů doběhne
+  v rozumném čase.*
+
+**3.4 Průchod spojeneckých jednotek**
+Zadání: *Podle CLAUDE.md (sekce Pohyb): stojící jednotky propouštějí
+spojence, nepřátele ne. Spojenecká jednotka v pohybu stojící spojence
+odsune stranou (stojící jednotka uhne a pak se může vrátit), nepřátelé
+průchod blokují. Testy: skupina projde chodbou plnou stojících spojenců;
+skupina neprojde chodbou zablokovanou stojícími nepřáteli; determinismus.*
+
+**3.5 Čelní střet a šířka průchodů (pravidla B + C)**
+Zadání: *Podle CLAUDE.md (sekce Pohyb) implementuj:*
+- *Pravidlo B – čelní střet: když se dvě pohybující se skupiny
+  zablokují proti sobě, přednost má dřívější rozkaz (nižší
+  `MoveOrderId`). Jednotky s pozdějším rozkazem uhnou na volnou
+  sousední dlaždici, nebo couvnou, dokud cestu neuvolní, a pak pokračují.
+  Jednotky se nikdy nepřekrývají.*
+- *Pravidlo C – šířka průchodů: validace mapy ohlásí varování pro
+  pozemní průchod užší než `MinPassageWidth` (2 dlaždice, v datech),
+  s pozicí místa. Uprav generátor testovacích map, aby pravidlo splňoval.*
+
+*Testy:*
+- *Pravidlo B: dvě skupiny proti sobě v chodbě široké 1 dlaždici –
+  obě nakonec dojdou do cíle, skupina s dřívějším rozkazem projde
+  první, nikdo se nepřekrývá. Totéž v chodbě široké 2 dlaždice
+  (uhnutí bez couvání). Rozkazy ze stejného kroku. Determinismus.*
+- *Pravidlo C: mapa s průchodem šířky 1 → varování se správnou pozicí;
+  šířky 2 a víc → bez varování; diagonální průchod mezi skalami;
+  obě testovací mapy z generátoru projdou bez varování.*
+- *Test hustoty (ochrana proti zneužití): 200 střelců dostává
+  200 náhodných rozkazů do malého prostoru (včetně rozkazů proti sobě)
+  a v žádném kroku na žádné dlaždici není víc jednotek, než odpovídá
+  jejich kolizním poloměrům.*
+
 ---
 
 ## Fáze 4 – Ekonomika a výroba
@@ -233,6 +274,35 @@ mapy, přepsání a smazání pozice), rychlé uložení F5 / načtení F9,
 automatické uložení každých X minut (nastavitelné, rotace posledních
 3 automatických pozic). Uložení jen v singleplayeru. Položky Uložit
 a Načíst přidej do herního menu (6.8) a Načíst i do hlavního menu.*
+
+---
+
+## Pozdější fáze – Pohyb (po prototypu)
+
+**P.1 Formace**
+Zadání: *Formace jako součást hry: řada, klín, čtverec (rozšiřitelné
+v datech). Každá jednotka skupiny dostane cílovou pozici ve formaci,
+střelci se řadí za bojovníky. Formace se natočí ve směru pohybu,
+skupina se při pohybu drží pohromadě (jde rychlostí nejpomalejší
+jednotky). Volba formace v HUD a klávesovou zkratkou. Deterministické,
+s testy.*
+
+**P.2 Kolize velkých jednotek s terénem**
+Zadání: *Jednotky s velkým `collision_radius` (obři apod.) se vůči
+terénu neberou jako bod, ale jako kruh se svým poloměrem – nesmí
+zasahovat do neprůchozích dlaždic ani do budov. Malé jednotky mohou
+zůstat jako bod (práh poloměru v datech). Testy: velká jednotka
+u zdi a v úzkém průchodu.*
+
+**P.3 Hledání cesty podle velikosti jednotky (clearance)**
+Zadání: *Velké jednotky hledají optimální cestu podle své velikosti:
+předpočítej mapu volného prostoru (clearance – kolik dlaždic volného
+místa je kolem každé dlaždice) pro každý způsob pohybu a A* / flow field
+pro velkou jednotku použije jen dlaždice s dostatečnou šířkou.
+Do oblastí dosažitelnosti zahrň i velikostní třídy (velká jednotka
+neprojde 1 dlaždici širokým průsmykem, i když malá ano). Přepočet při
+stavbě a zničení budov. Testy: obr obejde úzký průchod, malá jednotka
+jím projde; nedosažitelný cíl pro velkou jednotku; determinismus.*
 
 ---
 
