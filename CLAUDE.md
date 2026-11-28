@@ -35,8 +35,11 @@ V kódu simulace (`src/Sim/`) platí:
 ### Fixed-point
 - `Fix` = `long` se škálou **1024** (posun o 10 bitů).
 - 1 dlaždice mapy = `Fix.One` = 1024 jednotek.
-- Mapa 256×256 dlaždic → souřadnice 0 až 262 144, bez rizika přetečení
-  ani při násobení dvou souřadnic v `long`.
+- Největší povolená mapa 1024×1024 dlaždic → souřadnice 0 až 1 048 576.
+  Násobení dvou souřadnic i druhá mocnina vzdálenosti přes celou mapu
+  (~2,2 × 10¹²) se vejde do `long` s velkou rezervou.
+- Fixed-point má všude stejnou přesnost (1/1024 dlaždice) – na rozdíl
+  od `float` se přesnost se vzdáleností od počátku nezhoršuje.
 
 ### Herní takt
 - Simulace běží **10 kroků za sekundu** (`TicksPerSecond = 10`),
@@ -63,6 +66,39 @@ Vstup hráče / AI  →  Command  →  Simulace (Sim)  →  stav  →  Prezentac
 - `Simulation.Step(commandsForThisTick)` provede jeden krok.
 - Prezentace stav **jen čte**, nikdy ho nemění.
 - Replay = seed + nastavení zápasu + seznam všech Commandů.
+
+### Odchod hráče z multiplayeru (pravidla zápasu)
+- Hráč, který zápas opustí (odchod, „Vzdát se“, zavření hry), **prohrává**.
+- **1v1:** zbývající hráč vyhrává a zápas končí.
+- **2v2 / 4v4:** jednotky, budovy a suroviny odcházejícího hráče přejdou
+  na spoluhráče a tým hraje dál. Když odejdou všichni hráči jednoho týmu,
+  vyhrává druhý tým a zápas končí.
+  - PROVIZORNÍ: ve 4v4 vše přechází na jednoho spoluhráče (nejnižší
+    `PlayerId` ze zbývajících), suroviny se dělí rovným dílem.
+  - PROVIZORNÍ: převzaté jednotky mohou překročit limit populace 200;
+    hráč pak nemůže vyrábět, dokud pod limit neklesne.
+- **Výpadek spojení** (pád hry, internet): zápas se všem pozastaví
+  s odpočtem **60 s** (PROVIZORNÍ) a hráč se může vrátit. Po vypršení
+  se výpadek počítá jako odchod.
+- DETERMINISMUS: odchod hráče je **Command** (`PlayerLeftCommand`
+  s číslem kroku), na kterém se shodnou zbývající klienti. Všechny
+  simulace tak převod jednotek provedou ve stejném kroku stejně.
+- Výsledek zápasu hlásí zbývající klienti backendu; odcházející hráč,
+  který nic nenahlásí, má automaticky prohru.
+
+### Serializovatelný stav (kvůli ukládání hry)
+Celý stav simulace musí jít uložit do souboru a přesně obnovit
+(snapshot). Proto od začátku platí:
+- Entity se na sebe odkazují **jen přes `EntityId`**, nikdy přímým
+  odkazem na objekt (cíl útoku = `EntityId`, ne `Entity`).
+- Ve stavu nejsou delegáty, lambdy, události (`event`), objekty Godotu
+  ani nic, co nejde zapsat jako data.
+- Do stavu patří **vše**: fronty výroby, cooldowny, cesty jednotek,
+  stav `SimRandom`, skripty a cíle misí, časovače.
+- Odvozená data (prostorová mřížka, cache cest) se do uložení nedávají
+  – po načtení se přepočítají.
+- Test: hash stavu před uložením == hash po načtení. Každý nový systém
+  musí tímto testem projít.
 
 ---
 
@@ -95,7 +131,11 @@ nástroj – Godot k tomu není potřeba.
 ## 4. Specifikace prototypu
 
 ### Mapa
-- 256 × 256 dlaždic, dlaždice je průchozí / neprůchozí.
+- **Velikost mapy není v kódu natvrdo** – určuje ji soubor mapy.
+  Povolený rozsah: 128 až 1024 dlaždic na stranu (nemusí být čtvercová).
+  Výchozí mapa prototypu je 256 × 256, pro více hráčů se počítá s 512 × 512.
+- Validace mapy odmítne velikost mimo povolený rozsah.
+- Dlaždice je průchozí / neprůchozí.
 - Výšky terénu zatím ne.
 - Testovací mapy jsou textové soubory (znak = dlaždice), aby je šlo snadno
   generovat a číst.
@@ -103,7 +143,21 @@ nástroj – Godot k tomu není potřeba.
 ### Hráči a populace
 - Limit populace **200 na hráče**. Každá jednotka má v datech `population`.
 - Prototyp musí zvládnout 8 hráčů × 200 populace (až ~1 600 jednotek)
-  s rozumným výkonem simulace – cíl: krok simulace pod 20 ms.
+  s rozumným výkonem simulace – cíl: krok simulace pod 20 ms,
+  i na mapě 512 × 512.
+
+### Výkon vzhledem k velikosti mapy
+Větší mapa neovlivní přesnost výpočtů, ale zdraží systémy, které procházejí
+mapu dlaždici po dlaždici (512 × 512 = 4× víc dlaždic než 256 × 256):
+- **Hledání cesty:** flow field se nepočítá přes celou mapu najednou.
+  Počítej s rozdělením mapy na sektory (hierarchické hledání cesty, HPA*),
+  aby šlo přidat bez přepisování – i když prototyp začne jednodušeji.
+- **Mlha války:** viditelnost se přepočítává jen v okolí jednotek,
+  které se pohnuly, ne celá mapa každý krok.
+- **Hash stavu:** statický terén se do hashe nezapočítává, jen dynamický
+  stav (jednotky, budovy, ložiska, suroviny hráčů, RNG).
+- Systémy, jejichž cena roste s počtem dlaždic, označ komentářem
+  `// VÝKON: závisí na velikosti mapy` s vysvětlením.
 
 ### Suroviny (6)
 | id | název |
@@ -136,6 +190,41 @@ Charakter ras (pro zástupné hodnoty):
 - **Nemrtví:** hordy slabších a levnějších jednotek (populace 1).
 
 Konkrétní čísla jsou jen v `/data` – nikdy natvrdo v kódu.
+
+### Statistiky jednotky (datový soubor jednotky)
+Každá jednotka má v `/data/races/<rasa>/units/<id>.json` tyto údaje.
+Desetinné hodnoty se v JSON zapisují jako zlomek nebo v tisícinách,
+nikdy jako `1.5` (viz `Fix.FromFraction`).
+
+| Skupina | Pole | Význam |
+|---|---|---|
+| Identita | `id`, `race`, `name`, `role` | např. `elves_archer`, role: `builder` / `melee` / `ranged` |
+| Cena | `cost` (po surovinách), `build_time`, `population` | čas v krocích simulace |
+| Životy | `max_hp`, `hp_regen` | regenerace za krok (může být 0) |
+| Obrana | `armor`, `armor_type` | typ brnění odkazuje do `combat.json` |
+| Útok | `damage`, `damage_type`, `attack_range`, `attack_cooldown` | dosah v dlaždicích, cooldown v krocích |
+| Pohyb | `move_speed`, `collision_radius` | dlaždice za krok, poloměr v dlaždicích |
+| Vidění | `sight_range` | pro mlhu války |
+| Schopnosti | `abilities` | seznam id schopností z `/data/abilities/` |
+| Stavitel | `gather_rate`, `carry_capacity`, `can_build` | jen pro roli `builder` |
+| Vizuál | `visual` | odkaz na scénu modelu / zástupný tvar a barvu |
+
+Budovy mají obdobně: cena, čas stavby, životy, brnění, velikost
+v dlaždicích, co vyrábí, zda slouží jako sklad surovin, příp. přidaná populace.
+
+### Typy útoku a brnění
+`/data/combat.json` obsahuje seznam typů útoku, typů brnění a tabulku
+násobitelů (např. průrazný útok proti těžkému brnění = 50 %).
+Výsledné poškození = (damage × násobitel) − snížení z `armor`,
+minimálně 1. Přesný vzorec pro brnění je PROVIZORNÍ.
+
+### Schopnosti
+Schopnost je v datech složená z obecných **efektů**
+(poškození, léčení, aura, buff/debuff, vyvolání jednotky).
+Má: `id`, `name`, `description`, `type` (aktivní / pasivní / aura),
+`cooldown`, `cost`, `range`, `effects`.
+Konkrétní schopnosti ras jsou PROVIZORNÍ – navrhne je vývojář,
+prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
 
 ### Souboj
 - Útok: poškození, dosah, cooldown (v krocích), typ útoku.

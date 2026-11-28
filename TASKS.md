@@ -44,15 +44,21 @@ Hotovo, když: test determinismu existuje a od teď běží při každém úkolu
 
 **2.1 Herní data**
 Zadání: *Vytvoř datový formát podle CLAUDE.md: `resources.json`
-(6 surovin), `combat.json`, a pro elfy a nemrtvé jednotky stavitel,
-bojovník, střelec + budovy hlavní budova a kasárna se zástupnými hodnotami
-(elfové populace 2, kvalitnější a dražší; nemrtví populace 1, levnější a slabší).
-Napiš načítání a validaci dat s testy.*
+(6 surovin), `combat.json` (typy útoku, typy brnění, tabulka násobitelů),
+a pro elfy a nemrtvé jednotky stavitel, bojovník, střelec + budovy hlavní
+budova a kasárna. Každá jednotka má úplné statistiky podle tabulky
+„Statistiky jednotky“ v CLAUDE.md, se zástupnými hodnotami (elfové
+populace 2, kvalitnější a dražší; nemrtví populace 1, levnější a slabší).
+Připrav i formát schopností (`/data/abilities/`). Napiš načítání
+a validaci dat s testy a vypiš mi tabulku statistik všech jednotek,
+abych je mohl zkontrolovat.*
 
 **2.2 Mapa**
-Zadání: *Implementuj mapu 256×256 s průchozími a neprůchozími dlaždicemi
-a ložisky všech 6 surovin. Načítání z textového souboru. Vytvoř testovací
-mapu pro 2 hráče a jednu pro 8 hráčů.*
+Zadání: *Implementuj mapu s proměnnou velikostí (128–1024 dlaždic na stranu,
+podle CLAUDE.md) s průchozími a neprůchozími dlaždicemi a ložisky všech
+6 surovin. Načítání z textového souboru s validací velikosti. Vytvoř testovací
+mapu 256×256 pro 2 hráče a 512×512 pro 8 hráčů. Přidej test přetečení `Fix`
+výpočtů (vzdálenost, druhá mocnina vzdálenosti) v rozích mapy 1024×1024.*
 
 ---
 
@@ -93,6 +99,12 @@ Zadání: *Implementuj `AttackCommand`, automatické vyhledání cíle v dosahu,
 boj zblízka i na dálku, cooldown, tabulku typů útoku a brnění, smrt jednotky
 a zničení budovy. Konec hry, když hráč přijde o všechny budovy.*
 
+**5.2 Schopnosti**
+Zadání: *Implementuj systém schopností podle CLAUDE.md: aktivní, pasivní
+a aury složené z obecných efektů, cooldown a cena, `UseAbilityCommand`.
+Přidej jednu ukázkovou schopnost pro každou rasu (PROVIZORNÍ) a testy.
+Než začneš, zeptej se mě, jaké ukázkové schopnosti chci.*
+
 ---
 
 ## Fáze 6 – Zobrazení v Godotu
@@ -103,22 +115,117 @@ barevné válce/kostky podle rasy a typu (MultiMesh), budovy jako kvádry,
 interpolace pozic mezi kroky. RTS kamera (posun, zoom).*
 
 **6.2 Ovládání**
-Zadání: *Výběr jednotek (klik, obdélník), pravé tlačítko = pohyb/útok/těžba
-podle cíle, stavba kasáren, fronta výroby v jednoduchém UI,
-zobrazení surovin a populace.*
+Zadání: *Výběr jednotek (klik, obdélník, Shift pro přidání), pravé tlačítko
+= pohyb/útok/těžba podle cíle, příkaz stavby kasáren. Vše přes Commandy.*
+
+**6.3 HUD – horní lišta surovin**
+Zadání: *Lišta se všemi 6 surovinami hráče (ikona + množství) a populací
+(aktuální / limit). Zástupné ikony stačí. Hodnoty se jen čtou ze stavu
+simulace.*
+
+**6.4 HUD – panel vybrané jednotky**
+Zadání: *Spodní panel: u jedné vybrané jednotky portrét (zástupný),
+název, pruh životů, brnění a jeho typ, poškození a jeho typ, dosah,
+rychlost a ikony schopností s cooldownem; tooltip s popisem schopnosti.
+U více vybraných jednotek mřížka ikon s pruhy životů, klik vybere jednu.
+U budovy fronta výroby s tlačítky a průběhem.*
+
+**6.5 HUD – minimapa**
+Zadání: *Minimapa v rohu: terén, ložiska, jednotky a budovy barvou hráče,
+mlha války z pohledu hráče, obdélník aktuálního pohledu kamery.
+Klik levým = přesun kamery, pravým = příkaz pohybu. Obraz se aktualizuje
+několikrát za sekundu z textury, ne každý snímek. Musí fungovat
+i na mapě 512×512.*
+
+**6.6 Hlavní menu a nastavení hry proti AI**
+Zadání: *Hlavní menu jako samostatná scéna: Nová hra, Multiplayer
+(zatím neaktivní, s popiskem „připravujeme“), Nastavení, Konec.
+Obrazovka nové hry: výběr mapy, počtu hráčů, rasy a barvy každého
+hráče, týmů a obtížnosti AI. Výsledkem je nastavení zápasu (seed, mapa,
+hráči), ze kterého se spustí simulace – stejné nastavení později použije
+multiplayer lobby i replay. Přechody mezi scénami s načítací obrazovkou.*
+
+**6.7 Menu nastavení**
+Zadání: *Menu nastavení se záložkami:*
+- *Grafika: předvolba kvality (nízká / střední / vysoká / ultra / vlastní),
+  rozlišení, režim okna (okno / celá obrazovka / bez okraje), V-Sync,
+  limit FPS, měřítko vykreslování, stíny, vyhlazování hran,
+  úroveň detailů modelů (LOD), kvalita efektů a částic.*
+- *Zvuk: hlavní hlasitost, hudba, efekty, rozhraní, hlasy jednotek
+  (každé jako samostatná audio sběrnice v Godotu), ztlumení při
+  neaktivním okně.*
+- *Ovládání: rychlost kamery, posun kamery u okraje obrazovky
+  (zap./vyp.), přemapování kláves.*
+- *Hra: jazyk (čeština / angličtina přes systém překladů Godotu),
+  zobrazení pruhů životů, velikost HUD.*
+
+*Změny jdou vyzkoušet hned (Použít / Zrušit, u rozlišení návrat
+po 15 s bez potvrzení). Nastavení se ukládá do `user://settings.cfg`
+(ConfigFile) a načte se při startu. Nastavení je čistě lokální
+a nesmí ovlivnit simulaci.*
+
+**6.8 Herní menu (pauza)**
+Zadání: *Klávesa Esc otevře herní menu: Pokračovat, Nastavení,
+Vzdát se, Odejít do hlavního menu, Ukončit hru. V singleplayeru
+zastaví simulaci, v multiplayeru jen otevře menu (hra běží dál).*
 
 ---
 
 ## Fáze 7 – Výkon a replay
 
 **7.1 Zátěžový test**
-Zadání: *Headless benchmark: 8 hráčů × 200 populace v boji.
-Změř průměrnou a maximální délku kroku simulace a najdi úzká místa.
-Cíl: krok pod 20 ms.*
+Zadání: *Headless benchmark: 8 hráčů × 200 populace v boji, na mapě
+256×256 i 512×512. Změř průměrnou a maximální délku kroku simulace,
+zvlášť i čas hledání cesty, a najdi úzká místa. Cíl: krok pod 20 ms.*
 
 **7.2 Replay**
 Zadání: *Ukládání a přehrání replaye (seed + nastavení + Commandy).
 Test: přehraný replay dá stejný konečný hash jako původní hra.*
+
+---
+
+**7.3 Ukládání a načítání hry**
+Zadání: *Implementuj uložení celého stavu simulace (snapshot) do binárního
+souboru s hlavičkou: verze formátu, verze dat (hash), nastavení zápasu,
+čas uložení, náhled (miniatura minimapy). Načtení obnoví stav přesně –
+test: hash před uložením == hash po načtení, a obě simulace pak se stejnými
+Commandy pokračují se stejným hashem. Nekompatibilní verzi hra odmítne
+se srozumitelnou hláškou. Ukládání do `user://saves/`.*
+
+**7.4 Ukládání v UI**
+Zadání: *Okno Uložit / Načíst (seznam pozic s náhledem, datem a názvem
+mapy, přepsání a smazání pozice), rychlé uložení F5 / načtení F9,
+automatické uložení každých X minut (nastavitelné, rotace posledních
+3 automatických pozic). Uložení jen v singleplayeru. Položky Uložit
+a Načíst přidej do herního menu (6.8) a Načíst i do hlavního menu.*
+
+---
+
+## Pozdější fáze – Multiplayer (po prototypu)
+
+**M.1 Odchod a výpadek hráče**
+Zadání: *Implementuj pravidla odchodu hráče podle CLAUDE.md
+(„Odchod hráče z multiplayeru“): `PlayerLeftCommand`, prohra odcházejícího,
+v 1v1 výhra zbývajícího a konec zápasu, v týmové hře převod jednotek,
+budov a surovin na spoluhráče a konec zápasu po odchodu celého týmu.
+Výpadek spojení: pozastavení s odpočtem 60 s a možnost návratu.
+Testy pro 1v1, 2v2 i 4v4 včetně determinismu převodu jednotek.
+Obrazovka konce zápasu s důvodem („Soupeř opustil hru“).*
+
+---
+
+## Pozdější fáze – Kampaň (po prototypu)
+
+**K.1 Skripty misí**
+Zadání: *Systém skriptů mise uvnitř simulace: cíle (hlavní, vedlejší),
+spouštěče (oblast, čas, zničení jednotky, splnění cíle), akce (dialog,
+posily, změna cíle, výhra/prohra). Stav skriptů je součást uloženého
+stavu. Skripty jsou v datech mise, ne v kódu.*
+
+**K.2 Postup kampaně**
+Zadání: *Samostatný soubor postupu kampaně: dokončené mise, odemčené mise,
+trvalí hrdinové a jejich úrovně/vybavení. Automatické uložení na začátku
+mise a po splnění cíle. Synchronizace uložených her přes Steam Cloud.*
 
 ---
 
