@@ -1,0 +1,15 @@
+{
+  "id": "undead_main_building",
+  "race": "undead",
+  "name": "Hlavní budova nemrtvých",
+  "cost": { "wealth": 300, "wood": 150, "stone": 200 },
+  "build_time": 1000,
+  "max_hp": 2600,
+  "armor": 4,
+  "armor_type": "fortified",
+  "size": { "width": 4, "height": 4 },
+  "produces": ["undead_builder"],
+  "resource_drop_off": true,
+  "sight_range": 11,
+  "visual": { "shape": "box", "color": "#3E2D52" }
+}

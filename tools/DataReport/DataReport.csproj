@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Konzolový nástroj: načte herní data (stejným kódem jako hra, včetně
+    validace) a vypíše tabulku statistik jednotek a budov v Markdownu.
+    Spuštění z kořene repozitáře: viz data/README.md (dotnet run, parametr project).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Rts.Tools.DataReport</AssemblyName>
+    <RootNamespace>Rts.Tools.DataReport</RootNamespace>
+    <!-- Stejně jako u testů: spustí se i na novějším runtime, pokud chybí .NET 8. -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sim\Sim.csproj" />
+  </ItemGroup>
+</Project>

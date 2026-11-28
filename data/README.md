@@ -1,0 +1,97 @@
+# Herní data
+
+Všechna čísla hry jsou tady – nikdy natvrdo v kódu. Data se načítají
+a validují při startu (`GameDataLoader`); chyba zastaví start a vypíše
+**všechny** problémy najednou.
+
+Tabulku statistik všech jednotek a budov vypíše:
+
+```
+dotnet run --project tools/DataReport
+```
+
+## Pravidla zápisu
+
+- Klíče jsou `snake_case`, id jen malá písmena `a–z`, číslice a `_`.
+- **Žádná desetinná čísla** (`1.5`) – kvůli determinismu. Zlomek se píše
+  jako text: `"3/10"`, `"-1/2"`. Celé číslo normálně: `7`.
+- Časy jsou v **krocích simulace** (10 kroků = 1 sekunda).
+- Vzdálenosti v **dlaždicích**, rychlosti v **dlaždicích za krok**.
+- Neznámé pole je chyba (chrání před překlepy jako `max_hpp`).
+- Přísný JSON: žádné komentáře, žádná čárka za posledním prvkem.
+
+## Struktura
+
+```
+resources.json                 suroviny
+combat.json                    typy útoku, typy brnění, násobitele
+abilities/<id>.json            schopnosti (formát viz abilities/README.md)
+races/<rasa>/race.json         rasa
+races/<rasa>/units/<id>.json   jednotky
+races/<rasa>/buildings/<id>.json  budovy
+```
+
+Název souboru = `id`. Id jednotek a budov začíná rasou: `elves_archer`.
+
+## resources.json
+
+```json
+{ "resources": [ { "id": "wood", "name": "Dřevo" } ] }
+```
+Pořadí v seznamu = pořadí zobrazení v HUD.
+
+## combat.json
+
+| Pole | Význam |
+|---|---|
+| `minimum_damage` | nejmenší poškození jednoho útoku |
+| `attack_types`, `armor_types` | seznamy `{ "id", "name" }` |
+| `multipliers_percent` | `{ útok: { brnění: procenta } }`, musí být **úplná** |
+
+Poškození (PROVIZORNÍ): `max(minimum_damage, damage × násobitel / 100 − armor)`.
+
+## race.json
+
+| Pole | Význam |
+|---|---|
+| `id`, `name`, `description` | id = název složky |
+| `main_building` | hlavní budova – musí být sklad a vyrábět stavitele |
+| `builder` | stavitel rasy (role `builder`) |
+
+## Jednotka (`units/<id>.json`)
+
+| Pole | Typ | Význam |
+|---|---|---|
+| `id`, `race`, `name` | text | identita |
+| `role` | `builder` / `melee` / `ranged` | |
+| `cost` | `{ surovina: počet }` | cena výroby |
+| `build_time` | kroky | doba výroby |
+| `population` | celé ≥ 1 | zabraná populace |
+| `max_hp` | celé ≥ 1 | životy |
+| `hp_regen` | zlomek | regenerace za krok (může být 0) |
+| `armor`, `armor_type` | celé, id | brnění |
+| `damage`, `damage_type` | celé, id | útok |
+| `attack_range` | zlomek | dosah v dlaždicích |
+| `attack_cooldown` | kroky | prodleva mezi útoky |
+| `move_speed` | zlomek | dlaždice za krok |
+| `collision_radius` | zlomek | poloměr v dlaždicích |
+| `sight_range` | zlomek | dohled v dlaždicích |
+| `abilities` | `[id]` | schopnosti z `abilities/` |
+| `gather_rate` | zlomek | **jen builder**: surovin za krok |
+| `carry_capacity` | celé | **jen builder**: nosnost |
+| `can_build` | `[id]` | **jen builder**: budovy vlastní rasy |
+| `visual` | objekt | `shape` (`box`/`capsule`/`cylinder`/`sphere`), `color` `#RRGGBB`, nepovinně `scene` `res://…` |
+
+## Budova (`buildings/<id>.json`)
+
+| Pole | Typ | Význam |
+|---|---|---|
+| `id`, `race`, `name` | text | identita |
+| `cost`, `build_time` | | cena a doba stavby |
+| `max_hp`, `armor`, `armor_type` | | životy a brnění |
+| `size` | `{ "width", "height" }` | velikost v dlaždicích |
+| `produces` | `[id]` | vyráběné jednotky vlastní rasy (pořadí = tlačítka) |
+| `resource_drop_off` | bool | sklad surovin |
+| `population_provided` | celé, nepovinné | přidaná populace (výchozí 0) |
+| `sight_range` | zlomek | dohled |
+| `visual` | objekt | jako u jednotky |

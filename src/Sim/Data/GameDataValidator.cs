@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+
+namespace Rts.Sim.Data
+{
+    /// <summary>
+    /// Druhá fáze validace: kontrola ODKAZŮ mezi soubory (cena odkazuje
+    /// na existující surovinu, kasárna vyrábějí existující jednotky vlastní
+    /// rasy, typ brnění je v combat.json…).
+    /// </summary>
+    /// <remarks>
+    /// Proč zvlášť od čtení souborů: když je chyba už v jednotlivém souboru
+    /// (např. rozbitý combat.json), kontrola odkazů by vyrobila lavinu
+    /// navazujících chyb („neznámý typ brnění“ u každé jednotky), ve které
+    /// by se skutečná příčina ztratila. Proto běží až po bezchybné první fázi.
+    /// </remarks>
+    internal static class GameDataValidator
+    {
+        /// <summary>Ověří všechny odkazy; chyby zapíše do <paramref name="errors"/>.</summary>
+        public static void Validate(
+            IReadOnlyList<ResourceDef> resources,
+            CombatRules combat,
+            IReadOnlyList<RaceDef> races,
+            IReadOnlyList<UnitDef> units,
+            IReadOnlyList<BuildingDef> buildings,
+            IReadOnlyList<AbilityDef> abilities,
+            DataErrorList errors)
+        {
+            var resourceIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ResourceDef resource in resources)
+            {
+                if (!resourceIds.Add(resource.Id))
+                {
+                    errors.Add(GameDataLoader.ResourcesFile, "surovina \"" + resource.Id + "\" je uvedena dvakrát.");
+                }
+            }
+
+            // Id jednotek, budov a schopností jsou v jednom společném prostoru:
+            // „elves_barracks“ nesmí být zároveň jednotka i budova.
+            var unitsById = new Dictionary<string, UnitDef>(StringComparer.Ordinal);
+            var buildingsById = new Dictionary<string, BuildingDef>(StringComparer.Ordinal);
+            var abilityIds = new HashSet<string>(StringComparer.Ordinal);
+            var allIds = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (UnitDef unit in units)
+            {
+                CheckUnique(allIds, unit.Id, unit.SourceFile, errors);
+                unitsById[unit.Id] = unit;
+            }
+
+            foreach (BuildingDef building in buildings)
+            {
+                CheckUnique(allIds, building.Id, building.SourceFile, errors);
+                buildingsById[building.Id] = building;
+            }
+
+            foreach (AbilityDef ability in abilities)
+            {
+                CheckUnique(allIds, ability.Id, ability.SourceFile, errors);
+                abilityIds.Add(ability.Id);
+            }
+
+            foreach (UnitDef unit in units)
+            {
+                CheckCost(unit.Cost, resourceIds, unit.SourceFile, errors);
+                CheckArmorType(combat, unit.ArmorType, unit.SourceFile, errors);
+                CheckAttackType(combat, unit.DamageType, unit.SourceFile, "damage_type", errors);
+
+                foreach (string abilityId in unit.Abilities)
+                {
+                    if (!abilityIds.Contains(abilityId))
+                    {
+                        errors.Add(unit.SourceFile, "abilities: neznámá schopnost \"" + abilityId + "\".");
+                    }
+                }
+
+                foreach (string buildingId in unit.CanBuild)
+                {
+                    if (!buildingsById.TryGetValue(buildingId, out BuildingDef? building))
+                    {
+                        errors.Add(unit.SourceFile, "can_build: neznámá budova \"" + buildingId + "\".");
+                    }
+                    else if (building.Race != unit.Race)
+                    {
+                        errors.Add(unit.SourceFile, "can_build: budova \"" + buildingId + "\" patří jiné rase.");
+                    }
+                }
+            }
+
+            foreach (BuildingDef building in buildings)
+            {
+                CheckCost(building.Cost, resourceIds, building.SourceFile, errors);
+                CheckArmorType(combat, building.ArmorType, building.SourceFile, errors);
+
+                foreach (string unitId in building.Produces)
+                {
+                    if (!unitsById.TryGetValue(unitId, out UnitDef? unit))
+                    {
+                        errors.Add(building.SourceFile, "produces: neznámá jednotka \"" + unitId + "\".");
+                    }
+                    else if (unit.Race != building.Race)
+                    {
+                        errors.Add(building.SourceFile, "produces: jednotka \"" + unitId + "\" patří jiné rase.");
+                    }
+                }
+            }
+
+            foreach (AbilityDef ability in abilities)
+            {
+                CheckCost(ability.Cost, resourceIds, ability.SourceFile, errors);
+                foreach (AbilityEffectDef effect in ability.Effects)
+                {
+                    if (effect.DamageType != null)
+                    {
+                        CheckAttackType(combat, effect.DamageType, ability.SourceFile, "effects: damage_type", errors);
+                    }
+
+                    if (effect.SummonUnit != null && !unitsById.ContainsKey(effect.SummonUnit))
+                    {
+                        errors.Add(ability.SourceFile, "effects: unit: neznámá jednotka \"" + effect.SummonUnit + "\".");
+                    }
+                }
+            }
+
+            foreach (RaceDef race in races)
+            {
+                ValidateRace(race, unitsById, buildingsById, errors);
+            }
+        }
+
+        /// <summary>
+        /// Rasa: hlavní budova je sklad surovin a vyrábí stavitele rasy
+        /// (CLAUDE.md, tabulka „Rasy v prototypu“), stavitel má roli builder.
+        /// </summary>
+        private static void ValidateRace(
+            RaceDef race,
+            Dictionary<string, UnitDef> unitsById,
+            Dictionary<string, BuildingDef> buildingsById,
+            DataErrorList errors)
+        {
+            if (!unitsById.TryGetValue(race.Builder, out UnitDef? builder) || builder.Race != race.Id)
+            {
+                errors.Add(race.SourceFile, "builder: \"" + race.Builder + "\" není jednotka této rasy.");
+            }
+            else if (builder.Role != UnitRole.Builder)
+            {
+                errors.Add(race.SourceFile, "builder: \"" + race.Builder + "\" nemá roli \"builder\".");
+            }
+
+            if (!buildingsById.TryGetValue(race.MainBuilding, out BuildingDef? main) || main.Race != race.Id)
+            {
+                errors.Add(race.SourceFile, "main_building: \"" + race.MainBuilding + "\" není budova této rasy.");
+                return;
+            }
+
+            if (!main.IsResourceDropOff)
+            {
+                errors.Add(race.SourceFile, "main_building: hlavní budova musí být sklad surovin (resource_drop_off: true).");
+            }
+
+            bool producesBuilder = false;
+            foreach (string unitId in main.Produces)
+            {
+                producesBuilder |= unitId == race.Builder;
+            }
+
+            if (!producesBuilder)
+            {
+                errors.Add(race.SourceFile, "main_building: hlavní budova musí vyrábět stavitele \"" + race.Builder + "\".");
+            }
+        }
+
+        private static void CheckUnique(HashSet<string> allIds, string id, string sourceFile, DataErrorList errors)
+        {
+            if (!allIds.Add(id))
+            {
+                errors.Add(sourceFile, "id: \"" + id + "\" už používá jiná jednotka, budova nebo schopnost.");
+            }
+        }
+
+        private static void CheckCost(IReadOnlyList<ResourceAmount> cost, HashSet<string> resourceIds, string sourceFile, DataErrorList errors)
+        {
+            foreach (ResourceAmount item in cost)
+            {
+                if (!resourceIds.Contains(item.ResourceId))
+                {
+                    errors.Add(sourceFile, "cost: neznámá surovina \"" + item.ResourceId + "\".");
+                }
+            }
+        }
+
+        private static void CheckArmorType(CombatRules combat, string armorType, string sourceFile, DataErrorList errors)
+        {
+            if (!combat.HasArmorType(armorType))
+            {
+                errors.Add(sourceFile, "armor_type: neznámý typ brnění \"" + armorType + "\".");
+            }
+        }
+
+        private static void CheckAttackType(CombatRules combat, string attackType, string sourceFile, string field, DataErrorList errors)
+        {
+            if (!combat.HasAttackType(attackType))
+            {
+                errors.Add(sourceFile, field + ": neznámý typ útoku \"" + attackType + "\".");
+            }
+        }
+    }
+}

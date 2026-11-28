@@ -1,0 +1,18 @@
+{
+  "minimum_damage": 1,
+  "attack_types": [
+    { "id": "normal", "name": "Běžný" },
+    { "id": "pierce", "name": "Průrazný" },
+    { "id": "magic", "name": "Magický" }
+  ],
+  "armor_types": [
+    { "id": "light", "name": "Lehké" },
+    { "id": "heavy", "name": "Těžké" },
+    { "id": "fortified", "name": "Opevnění" }
+  ],
+  "multipliers_percent": {
+    "normal": { "light": 100, "heavy": 100, "fortified": 50 },
+    "pierce": { "light": 150, "heavy": 50, "fortified": 35 },
+    "magic": { "light": 125, "heavy": 125, "fortified": 35 }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "id": "elves",
+  "name": "Elfové",
+  "description": "Univerzální rasa s kvalitnějšími a dražšími jednotkami.",
+  "main_building": "elves_main_building",
+  "builder": "elves_builder"
+}

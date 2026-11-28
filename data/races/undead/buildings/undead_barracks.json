@@ -1,0 +1,15 @@
+{
+  "id": "undead_barracks",
+  "race": "undead",
+  "name": "Kasárna nemrtvých",
+  "cost": { "wealth": 150, "wood": 100, "stone": 75 },
+  "build_time": 500,
+  "max_hp": 1300,
+  "armor": 3,
+  "armor_type": "fortified",
+  "size": { "width": 3, "height": 3 },
+  "produces": ["undead_warrior", "undead_archer"],
+  "resource_drop_off": false,
+  "sight_range": 9,
+  "visual": { "shape": "box", "color": "#4F3B66" }
+}

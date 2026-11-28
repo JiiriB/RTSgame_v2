@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using Rts.Sim.Core;
+
+namespace Rts.Sim.Data
+{
+    /// <summary>
+    /// Definice typu jednotky z <c>data/races/&lt;rasa&gt;/units/&lt;id&gt;.json</c>.
+    /// Pole odpovídají tabulce „Statistiky jednotky“ v CLAUDE.md (sekce 4).
+    /// </summary>
+    /// <remarks>
+    /// Jednotky v datech: časy v KROCÍCH simulace (10 kroků = 1 s), vzdálenosti
+    /// v DLAŽDICÍCH, rychlosti „za krok“. Desetinné hodnoty jsou <see cref="Fix"/>.
+    /// Objekt je po načtení neměnný – sdílí ho všechny jednotky tohoto typu.
+    /// </remarks>
+    public sealed class UnitDef
+    {
+        /// <summary>Pole povolená jen pro roli <c>builder</c>.</summary>
+        private static readonly string[] BuilderOnlyKeys = { "gather_rate", "carry_capacity", "can_build" };
+
+        /// <summary>Převod textu v datech na <see cref="UnitRole"/>.</summary>
+        private static readonly KeyValuePair<string, UnitRole>[] RoleNames =
+        {
+            new KeyValuePair<string, UnitRole>("builder", UnitRole.Builder),
+            new KeyValuePair<string, UnitRole>("melee", UnitRole.Melee),
+            new KeyValuePair<string, UnitRole>("ranged", UnitRole.Ranged),
+        };
+
+        /// <summary>Soubor, ze kterého definice pochází (relativně k <c>data/</c>) – pro chybové hlášky.</summary>
+        public string SourceFile { get; init; } = string.Empty;
+
+        // --- Identita ---
+
+        /// <summary>Id ve tvaru <c>rasa_jednotka</c>, např. <c>elves_archer</c>.</summary>
+        public string Id { get; init; } = string.Empty;
+
+        /// <summary>Id rasy (odpovídá složce v <c>data/races/</c>).</summary>
+        public string Race { get; init; } = string.Empty;
+
+        /// <summary>Zobrazovaný název.</summary>
+        public string Name { get; init; } = string.Empty;
+
+        /// <summary>Role: stavitel, boj zblízka, boj na dálku.</summary>
+        public UnitRole Role { get; init; }
+
+        // --- Cena ---
+
+        /// <summary>Cena výroby (seřazeno podle id suroviny).</summary>
+        public IReadOnlyList<ResourceAmount> Cost { get; init; } = Array.Empty<ResourceAmount>();
+
+        /// <summary>Doba výroby v krocích.</summary>
+        public int BuildTime { get; init; }
+
+        /// <summary>Kolik populace jednotka zabírá (limit hráče je 200).</summary>
+        public int Population { get; init; }
+
+        // --- Životy ---
+
+        /// <summary>Maximální počet životů.</summary>
+        public int MaxHp { get; init; }
+
+        /// <summary>Regenerace životů za krok (může být 0).</summary>
+        public Fix HpRegen { get; init; }
+
+        // --- Obrana ---
+
+        /// <summary>Hodnota brnění (snižuje poškození).</summary>
+        public int Armor { get; init; }
+
+        /// <summary>Typ brnění (odkaz do <c>combat.json</c>).</summary>
+        public string ArmorType { get; init; } = string.Empty;
+
+        // --- Útok ---
+
+        /// <summary>Základní poškození jednoho útoku.</summary>
+        public int Damage { get; init; }
+
+        /// <summary>Typ útoku (odkaz do <c>combat.json</c>).</summary>
+        public string DamageType { get; init; } = string.Empty;
+
+        /// <summary>Dosah útoku v dlaždicích.</summary>
+        public Fix AttackRange { get; init; }
+
+        /// <summary>Prodleva mezi útoky v krocích.</summary>
+        public int AttackCooldown { get; init; }
+
+        // --- Pohyb ---
+
+        /// <summary>Rychlost pohybu v dlaždicích za krok.</summary>
+        public Fix MoveSpeed { get; init; }
+
+        /// <summary>Poloměr kolize v dlaždicích.</summary>
+        public Fix CollisionRadius { get; init; }
+
+        // --- Vidění ---
+
+        /// <summary>Dohled v dlaždicích (mlha války).</summary>
+        public Fix SightRange { get; init; }
+
+        // --- Schopnosti ---
+
+        /// <summary>Id schopností (odkazy do <c>data/abilities/</c>).</summary>
+        public IReadOnlyList<string> Abilities { get; init; } = Array.Empty<string>();
+
+        // --- Stavitel (jen role builder; jinak 0 / prázdné) ---
+
+        /// <summary>Rychlost těžby: suroviny za krok.</summary>
+        public Fix GatherRate { get; init; }
+
+        /// <summary>Kolik surovin unese najednou.</summary>
+        public int CarryCapacity { get; init; }
+
+        /// <summary>Budovy, které umí postavit (id budov vlastní rasy).</summary>
+        public IReadOnlyList<string> CanBuild { get; init; } = Array.Empty<string>();
+
+        // --- Vizuál ---
+
+        /// <summary>Vzhled (jen pro prezentaci).</summary>
+        public VisualDef Visual { get; init; } = new VisualDef();
+
+        /// <summary>
+        /// Přečte jednotku ze souboru. Kontroluje typy a rozsahy hodnot,
+        /// shodu id s názvem souboru a rasy se složkou. Odkazy na jiné soubory
+        /// (suroviny, typy brnění, budovy) ověří až <see cref="GameDataValidator"/>.
+        /// </summary>
+        internal static UnitDef Parse(JsonObjectReader reader, string sourceFile, string expectedId, string expectedRace)
+        {
+            string id = reader.ReadId("id");
+            string race = reader.ReadId("race");
+            reader.ValidateIdentity(id, race, expectedId, expectedRace);
+            UnitRole role = reader.ReadEnum("role", RoleNames);
+
+            var unit = new UnitDef
+            {
+                SourceFile = sourceFile,
+                Id = id,
+                Race = race,
+                Name = reader.ReadString("name"),
+                Role = role,
+                Cost = ResourceAmount.ReadCost(reader, "cost"),
+                BuildTime = reader.ReadInt("build_time", 1, DataLimits.MaxDurationTicks),
+                Population = reader.ReadInt("population", 1, DataLimits.MaxPopulation),
+                MaxHp = reader.ReadInt("max_hp", 1, DataLimits.MaxHitPoints),
+                HpRegen = reader.ReadFix("hp_regen", Fix.Zero, DataLimits.MaxRegenPerTick),
+                Armor = reader.ReadInt("armor", 0, DataLimits.MaxCombatValue),
+                ArmorType = reader.ReadId("armor_type"),
+                Damage = reader.ReadInt("damage", 0, DataLimits.MaxCombatValue),
+                DamageType = reader.ReadId("damage_type"),
+                AttackRange = reader.ReadFix("attack_range", Fix.Epsilon, DataLimits.MaxDistance),
+                AttackCooldown = reader.ReadInt("attack_cooldown", 1, DataLimits.MaxDurationTicks),
+                MoveSpeed = reader.ReadFix("move_speed", Fix.Epsilon, DataLimits.MaxSpeed),
+                CollisionRadius = reader.ReadFix("collision_radius", Fix.Epsilon, DataLimits.MaxCollisionRadius),
+                SightRange = reader.ReadFix("sight_range", Fix.Epsilon, DataLimits.MaxDistance),
+                Abilities = reader.ReadIdList("abilities"),
+                GatherRate = role == UnitRole.Builder ? reader.ReadFix("gather_rate", Fix.Epsilon, DataLimits.MaxGatherRate) : Fix.Zero,
+                CarryCapacity = role == UnitRole.Builder ? reader.ReadInt("carry_capacity", 1, DataLimits.MaxResourceAmount) : 0,
+                CanBuild = role == UnitRole.Builder ? reader.ReadIdList("can_build") : Array.Empty<string>(),
+                Visual = ReadVisual(reader),
+            };
+
+            if (role != UnitRole.Builder)
+            {
+                foreach (string key in BuilderOnlyKeys)
+                {
+                    if (reader.Has(key))
+                    {
+                        reader.AddError(key, "pole je povolené jen pro roli \"builder\".");
+                    }
+                }
+            }
+
+            reader.EnsureNoUnknownKeys();
+            return unit;
+        }
+
+        private static VisualDef ReadVisual(JsonObjectReader reader)
+        {
+            JsonObjectReader? visual = reader.ReadObject("visual");
+            return visual == null ? new VisualDef() : VisualDef.Parse(visual);
+        }
+    }
+}

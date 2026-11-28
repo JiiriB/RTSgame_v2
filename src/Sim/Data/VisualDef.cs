@@ -1,0 +1,89 @@
+using System;
+using System.Collections.Generic;
+
+namespace Rts.Sim.Data
+{
+    /// <summary>
+    /// Vzhled jednotky nebo budovy – údaj JEN pro prezentaci (Godot).
+    /// Simulace ho nečte; načítá se tu jen proto, aby se validoval spolu
+    /// s ostatními daty (překlep v barvě se ukáže při startu, ne až ve hře).
+    /// </summary>
+    public sealed class VisualDef
+    {
+        /// <summary>Povolené zástupné tvary (Godot je vykreslí jako primitivní mesh).</summary>
+        public static readonly IReadOnlyList<string> AllowedShapes = new[] { "box", "capsule", "cylinder", "sphere" };
+
+        /// <summary>Prefix cest k souborům projektu Godot.</summary>
+        private const string GodotResourcePrefix = "res://";
+
+        /// <summary>Délka zápisu barvy „#RRGGBB“.</summary>
+        private const int ColorTextLength = 7;
+
+        /// <summary>Zástupný tvar: <c>box</c>, <c>capsule</c>, <c>cylinder</c> nebo <c>sphere</c>.</summary>
+        public string Shape { get; init; } = string.Empty;
+
+        /// <summary>Barva zástupného tvaru ve tvaru „#RRGGBB“.</summary>
+        public string Color { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Volitelná cesta ke scéně modelu (<c>res://…</c>). Když chybí,
+        /// zobrazí se zástupný tvar.
+        /// </summary>
+        public string? Scene { get; init; }
+
+        /// <summary>Přečte objekt <c>visual</c>.</summary>
+        internal static VisualDef Parse(JsonObjectReader reader)
+        {
+            var visual = new VisualDef
+            {
+                Shape = reader.ReadString("shape"),
+                Color = reader.ReadString("color"),
+                Scene = reader.ReadOptionalString("scene"),
+            };
+
+            bool shapeKnown = false;
+            foreach (string shape in AllowedShapes)
+            {
+                shapeKnown |= string.Equals(shape, visual.Shape, StringComparison.Ordinal);
+            }
+
+            if (visual.Shape.Length > 0 && !shapeKnown)
+            {
+                reader.AddError("shape", "neznámý tvar \"" + visual.Shape + "\", povoleno: " + string.Join(", ", AllowedShapes) + ".");
+            }
+
+            if (visual.Color.Length > 0 && !IsHexColor(visual.Color))
+            {
+                reader.AddError("color", "barva musí mít tvar \"#RRGGBB\" (např. \"#3A8F3A\").");
+            }
+
+            if (visual.Scene != null && !visual.Scene.StartsWith(GodotResourcePrefix, StringComparison.Ordinal))
+            {
+                reader.AddError("scene", "cesta ke scéně musí začínat \"res://\".");
+            }
+
+            reader.EnsureNoUnknownKeys();
+            return visual;
+        }
+
+        private static bool IsHexColor(string text)
+        {
+            if (text.Length != ColorTextLength || text[0] != '#')
+            {
+                return false;
+            }
+
+            for (int i = 1; i < text.Length; i++)
+            {
+                char c = text[i];
+                bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!hex)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+}

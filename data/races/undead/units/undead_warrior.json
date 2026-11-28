@@ -1,0 +1,22 @@
+{
+  "id": "undead_warrior",
+  "race": "undead",
+  "name": "Nemrtvý bojovník",
+  "role": "melee",
+  "cost": { "wealth": 60, "steel": 5, "food": 1 },
+  "build_time": 140,
+  "population": 1,
+  "max_hp": 320,
+  "hp_regen": "1/20",
+  "armor": 1,
+  "armor_type": "light",
+  "damage": 11,
+  "damage_type": "normal",
+  "attack_range": 1,
+  "attack_cooldown": 14,
+  "move_speed": "1/4",
+  "collision_radius": "2/5",
+  "sight_range": 8,
+  "abilities": [],
+  "visual": { "shape": "box", "color": "#6B4E8A" }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "undead_archer",
+  "race": "undead",
+  "name": "Nemrtvý střelec",
+  "role": "ranged",
+  "cost": { "wealth": 55, "wood": 20, "food": 1 },
+  "build_time": 130,
+  "population": 1,
+  "max_hp": 200,
+  "hp_regen": "1/20",
+  "armor": 0,
+  "armor_type": "light",
+  "damage": 9,
+  "damage_type": "pierce",
+  "attack_range": 6,
+  "attack_cooldown": 18,
+  "move_speed": "1/4",
+  "collision_radius": "2/5",
+  "sight_range": 9,
+  "abilities": [],
+  "visual": { "shape": "cylinder", "color": "#8E7AA8" }
+}

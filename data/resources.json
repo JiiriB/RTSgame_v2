@@ -1,0 +1,10 @@
+{
+  "resources": [
+    { "id": "wealth", "name": "Bohatství" },
+    { "id": "wood", "name": "Dřevo" },
+    { "id": "stone", "name": "Kámen" },
+    { "id": "steel", "name": "Ocel" },
+    { "id": "dragonglass", "name": "Dračí sklo" },
+    { "id": "food", "name": "Jídlo" }
+  ]
+}

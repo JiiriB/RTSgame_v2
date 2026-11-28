@@ -1,0 +1,15 @@
+{
+  "id": "elves_barracks",
+  "race": "elves",
+  "name": "Elfí kasárna",
+  "cost": { "wealth": 200, "wood": 150, "stone": 50 },
+  "build_time": 600,
+  "max_hp": 1500,
+  "armor": 4,
+  "armor_type": "fortified",
+  "size": { "width": 3, "height": 3 },
+  "produces": ["elves_warrior", "elves_archer"],
+  "resource_drop_off": false,
+  "sight_range": 9,
+  "visual": { "shape": "box", "color": "#2F7048" }
+}

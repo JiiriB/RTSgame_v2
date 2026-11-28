@@ -1,0 +1,7 @@
+{
+  "id": "undead",
+  "name": "Nemrtví",
+  "description": "Hordy slabších a levnějších jednotek.",
+  "main_building": "undead_main_building",
+  "builder": "undead_builder"
+}

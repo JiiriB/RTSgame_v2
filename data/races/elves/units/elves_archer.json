@@ -1,0 +1,22 @@
+{
+  "id": "elves_archer",
+  "race": "elves",
+  "name": "Elfí střelec",
+  "role": "ranged",
+  "cost": { "wealth": 120, "wood": 40, "food": 2 },
+  "build_time": 220,
+  "population": 2,
+  "max_hp": 420,
+  "hp_regen": "1/10",
+  "armor": 1,
+  "armor_type": "light",
+  "damage": 18,
+  "damage_type": "pierce",
+  "attack_range": 7,
+  "attack_cooldown": 18,
+  "move_speed": "3/10",
+  "collision_radius": "2/5",
+  "sight_range": 10,
+  "abilities": [],
+  "visual": { "shape": "cylinder", "color": "#3CB371" }
+}

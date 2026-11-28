@@ -1,0 +1,15 @@
+{
+  "id": "elves_main_building",
+  "race": "elves",
+  "name": "Elfí hlavní budova",
+  "cost": { "wealth": 400, "wood": 250, "stone": 150 },
+  "build_time": 1200,
+  "max_hp": 3000,
+  "armor": 5,
+  "armor_type": "fortified",
+  "size": { "width": 4, "height": 4 },
+  "produces": ["elves_builder"],
+  "resource_drop_off": true,
+  "sight_range": 12,
+  "visual": { "shape": "box", "color": "#1F5F3A" }
+}

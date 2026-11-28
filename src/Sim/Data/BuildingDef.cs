@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using Rts.Sim.Core;
+
+namespace Rts.Sim.Data
+{
+    /// <summary>
+    /// Definice typu budovy z <c>data/races/&lt;rasa&gt;/buildings/&lt;id&gt;.json</c>.
+    /// </summary>
+    /// <remarks>
+    /// Podle CLAUDE.md (sekce 4): cena, čas stavby, životy, brnění, velikost
+    /// v dlaždicích, co vyrábí, zda slouží jako sklad surovin a případně
+    /// přidaná populace. Navíc dohled (mlha války).
+    /// </remarks>
+    public sealed class BuildingDef
+    {
+        /// <summary>Soubor, ze kterého definice pochází (relativně k <c>data/</c>).</summary>
+        public string SourceFile { get; init; } = string.Empty;
+
+        /// <summary>Id ve tvaru <c>rasa_budova</c>, např. <c>undead_barracks</c>.</summary>
+        public string Id { get; init; } = string.Empty;
+
+        /// <summary>Id rasy.</summary>
+        public string Race { get; init; } = string.Empty;
+
+        /// <summary>Zobrazovaný název.</summary>
+        public string Name { get; init; } = string.Empty;
+
+        /// <summary>Cena stavby (seřazeno podle id suroviny).</summary>
+        public IReadOnlyList<ResourceAmount> Cost { get; init; } = Array.Empty<ResourceAmount>();
+
+        /// <summary>Doba stavby v krocích.</summary>
+        public int BuildTime { get; init; }
+
+        /// <summary>Maximální počet životů.</summary>
+        public int MaxHp { get; init; }
+
+        /// <summary>Hodnota brnění.</summary>
+        public int Armor { get; init; }
+
+        /// <summary>Typ brnění (odkaz do <c>combat.json</c>).</summary>
+        public string ArmorType { get; init; } = string.Empty;
+
+        /// <summary>Šířka v dlaždicích (osa X).</summary>
+        public int Width { get; init; }
+
+        /// <summary>Hloubka v dlaždicích (osa Y mapy).</summary>
+        public int Height { get; init; }
+
+        /// <summary>Jednotky, které budova vyrábí (id jednotek vlastní rasy), v pořadí tlačítek.</summary>
+        public IReadOnlyList<string> Produces { get; init; } = Array.Empty<string>();
+
+        /// <summary>True, pokud sem stavitelé odnášejí vytěžené suroviny (sklad).</summary>
+        public bool IsResourceDropOff { get; init; }
+
+        /// <summary>
+        /// Populace, kterou budova přidává. Nepovinné pole, výchozí 0.
+        /// Jak se to sčítá s limitem 200, se teprve rozhodne.
+        /// </summary>
+        public int PopulationProvided { get; init; }
+
+        /// <summary>Dohled v dlaždicích.</summary>
+        public Fix SightRange { get; init; }
+
+        /// <summary>Vzhled (jen pro prezentaci).</summary>
+        public VisualDef Visual { get; init; } = new VisualDef();
+
+        /// <summary>Přečte budovu ze souboru (typy, rozsahy, shoda id a rasy se souborem).</summary>
+        internal static BuildingDef Parse(JsonObjectReader reader, string sourceFile, string expectedId, string expectedRace)
+        {
+            string id = reader.ReadId("id");
+            string race = reader.ReadId("race");
+            reader.ValidateIdentity(id, race, expectedId, expectedRace);
+
+            JsonObjectReader? size = reader.ReadObject("size");
+            JsonObjectReader? visual = reader.ReadObject("visual");
+
+            var building = new BuildingDef
+            {
+                SourceFile = sourceFile,
+                Id = id,
+                Race = race,
+                Name = reader.ReadString("name"),
+                Cost = ResourceAmount.ReadCost(reader, "cost"),
+                BuildTime = reader.ReadInt("build_time", 1, DataLimits.MaxDurationTicks),
+                MaxHp = reader.ReadInt("max_hp", 1, DataLimits.MaxHitPoints),
+                Armor = reader.ReadInt("armor", 0, DataLimits.MaxCombatValue),
+                ArmorType = reader.ReadId("armor_type"),
+                Width = size?.ReadInt("width", 1, DataLimits.MaxBuildingSizeTiles) ?? 1,
+                Height = size?.ReadInt("height", 1, DataLimits.MaxBuildingSizeTiles) ?? 1,
+                Produces = reader.ReadIdList("produces"),
+                IsResourceDropOff = reader.ReadBool("resource_drop_off"),
+                PopulationProvided = reader.ReadOptionalInt("population_provided", 0, 0, DataLimits.MaxPopulationProvided),
+                SightRange = reader.ReadFix("sight_range", Fix.Epsilon, DataLimits.MaxDistance),
+                Visual = visual == null ? new VisualDef() : VisualDef.Parse(visual),
+            };
+
+            size?.EnsureNoUnknownKeys();
+            reader.EnsureNoUnknownKeys();
+            return building;
+        }
+    }
+}

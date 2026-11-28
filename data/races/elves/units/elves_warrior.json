@@ -1,0 +1,22 @@
+{
+  "id": "elves_warrior",
+  "race": "elves",
+  "name": "Elfí bojovník",
+  "role": "melee",
+  "cost": { "wealth": 140, "steel": 25, "food": 2 },
+  "build_time": 250,
+  "population": 2,
+  "max_hp": 650,
+  "hp_regen": "1/10",
+  "armor": 4,
+  "armor_type": "heavy",
+  "damage": 22,
+  "damage_type": "normal",
+  "attack_range": 1,
+  "attack_cooldown": 15,
+  "move_speed": "3/10",
+  "collision_radius": "1/2",
+  "sight_range": 9,
+  "abilities": [],
+  "visual": { "shape": "box", "color": "#2E8B57" }
+}
