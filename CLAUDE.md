@@ -349,6 +349,13 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
 - **Stojící jednotky propouštějí spojence, nepřátele ne.** Spojenecká
   jednotka v pohybu stojící spojence odsune nebo jimi projde; nepřátelské
   jednotky průchod blokují (blokování tělem je taktický prvek).
+  - Spojenec = hráč ve stejném týmu (týmy jsou v nastavení zápasu,
+    `World.AreAllies`); vlastní jednotky se chovají jako spojenci.
+  - Uhnutá stojící jednotka si pamatuje **stanoviště** a po průchodu
+    spojence se na něj vrátí; nový rozkaz stanoviště ruší. Když se
+    nevrátí do limitu (PROVIZORNÍ: 10 s), zůstane, kde je.
+  - Jednotky zablokované stojícími nepřáteli rozkaz nevzdávají –
+    tlačí dál a projdou, až se cesta uvolní.
 - **Jednotky se nikdy nepřekrývají** – ani spojenci, ani při uvíznutí.
   Překryv by šel zneužít k vytvoření nepřirozeně hustých shluků
   (např. 200 střelců na malém prostoru).
