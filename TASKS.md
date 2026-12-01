@@ -143,17 +143,47 @@ Zadání: *Podle CLAUDE.md (sekce Pohyb) implementuj:*
   a v žádném kroku na žádné dlaždici není víc jednotek, než odpovídá
   jejich kolizním poloměrům.*
 
+**3.6 Mlha války a znalost týmu**
+Zadání: *Podle CLAUDE.md („Mlha války a znalost týmu“, „Ložiska surovin“)
+implementuj:*
+- *viditelnost po týmech (neprozkoumaná / prozkoumaná / viditelná)
+  podle `sight_range`, se sdíleným výhledem týmu a inkrementálním
+  přepočtem jen kolem jednotek, které se pohnuly,*
+- *znalost dynamické vrstvy po týmech (naposledy viděný stav ložisek
+  a objektů), statická vrstva známá od začátku,*
+- *hledání cesty nad znalostí týmu (flow fieldy a cache po týmech),*
+- *aktualizaci znalosti při spatření změny a nové hledání cesty
+  jen pro jednotky, jejichž trasa vede přes změněné dlaždice,*
+- *velikost ložisek v dlaždicích a jejich blokování pohybu
+  (budovy zatím neexistují – pro testy použij testovací blokující objekt).*
+
+*Testy: jednotka plánuje přes místo, kde je v mlze překážka, a změní
+trasu až ve chvíli, kdy ji uvidí; dva týmy mají o stejném místě různou
+znalost; spojenec vidí, co vidí jeho spoluhráč; nepřítel nevidí;
+překážka odstraněná v mlze – tým ji obchází, dokud místo neuvidí;
+přepočítávají se jen dotčené jednotky; hash a snapshot zahrnují
+znalost; determinismus. Změř výkon viditelnosti pro 8 hráčů
+× 200 populace na mapě 512×512.*
+
 ---
 
 ## Fáze 4 – Ekonomika a výroba
 
 **4.1 Těžba**
 Zadání: *Implementuj těžbu: stavitel jde k ložisku, těží, nese omezené
-množství, odnese ho do hlavní budovy a vrátí se. Ložiska se vyčerpávají.*
+množství, odnese ho do hlavní budovy a vrátí se. Ložiska se vyčerpávají
+podle `on_depleted` v CLAUDE.md: `remove` (strom zmizí a uvolní cestu),
+`remain` (naleziště 3×3 zůstane a dál blokuje, těžit z něj nejde).
+Testy: vykácením řady stromů se otevře nová cesta (tým těžícího ji zná
+hned, nepřítel až když místo uvidí); vyčerpané naleziště dál blokuje
+a stavitel z něj nic nezíská a najde si jiné ložisko stejné suroviny.*
 
 **4.2 Stavba budov**
 Zadání: *Implementuj stavbu kasáren stavitelem: kontrola místa, odečtení
-surovin, průběh stavby v čase.*
+surovin, průběh stavby v čase. Budova je dynamická překážka podle
+„Mlha války a znalost týmu“: vlastní tým ji zná hned, nepřítel až
+když ji uvidí (test: nepřátelská jednotka změní trasu až v dohledu
+budovy; zničená budova v mlze zůstává ve znalosti nepřítele).*
 
 **4.3 Výroba jednotek**
 Zadání: *Implementuj frontu výroby: hlavní budova vyrábí stavitele,

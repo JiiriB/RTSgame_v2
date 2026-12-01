@@ -222,6 +222,20 @@ Prototyp (PROVIZORNÍ, upřesní se):
 - Stavitel těží, nese omezené množství a odnáší ho do hlavní budovy.
 - Jídlo je zatím obyčejná surovina (cena jednotek), ne údržba.
 
+### Ložiska surovin (pevná pravidla)
+- **Všechna ložiska blokují pohyb** pozemních, vodních i hybridních
+  jednotek (ne létajících) – jsou to dynamické překážky.
+- Typ ložiska má v datech: surovinu, **velikost v dlaždicích**
+  (strom 1×1, naleziště dračího skla 3×3…), počáteční množství
+  a chování po vyčerpání `on_depleted`:
+  - `remove` – ložisko zmizí z mapy a uvolní dlaždice
+    (např. **strom**: po vytěžení všeho dřeva je odstraněn a otevře
+    se tím cesta),
+  - `remain` – ložisko zůstane na mapě a dál blokuje, jen z něj nejde
+    nic získat (např. **naleziště dračího skla** 3×3).
+- Odstranění ložiska je změna dynamické vrstvy mapy – týmy se o ní
+  dozvědí až ve chvíli, kdy místo uvidí (viz „Mlha války a znalost týmu“).
+
 ### Rasy v prototypu: elfové a nemrtví
 Obě rasy mají stejnou strukturu, liší se daty:
 
@@ -299,6 +313,34 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
 - Obrana: životy, brnění, typ brnění.
 - Tabulka násobitelů typ útoku × typ brnění v `/data/combat.json`.
 - Střelci zatím střílí okamžitě (bez letu projektilu).
+
+### Mlha války a znalost týmu
+- **Hráči v jednom týmu sdílejí výhled i znalost.** Vše níže platí
+  pro tým, ne pro jednotlivého hráče.
+- Každá dlaždice je pro tým: **neprozkoumaná**, **prozkoumaná**
+  (byla vidět, teď není – platí „naposledy viděný stav“) nebo
+  **viditelná** (v dohledu `sight_range` některé jednotky či budovy týmu).
+- **Statickou vrstvu** (terén, voda, skály) znají všechny týmy od začátku.
+- **Dynamickou vrstvu** (budovy, ložiska, později hradby) zná tým jen
+  tak, jak ji naposledy viděl:
+  - vlastní a spojenecké objekty zná vždy,
+  - nepřátelskou budovu pozná až v dohledu; zničenou budovu v mlze si
+    pamatuje, dokud místo znovu neuvidí,
+  - vykácený strom / postavenou budovu v mlze nezná, dokud je neuvidí.
+- **Hledání cesty používá znalost týmu, ne skutečnost** (pathfinder
+  neví víc než hráč – žádný únik informací z tvaru trasy).
+  Flow fieldy a jejich cache jsou proto po týmech.
+- Když tým uvidí rozdíl mezi znalostí a skutečností, znalost se
+  aktualizuje a **cestu znovu hledají jen jednotky týmu, jejichž trasa
+  vede přes změněné dlaždice**.
+- Skutečné kolize se řídí skutečností. Dohled jednotky je vždy větší
+  než její kolizní poloměr, takže do neviděné překážky nenarazí.
+- Oblasti dosažitelnosti zůstávají jen pro statický terén; odříznutí
+  cesty budovami / ložisky řeší A* (nejbližší dosažitelné místo).
+- Znalost týmů je součást stavu (hash, snapshot). AI hráči se řídí
+  stejnou znalostí – nepodvádějí.
+- VÝKON: viditelnost se přepočítává jen v okolí jednotek a budov,
+  které se pohnuly nebo vznikly / zanikly.
 
 ### Pohyb
 - Hledání cesty: flow field pro skupinu se stejným cílem, A* na mřížce pro
