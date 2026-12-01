@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Konzolový nástroj pro měření výkonu simulace (flow field, hash stavu).
+    Měř VŽDY v Release – Debug je bez optimalizací JIT a čísla jsou
+    několikanásobně horší:
+      dotnet run -c Release (parametr project = tools/Benchmark)
+    Stopwatch je tu v pořádku: nástroj NENÍ simulace, jen ji zvenku měří.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Rts.Tools.Benchmark</AssemblyName>
+    <RootNamespace>Rts.Tools.Benchmark</RootNamespace>
+    <!-- Stejně jako u ostatních nástrojů: spustí se i na novějším runtime. -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sim\Sim.csproj" />
+  </ItemGroup>
+</Project>

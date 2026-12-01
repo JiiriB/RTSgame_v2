@@ -29,6 +29,48 @@ namespace Rts.Sim
         /// <summary>Počet kroků simulace za sekundu (CLAUDE.md, sekce 1).</summary>
         public const int TicksPerSecond = 10;
 
+        /// <summary>
+        /// Jak často (po kolika krocích) si klienti v multiplayeru porovnají
+        /// hash stavu kvůli odhalení desyncu. 10 kroků = 1 s hry.
+        /// </summary>
+        /// <remarks>
+        /// Hash prochází celý stav (1 600 jednotek i s cestami), takže počítat
+        /// ho každý krok je zbytečně drahé. Desync se neztratí – rozdíl ve stavu
+        /// v hashi zůstane i v dalších krocích, jen se odhalí nejvýš o 9 kroků
+        /// později. Kratší interval = rychlejší odhalení, delší = méně práce.
+        /// </remarks>
+        public const int DesyncCheckInterval = 10;
+
+        /// <summary>
+        /// True, když se ve stavu s číslem kroku <paramref name="tick"/>
+        /// (<see cref="World.CurrentTick"/> po provedení kroku) má porovnat
+        /// hash mezi klienty – každý <see cref="DesyncCheckInterval"/>-tý krok.
+        /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS: rozhoduje jen číslo kroku, takže všichni klienti
+        /// počítají hash ve stejných krocích a porovnávají srovnatelné hodnoty.
+        /// </remarks>
+        public static bool IsDesyncCheckTick(int tick) => tick % DesyncCheckInterval == 0;
+
+        /// <summary>
+        /// Hash stavu pro kontrolu desyncu: spočítá ho jen v krocích, kdy se
+        /// kontroluje (<see cref="IsDesyncCheckTick"/>), jinak nic nepočítá.
+        /// Volá se po <see cref="Step"/>.
+        /// </summary>
+        /// <param name="hash">Hash stavu, nebo 0 mimo kontrolní krok.</param>
+        /// <returns>True, pokud se v tomto kroku kontroluje a <paramref name="hash"/> platí.</returns>
+        public bool TryGetDesyncCheckHash(out ulong hash)
+        {
+            if (!IsDesyncCheckTick(World.CurrentTick))
+            {
+                hash = 0;
+                return false;
+            }
+
+            hash = World.ComputeHash();
+            return true;
+        }
+
         /// <summary>Vytvoří simulaci s novým světem na mapě <paramref name="map"/> a seedem zápasu.</summary>
         public Simulation(ulong seed, Map map)
             : this(new World(seed, map))

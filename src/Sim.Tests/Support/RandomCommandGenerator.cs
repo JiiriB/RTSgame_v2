@@ -39,10 +39,17 @@ namespace Rts.Sim.Tests.Support
         /// <summary>
         /// Šance v promile (‰), že se přesouvají VŠECHNY jednotky hráče najednou –
         /// skupina dost velká na flow field, takže determinismus testuje i ten.
-        /// Málo často (~10× za 2 000 kroků): flow field přes celou mapu je drahý
-        /// (desítky ms v Debug, viz úkol 3.3).
         /// </summary>
-        private const int GroupMovePerMille = 2;
+        /// <remarks>
+        /// 20 ‰ ≈ 100 skupinových přesunů za 2 000 kroků; skupina s flow fieldem
+        /// pak existuje ve většině kroků. Do úkolu 3.3 to bylo jen 2 ‰ (~10×),
+        /// protože každé pole počítalo celou mapu. Se zkráceným polem
+        /// (předčasné ukončení Dijkstry) je to únosné: testy determinismu
+        /// běží ~35 s v Debug (měřeno 12/2026; při 50 ‰ ~80 s). Jednotky hráče
+        /// jsou po náhodných přesunech rozházené po mapě, takže jejich pole
+        /// bývá velké – to je pro test nejhorší, ale i nejpoctivější případ.
+        /// </remarks>
+        private const int GroupMovePerMille = 20;
 
         /// <summary>Sto procent.</summary>
         private const int Percent = 100;

@@ -103,12 +103,25 @@ namespace Rts.Sim.Systems.Movement
         /// pole vede do cíle v JEJÍ oblasti dosažitelnosti. Jednotky z jiných
         /// oblastí (např. na ostrově) na poli cestu nemají a dostanou vlastní A*.
         /// </summary>
+        /// <remarks>
+        /// Pole se počítá jen tak daleko, aby pokrylo dlaždice všech jednotek
+        /// (úkol 3.3, předčasné ukončení Dijkstry). Každá jednotka ve stejné
+        /// oblasti proto na poli cestu MÁ; kdo se později ocitne mimo pole
+        /// (vytlačení), přejde na záložní A* v <see cref="MovementSystem"/>.
+        /// </remarks>
         /// <returns>False, když pole nejde spočítat (referenční jednotka na neprůchozí dlaždici).</returns>
         private static bool TryIssueFlowField(World world, List<Entity> units, int movementIndex, int orderId, FixVec2 target, TileCoord requestedTile)
         {
             Pathfinder pathfinder = world.Navigation.Pathfinder;
-            TileCoord referenceTile = TileCoord.FromPosition(units[0].Position);
-            FlowField? field = pathfinder.BuildFlowField(movementIndex, requestedTile, referenceTile);
+            // DETERMINISMUS: dlaždice v pořadí EntityId – první je referenční.
+            // (Na pořadí ostatních výsledek nezávisí, limit je maximum cen.)
+            var unitTiles = new TileCoord[units.Count];
+            for (int i = 0; i < unitTiles.Length; i++)
+            {
+                unitTiles[i] = TileCoord.FromPosition(units[i].Position);
+            }
+
+            FlowField? field = pathfinder.BuildFlowField(movementIndex, requestedTile, unitTiles);
             if (field == null)
             {
                 return false;

@@ -17,6 +17,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapGenerator", "tools\MapGenerator\MapGenerator.csproj", "{7BA9BD8C-50F5-4F61-B087-564C31AF7F6F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Benchmark", "tools\Benchmark\Benchmark.csproj", "{61FD7363-52AF-4173-A946-E970AFF1BCC6}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -87,6 +89,18 @@ Global
 		{7BA9BD8C-50F5-4F61-B087-564C31AF7F6F}.Release|x64.Build.0 = Release|Any CPU
 		{7BA9BD8C-50F5-4F61-B087-564C31AF7F6F}.Release|x86.ActiveCfg = Release|Any CPU
 		{7BA9BD8C-50F5-4F61-B087-564C31AF7F6F}.Release|x86.Build.0 = Release|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Debug|x64.Build.0 = Debug|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Debug|x86.Build.0 = Debug|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Release|x64.ActiveCfg = Release|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Release|x64.Build.0 = Release|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Release|x86.ActiveCfg = Release|Any CPU
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -94,5 +108,6 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{386568A9-46BC-427F-96DC-ABF8A218A39B} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 		{7BA9BD8C-50F5-4F61-B087-564C31AF7F6F} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
+		{61FD7363-52AF-4173-A946-E970AFF1BCC6} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 	EndGlobalSection
 EndGlobal

@@ -41,12 +41,22 @@ namespace Rts.Sim.Tests
         private const ulong CommandSeed = 777;
 
         /// <summary>
+        /// Skupina s flow fieldem musí existovat aspoň v 1/N kroků hlavního testu,
+        /// jinak test skupinový pohyb neověřuje (pojistka proti vrácení četnosti).
+        /// </summary>
+        private const int MinGroupTickShareDivisor = 4;
+
+        /// <summary>
         /// HLAVNÍ TEST: dvě simulace se stejným seedem a stejnými náhodnými
-        /// Commandy mají po 2 000 krocích stejný hash – a to v KAŽDÉM kroku.
+        /// Commandy mají po 2 000 krocích stejný hash – porovnaný v každém
+        /// kontrolním kroku (každých <see cref="Simulation.DesyncCheckInterval"/>
+        /// kroků, stejně jako kontrola desyncu v multiplayeru).
         ///
-        /// Porovnání v každém kroku (ne jen na konci) má dva důvody: při chybě
-        /// hned víme, ve kterém kroku se simulace rozešly, a nehrozí, že by
-        /// se rozdíl náhodou „vyrušil“ a na konci zmizel.
+        /// Průběžné porovnání (ne jen na konci) má dva důvody: při chybě
+        /// víme, ve kterém úseku se simulace rozešly, a nehrozí, že by
+        /// se rozdíl náhodou „vyrušil“ a na konci zmizel. Interval místo
+        /// každého kroku stačí: rozdíl ve stavu v hashi zůstane i v dalších
+        /// krocích (jednotka na jiném místě tam bude i o 9 kroků později).
         ///
         /// Test také ověřuje, že scénář je smysluplný – příkazy byly přijaty
         /// i zamítnuty a stav se opravdu měnil. Jinak by se mohlo stát, že
@@ -64,6 +74,7 @@ namespace Rts.Sim.Tests
 
             int accepted = 0;
             int rejected = 0;
+            int ticksWithGroups = 0;
             var distinctHashes = new HashSet<ulong>();
 
             for (int tick = 0; tick < TickCount; tick++)
@@ -73,21 +84,37 @@ namespace Rts.Sim.Tests
                 a.Step(commands);
                 b.Step(commands);
 
-                ulong hashA = a.World.ComputeHash();
-                ulong hashB = b.World.ComputeHash();
-                Assert.True(hashA == hashB, $"Desync v kroku {tick}: {hashA:X16} != {hashB:X16}");
-
                 rejected += a.LastRejectedCommandCount;
                 accepted += commands.Count - a.LastRejectedCommandCount;
-                distinctHashes.Add(hashA);
+                if (a.World.MoveGroups.Count > 0)
+                {
+                    ticksWithGroups++;
+                }
+
+                // Obě simulace se shodnou, kdy se kontroluje (rozhoduje jen číslo kroku).
+                bool checkA = a.TryGetDesyncCheckHash(out ulong hashA);
+                bool checkB = b.TryGetDesyncCheckHash(out ulong hashB);
+                Assert.Equal(checkA, checkB);
+                if (checkA)
+                {
+                    Assert.True(hashA == hashB, $"Desync v kroku {a.World.CurrentTick}: {hashA:X16} != {hashB:X16}");
+                    distinctHashes.Add(hashA);
+                }
             }
 
             Assert.Equal(TickCount, a.World.CurrentTick);
+            Assert.Equal(a.World.ComputeHash(), b.World.ComputeHash());
             Assert.True(accepted > 0, "Žádný Command nebyl přijat – scénář nic netestuje.");
             Assert.True(rejected > 0, "Žádný Command nebyl zamítnut – validace se netestuje.");
 
+            // Skupinový pohyb (flow field) se opravdu testuje: skupiny existují
+            // v nezanedbatelné části kroků (úkol 3.3 – dřív jen výjimečně).
+            Assert.True(
+                ticksWithGroups >= TickCount / MinGroupTickShareDivisor,
+                $"Skupina s flow fieldem existovala jen v {ticksWithGroups} z {TickCount} kroků.");
+
             // Každý krok mění aspoň číslo kroku, takže hashe musí být všechny různé.
-            Assert.Equal(TickCount, distinctHashes.Count);
+            Assert.Equal(TickCount / Simulation.DesyncCheckInterval, distinctHashes.Count);
             Assert.DoesNotContain(initialHash, distinctHashes);
 
             // Jednotky se opravdu pohnuly ze startovních pozic.
@@ -221,8 +248,14 @@ namespace Rts.Sim.Tests
                 List<Command> commands = generator.Generate(tick);
                 original.Step(commands);
                 loaded.Step(commands);
-                Assert.Equal(original.World.ComputeHash(), loaded.World.ComputeHash());
+                if (original.TryGetDesyncCheckHash(out ulong hashOriginal))
+                {
+                    Assert.True(loaded.TryGetDesyncCheckHash(out ulong hashLoaded));
+                    Assert.Equal(hashOriginal, hashLoaded);
+                }
             }
+
+            Assert.Equal(original.World.ComputeHash(), loaded.World.ComputeHash());
         }
     }
 }

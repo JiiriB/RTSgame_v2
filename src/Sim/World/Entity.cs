@@ -35,6 +35,13 @@ namespace Rts.Sim.GameWorld
         /// <summary>Cesta jednotky (dlaždice od startu po cíl). Prázdná mimo režim <see cref="MoveMode.Path"/>.</summary>
         private TileCoord[] path = Array.Empty<TileCoord>();
 
+        /// <summary>
+        /// Hash cesty <see cref="path"/>, spočítaný jednou při jejím vzniku
+        /// (<see cref="ComputePathHash"/>). Odvozená hodnota – neukládá se,
+        /// po načtení se spočítá znovu z cesty.
+        /// </summary>
+        private ulong pathHash = ComputePathHash(Array.Empty<TileCoord>());
+
         /// <summary>Vytvoří entitu. Volá jen <see cref="World"/> (vytvoření, načtení).</summary>
         internal Entity(EntityId id, int ownerId, FixVec2 position, Fix moveSpeed, int movementIndex, Fix collisionRadius)
         {
@@ -137,6 +144,7 @@ namespace Rts.Sim.GameWorld
             MoveMode = MoveMode.Path;
             MoveGroupId = 0;
             path = waypoints;
+            pathHash = ComputePathHash(waypoints);
             PathIndex = Math.Min(1, waypoints.Length);
         }
 
@@ -171,7 +179,43 @@ namespace Rts.Sim.GameWorld
             MoveOrderId = 0;
             MoveGroupId = 0;
             path = Array.Empty<TileCoord>();
+            pathHash = ComputePathHash(path);
             PathIndex = 0;
+        }
+
+        /// <summary>
+        /// Hash cesty: všechny body v pořadí (FNV-1a, viz <see cref="StateHasher"/>).
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// VÝKON: cesty jsou největší část stavu (1 600 jednotek × stovky
+        /// dlaždic). Cesta se ale po vzniku NEMĚNÍ – mění se jen ukazatel
+        /// <see cref="PathIndex"/>, nová cesta je vždy nové pole přes
+        /// <see cref="ReplacePath"/>. Stačí ji tedy zahashovat jednou a do hashe
+        /// stavu pak přidávat jen toto jedno číslo. Hash stavu je tak „hash
+        /// z hashů“ – na změnu jediné dlaždice cesty reaguje pořád.
+        /// </para>
+        /// <para>
+        /// Obě souřadnice jdou v jednom 64bitovém čísle = poloviční počet bajtů.
+        /// Jednoznačné: souřadnice jsou 0 až 1023, X se posune do horních
+        /// 32 bitů a s Y se nepřekrývá.
+        /// </para>
+        /// <para>
+        /// Kde se dělají chyby: kdyby někdo cestu upravil „na místě“ (zápisem
+        /// do pole), uložený hash by přestal odpovídat. Proto je pole soukromé
+        /// a ven jde jen jako <see cref="IReadOnlyList{T}"/>.
+        /// </para>
+        /// </remarks>
+        internal static ulong ComputePathHash(TileCoord[] waypoints)
+        {
+            var hasher = new StateHasher();
+            hasher.Add(waypoints.Length);
+            foreach (TileCoord tile in waypoints)
+            {
+                hasher.Add(((long)tile.X << 32) | (uint)tile.Y);
+            }
+
+            return hasher.Value;
         }
 
         /// <summary>
@@ -180,8 +224,9 @@ namespace Rts.Sim.GameWorld
         /// <remarks>
         /// DETERMINISMUS: pořadí polí je pevné. Zapomenuté pole = desync,
         /// který hash neodhalí – proto stejné pořadí jako v <see cref="WriteTo"/>.
-        /// Cesta je v hashi celá: dvě jednotky na stejném místě s jinou cestou
-        /// se budou dál chovat jinak, takže jde o jiný stav.
+        /// Cesta je v hashi celá (přes svůj předpočítaný hash <see cref="ComputePathHash"/>):
+        /// dvě jednotky na stejném místě s jinou cestou se budou dál chovat
+        /// jinak, takže jde o jiný stav.
         /// </remarks>
         internal void AddToHash(ref StateHasher hasher)
         {
@@ -197,14 +242,7 @@ namespace Rts.Sim.GameWorld
             hasher.Add(MoveGroupId);
             hasher.Add(PathIndex);
             hasher.Add(path.Length);
-            foreach (TileCoord tile in path)
-            {
-                // VÝKON: cesty jsou největší část hashe (1 600 jednotek × stovky
-                // dlaždic). Obě souřadnice v jednom 64bitovém čísle = poloviční
-                // počet bajtů. Jednoznačné: souřadnice jsou 0 až 1023, X se
-                // posune do horních 32 bitů a s Y se nepřekrývá.
-                hasher.Add(((long)tile.X << 32) | (uint)tile.Y);
-            }
+            hasher.Add(pathHash);
         }
 
         /// <summary>Zapíše entitu do snapshotu (binárně, little-endian).</summary>
@@ -299,6 +337,7 @@ namespace Rts.Sim.GameWorld
                 MoveOrderId = orderId,
                 MoveGroupId = groupId,
                 path = waypoints,
+                pathHash = ComputePathHash(waypoints),
                 PathIndex = pathIndex,
             };
         }

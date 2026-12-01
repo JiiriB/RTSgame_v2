@@ -12,8 +12,10 @@ namespace Rts.Sim.Systems.Movement
         /// <summary>
         /// Od kolika jednotek se stejným způsobem pohybu dostane rozkaz společný
         /// flow field místo A* pro každou jednotku. Flow field stojí zhruba
-        /// jako prohledání celé oblasti; A* na otevřeném terénu jen zlomek –
-        /// pro pár jednotek je proto levnější A*.
+        /// jako prohledání celého kruhu kolem cíle o poloměru vzdálenosti
+        /// nejvzdálenější jednotky (předčasné ukončení Dijkstry, úkol 3.3);
+        /// A* na otevřeném terénu jen úzký pás podél cesty – pro pár jednotek
+        /// je proto levnější A*.
         /// </summary>
         public const int FlowFieldMinGroupSize = 8;
 

@@ -55,8 +55,9 @@ namespace Rts.Sim.GameWorld
         /// Verze 2: přibyl otisk mapy a ložiska surovin.
         /// Verze 3: stav pohybu jednotek (způsob pohybu, poloměr, cesta, rozkaz)
         /// a skupiny pohybu s flow fieldem.
+        /// Verze 4: skupina pohybu má limit ceny zkráceného flow fieldu (úkol 3.3).
         /// </summary>
-        private const int SnapshotVersion = 3;
+        private const int SnapshotVersion = 4;
 
         private readonly List<Entity> entities = new List<Entity>();
         private readonly Dictionary<EntityId, Entity> byId = new Dictionary<EntityId, Entity>();
@@ -233,7 +234,7 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         internal MoveGroup AddMoveGroup(int movementIndex, TileCoord requestedGoal, FlowField field)
         {
-            var group = new MoveGroup(AllocateMoveOrderId(), movementIndex, requestedGoal, field.Goal);
+            var group = new MoveGroup(AllocateMoveOrderId(), movementIndex, requestedGoal, field.Goal, field.CostLimit);
             AddMoveGroupToStores(group);
             Navigation.StoreFlowField(group.Id, field);
             return group;

@@ -6,8 +6,8 @@ namespace Rts.Sim.GameWorld
     /// <summary>
     /// Skupina jednotek, které jdou ke stejnému cíli po jednom společném
     /// flow fieldu. Ve stavu je jen to, z čeho jde pole kdykoli spočítat
-    /// znovu: způsob pohybu a cílové dlaždice. Samotné pole je odvozená
-    /// data (cache), do hashe ani snapshotu nepatří.
+    /// znovu: způsob pohybu, cílové dlaždice a limit ceny (kam až pole sahá).
+    /// Samotné pole je odvozená data (cache), do hashe ani snapshotu nepatří.
     /// </summary>
     /// <remarks>
     /// Jednotky se na skupinu odkazují jen číslem (<see cref="Entity.MoveGroupId"/>),
@@ -17,12 +17,13 @@ namespace Rts.Sim.GameWorld
     public sealed class MoveGroup
     {
         /// <summary>Vytvoří skupinu. Volá jen <see cref="World"/>.</summary>
-        internal MoveGroup(int id, int movementIndex, TileCoord requestedGoal, TileCoord goal)
+        internal MoveGroup(int id, int movementIndex, TileCoord requestedGoal, TileCoord goal, long costLimit)
         {
             Id = id;
             MovementIndex = movementIndex;
             RequestedGoal = requestedGoal;
             Goal = goal;
+            CostLimit = costLimit;
         }
 
         /// <summary>Číslo skupiny (z řady čísel rozkazů světa, vždy &gt; 0).</summary>
@@ -40,6 +41,18 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         public TileCoord Goal { get; }
 
+        /// <summary>
+        /// Limit ceny zkráceného flow fieldu (<see cref="Systems.Pathfinding.FlowField.CostLimit"/>):
+        /// pole zná cestu právě z dlaždic s cenou ≤ tento limit.
+        /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS: limit vznikl z pozic jednotek v okamžiku rozkazu, které
+        /// po načtení hry už neznáme. Bez něj by přepočítané pole mělo jinou
+        /// velikost – jednotka na jeho okraji by v původní hře šla po poli
+        /// a v načtené přešla na A* (nebo naopak) = desync. Proto je ve stavu.
+        /// </remarks>
+        public long CostLimit { get; }
+
         /// <summary>Přidá skupinu do hashe stavu (stejné pořadí polí jako <see cref="WriteTo"/>).</summary>
         internal void AddToHash(ref StateHasher hasher)
         {
@@ -49,6 +62,7 @@ namespace Rts.Sim.GameWorld
             hasher.Add(RequestedGoal.Y);
             hasher.Add(Goal.X);
             hasher.Add(Goal.Y);
+            hasher.Add(CostLimit);
         }
 
         /// <summary>Zapíše skupinu do snapshotu.</summary>
@@ -60,6 +74,7 @@ namespace Rts.Sim.GameWorld
             writer.Write(RequestedGoal.Y);
             writer.Write(Goal.X);
             writer.Write(Goal.Y);
+            writer.Write(CostLimit);
         }
 
         /// <summary>
@@ -73,6 +88,7 @@ namespace Rts.Sim.GameWorld
             int movementIndex = reader.ReadInt32();
             var requested = new TileCoord(reader.ReadInt32(), reader.ReadInt32());
             var goal = new TileCoord(reader.ReadInt32(), reader.ReadInt32());
+            long costLimit = reader.ReadInt64();
 
             bool valid = id > 0
                 && movementIndex >= 0
@@ -80,14 +96,15 @@ namespace Rts.Sim.GameWorld
                 && map.Movement.MovementTypes[movementIndex].UsesPathfinding
                 && map.IsInside(requested)
                 && map.IsInside(goal)
-                && map.IsPassable(movementIndex, goal.X, goal.Y);
+                && map.IsPassable(movementIndex, goal.X, goal.Y)
+                && costLimit >= 0;
 
             if (!valid)
             {
                 throw new InvalidDataException("Snapshot obsahuje neplatnou skupinu pohybu " + id + ".");
             }
 
-            return new MoveGroup(id, movementIndex, requested, goal);
+            return new MoveGroup(id, movementIndex, requested, goal, costLimit);
         }
     }
 }

@@ -17,7 +17,7 @@ namespace Rts.Sim.Systems.Movement
     /// se to vytvoří prázdné (CLAUDE.md, sekce 2: „Odvozená data… po načtení
     /// se přepočítají“). Flow field skupiny se pak dopočítá při prvním použití
     /// a je bit po bitu stejný jako před uložením, protože vychází jen
-    /// z neměnné mapy a cíle uloženého ve <see cref="MoveGroup"/>.
+    /// z neměnné mapy a z cíle a limitu ceny uložených ve <see cref="MoveGroup"/>.
     /// </para>
     /// <para>
     /// Patří vždy jednomu světu: A* má sdílená pomocná pole, takže dvě
@@ -106,7 +106,7 @@ namespace Rts.Sim.Systems.Movement
         {
             if (!flowFields.TryGetValue(group.Id, out FlowField? field))
             {
-                field = Pathfinder.RebuildFlowField(group.MovementIndex, group.RequestedGoal, group.Goal);
+                field = Pathfinder.RebuildFlowField(group.MovementIndex, group.RequestedGoal, group.Goal, group.CostLimit);
                 flowFields[group.Id] = field;
             }
 

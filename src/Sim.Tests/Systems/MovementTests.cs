@@ -365,6 +365,75 @@ namespace Rts.Sim.Tests.Systems
         }
 
         /// <summary>
+        /// Uložený hash cesty (úkol 3.3) nikdy nezastará: během přesunu, kde
+        /// jednotky cesty mění (odstrčení → nové A*, záložní A* z flow fieldu),
+        /// se každých 5 kroků svět uloží a načte. Načtený svět spočítá hashe cest
+        /// znovu z uložených dat – kdyby původní svět měl někde starý hash
+        /// (cesta vyměněná bez přepočtu), hashe by se lišily.
+        ///
+        /// Proč je to důležité: zastaralý hash cesty by znamenal, že dva klienti
+        /// se stejným stavem mají různý hash (falešný desync), nebo hůř – různý
+        /// stav se stejným hashem (skutečný desync, který kontrola nepozná).
+        /// </summary>
+        [Fact]
+        public void CachedPathHash_AlwaysMatchesPath()
+        {
+            const int CheckEvery = 5;
+            const int MaxTicks = 1500;
+            var simulation = new Simulation(3, TestMaps.OpenLand);
+            World world = simulation.World;
+
+            // Jednotky postavené do JEDNOHO bodu odpuzování rozstrčí do stran:
+            // 12 jednotek skupiny se dostane mimo flow field (záložní A*)
+            // a 5 jednotek s vlastním A* (pod hranicí flow fieldu) z cesty
+            // (nový A* po odstrčení). Obojí vyrobí novou cestu.
+            var group = new EntityId[12];
+            var loners = new EntityId[5];
+            FixVec2 groupSpot = new TileCoord(60, 50).Center;
+            FixVec2 lonerSpot = new TileCoord(60, 80).Center;
+            for (int i = 0; i < group.Length; i++)
+            {
+                group[i] = world.CreateEntity(0, groupSpot, Fix.FromFraction(1, 16), TestUnits.Ground, Fix.FromFraction(2, 5)).Id;
+            }
+
+            for (int i = 0; i < loners.Length; i++)
+            {
+                loners[i] = world.CreateEntity(0, lonerSpot, Fix.FromFraction(1, 16), TestUnits.Ground, Fix.FromFraction(2, 5)).Id;
+            }
+
+            simulation.Step(new Command[]
+            {
+                new MoveCommand(0, 0, group, new TileCoord(30, 50).Center),
+                new MoveCommand(0, 0, loners, new TileCoord(30, 80).Center),
+            });
+
+            int pathChanges = 0;
+            var lastPaths = new Dictionary<EntityId, IReadOnlyList<TileCoord>>();
+            for (int tick = 1; tick < MaxTicks && AnyMoving(world); tick++)
+            {
+                simulation.Step(NoCommands);
+                foreach (Entity unit in simulation.World.Entities)
+                {
+                    // Nová cesta = nové pole (cesta se nikdy nemění na místě).
+                    if (lastPaths.TryGetValue(unit.Id, out IReadOnlyList<TileCoord>? last) && !ReferenceEquals(last, unit.Path) && unit.Path.Count > 0)
+                    {
+                        pathChanges++;
+                    }
+
+                    lastPaths[unit.Id] = unit.Path;
+                }
+
+                if (tick % CheckEvery == 0)
+                {
+                    World copy = RoundTrip(world, TestMaps.OpenLand);
+                    Assert.True(copy.ComputeHash() == world.ComputeHash(), $"Krok {tick}: uložený hash cesty neodpovídá cestě.");
+                }
+            }
+
+            Assert.True(pathChanges > 0, "Žádná jednotka nezměnila cestu – test nic neověřuje.");
+        }
+
+        /// <summary>
         /// Rozestaví <paramref name="count"/> bojovníků na středy průchozích dlaždic
         /// po čtvercových prstencích kolem <paramref name="center"/>.
         /// </summary>

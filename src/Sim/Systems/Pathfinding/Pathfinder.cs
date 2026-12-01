@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Rts.Sim.GameWorld;
 
 namespace Rts.Sim.Systems.Pathfinding
@@ -6,7 +7,7 @@ namespace Rts.Sim.Systems.Pathfinding
     /// <summary>
     /// Vstupní bod hledání cesty pro jednu mapu: A* pro jednotlivce
     /// (<see cref="FindPath"/>), flow field pro skupinu se stejným cílem
-    /// (<see cref="BuildFlowField"/>). Rozhoduje podle způsobu pohybu:
+    /// (<see cref="BuildFlowField(int, TileCoord, IReadOnlyList{TileCoord})"/>). Rozhoduje podle způsobu pohybu:
     /// ground / naval / hybrid hledají cestu, air letí přímo.
     /// </summary>
     /// <remarks>
@@ -23,11 +24,11 @@ namespace Rts.Sim.Systems.Pathfinding
     /// neprůchozí). Proto se způsob pohybu předává do každého dotazu.
     /// </para>
     /// <para>
-    /// Pathfinder není stav simulace: drží jen tabulku cen a pomocná pole A*.
+    /// Pathfinder není stav simulace: drží jen tabulku cen a pomocná pole A* a flow fieldu.
     /// Mapa je neměnná, takže stejný dotaz dá vždy stejný výsledek – na
     /// každém počítači. Patří světu (jedna instance v odvozených datech pohybu
     /// <c>NavigationRuntime</c>); NESDÍLET
-    /// mezi vlákny ani mezi souběžně běžícími simulacemi (pomocná pole A*).
+    /// mezi vlákny ani mezi souběžně běžícími simulacemi (pomocná pole A* a flow fieldu).
     /// Budovy (úkol 4.2) zatím neblokují.
     /// </para>
     /// </remarks>
@@ -35,6 +36,7 @@ namespace Rts.Sim.Systems.Pathfinding
     {
         private readonly Map map;
         private readonly AStarSearch search;
+        private readonly FlowFieldBuilder flowFields;
 
         /// <summary>Připraví hledání cesty pro mapu (alokuje pomocná pole velikosti mapy).</summary>
         public Pathfinder(Map map)
@@ -42,6 +44,7 @@ namespace Rts.Sim.Systems.Pathfinding
             this.map = map ?? throw new ArgumentNullException(nameof(map));
             Costs = new PathCostTable(map.Movement);
             search = new AStarSearch(map, Costs);
+            flowFields = new FlowFieldBuilder(map, Costs);
         }
 
         /// <summary>Tabulka cen pohybu odvozená z <c>movement.json</c>.</summary>
@@ -93,21 +96,69 @@ namespace Rts.Sim.Systems.Pathfinding
         }
 
         /// <summary>
-        /// Spočítá flow field pro skupinu se společným cílem.
+        /// Spočítá flow field pro skupinu se společným cílem – jen tak daleko,
+        /// aby pokryl dlaždice všech jednotek skupiny (předčasné ukončení Dijkstry).
         /// </summary>
         /// <param name="movementIndex">Způsob pohybu skupiny (musí používat hledání cesty).</param>
         /// <param name="goal">Požadovaný cíl.</param>
-        /// <param name="referenceStart">
-        /// Dlaždice některé jednotky skupiny. Je-li cíl nedosažitelný, pole vede
-        /// na nejbližší místo v JEJÍ oblasti. Jednotky v jiných oblastech
-        /// (<see cref="FlowField.HasRoute"/> = false) musí hledat cestu samy.
+        /// <param name="unitTiles">
+        /// Dlaždice jednotek skupiny (aspoň jedna). První je „referenční“: je-li
+        /// cíl nedosažitelný, pole vede na nejbližší místo v JEJÍ oblasti.
+        /// Jednotky v jiných oblastech (<see cref="FlowField.HasRoute"/> = false)
+        /// musí hledat cestu samy.
         /// </param>
+        /// <returns>Pole, nebo null, když referenční dlaždice je neprůchozí.</returns>
+        /// <exception cref="InvalidOperationException">Pro způsob pohybu bez hledání cesty (air).</exception>
+        public FlowField? BuildFlowField(int movementIndex, TileCoord goal, IReadOnlyList<TileCoord> unitTiles)
+        {
+            if (unitTiles == null || unitTiles.Count == 0)
+            {
+                throw new ArgumentException("Skupina musí mít aspoň jednu jednotku.", nameof(unitTiles));
+            }
+
+            foreach (TileCoord tile in unitTiles)
+            {
+                EnsureInside(tile, nameof(unitTiles));
+            }
+
+            return Build(movementIndex, goal, unitTiles[0], unitTiles);
+        }
+
+        /// <summary>
+        /// Spočítá ÚPLNÝ flow field (celá oblast cíle, bez předčasného ukončení).
+        /// Pro testy (srovnání se zkráceným polem) a nástroje; hra používá
+        /// přetížení se seznamem jednotek.
+        /// </summary>
+        /// <param name="movementIndex">Způsob pohybu (musí používat hledání cesty).</param>
+        /// <param name="goal">Požadovaný cíl.</param>
+        /// <param name="referenceStart">Dlaždice, podle jejíž oblasti se řeší nedosažitelný cíl.</param>
         /// <returns>Pole, nebo null, když referenční dlaždice je neprůchozí.</returns>
         /// <exception cref="InvalidOperationException">Pro způsob pohybu bez hledání cesty (air).</exception>
         public FlowField? BuildFlowField(int movementIndex, TileCoord goal, TileCoord referenceStart)
         {
-            EnsureInside(goal, nameof(goal));
             EnsureInside(referenceStart, nameof(referenceStart));
+            return Build(movementIndex, goal, referenceStart, Array.Empty<TileCoord>());
+        }
+
+        /// <summary>
+        /// Spočítá flow field znovu pro už vyřešený cíl a limit ceny (uložené ve
+        /// skupině pohybu). Používá se po načtení hry: pole se neukládá, ale ze
+        /// stejné mapy, cíle a limitu vyjde bit po bitu stejně – spočítané jsou
+        /// přesně dlaždice s cenou ≤ <paramref name="costLimit"/>.
+        /// </summary>
+        /// <param name="movementIndex">Způsob pohybu skupiny.</param>
+        /// <param name="requestedGoal">Cíl zadaný hráčem.</param>
+        /// <param name="goal">Skutečný (dosažitelný, průchozí) cíl pole.</param>
+        /// <param name="costLimit">Limit ceny z <see cref="FlowField.CostLimit"/>.</param>
+        internal FlowField RebuildFlowField(int movementIndex, TileCoord requestedGoal, TileCoord goal, long costLimit)
+        {
+            return flowFields.Build(movementIndex, requestedGoal, goal, Array.Empty<TileCoord>(), costLimit);
+        }
+
+        /// <summary>Společná část obou variant: kontrola, vyřešení cíle, výpočet.</summary>
+        private FlowField? Build(int movementIndex, TileCoord goal, TileCoord referenceStart, IReadOnlyList<TileCoord> unitTiles)
+        {
+            EnsureInside(goal, nameof(goal));
 
             if (!map.Movement.MovementTypes[movementIndex].UsesPathfinding)
             {
@@ -121,20 +172,7 @@ namespace Rts.Sim.Systems.Pathfinding
                 return null;
             }
 
-            return FlowField.Build(map, Costs, movementIndex, goal, resolved);
-        }
-
-        /// <summary>
-        /// Spočítá flow field znovu pro už vyřešený cíl (uložený ve skupině
-        /// pohybu). Používá se po načtení hry: pole se neukládá, ale ze stejné
-        /// mapy a stejného cíle vyjde bit po bitu stejně.
-        /// </summary>
-        /// <param name="movementIndex">Způsob pohybu skupiny.</param>
-        /// <param name="requestedGoal">Cíl zadaný hráčem.</param>
-        /// <param name="goal">Skutečný (dosažitelný, průchozí) cíl pole.</param>
-        internal FlowField RebuildFlowField(int movementIndex, TileCoord requestedGoal, TileCoord goal)
-        {
-            return FlowField.Build(map, Costs, movementIndex, requestedGoal, goal);
+            return flowFields.Build(movementIndex, goal, resolved, unitTiles, FlowField.NoLimit);
         }
 
         private void EnsureInside(TileCoord tile, string paramName)
