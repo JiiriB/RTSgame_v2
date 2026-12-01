@@ -8,23 +8,51 @@ namespace Rts.Sim.Systems.Movement
     /// <summary>
     /// Odpuzování jednotek (separation): překrývající se jednotky se od sebe
     /// odsunou. Jednoduchá náhrada fyziky – jednotky se „prodírají“ davem,
-    /// ale nestojí jedna v druhé.
+    /// ale nestojí jedna v druhé. Kdo komu uhne, závisí na tom, jestli jednotky
+    /// stojí, nebo jdou, a jestli jsou spojenci (úkol 3.4).
     /// </summary>
     /// <remarks>
     /// <para>
     /// <b>Princip:</b> dvě jednotky se překrývají, když je vzdálenost středů
-    /// menší než součet poloměrů. Překryv = (r₁ + r₂) − vzdálenost. Každá
-    /// z dvojice se posune o 1/<see cref="MovementTuning.SeparationDivisor"/>
-    /// překryvu směrem od druhé. Posuny od všech sousedů se sečtou a omezí
-    /// na <see cref="MovementTuning.MaxSeparationPerTick"/>.
+    /// menší než součet poloměrů. Překryv = (r₁ + r₂) − vzdálenost. Posuny od
+    /// všech sousedů se sečtou a omezí na nejvyšší délku za krok.
+    /// </para>
+    /// <para>
+    /// <b>Kdo uhýbá</b> („stojí“ = nemá rozkaz k pohybu; i jednotka vracející se
+    /// na stanoviště stojí):
+    /// <code>
+    /// dvojice                          stojící            jdoucí
+    /// spojenci: stojí + jde            uhne (½, stranou)  nic – projde
+    /// nepřátelé: stojí + jde           nic – blokuje      odsune se (½)
+    /// stejný stav (oba stojí/oba jdou) symetricky ¼ obě
+    /// </code>
+    /// Symetrické odpuzování: každá z dvojice se posune o 1/<see cref="MovementTuning.SeparationDivisor"/>
+    /// překryvu. Jednostranné: uhýbající se posune o 1/<see cref="MovementTuning.OneSidedSeparationDivisor"/>
+    /// – tedy o tolik, o kolik by se dvojice rozestoupila symetricky.
+    /// Stojící nepřítel se tak jdoucí jednotkou nedá odtlačit (blokování tělem,
+    /// CLAUDE.md, sekce Pohyb); tvrdou hranici navíc hlídá <see cref="EnemyBlocking"/>.
+    /// Čelní střet dvou JDOUCÍCH skupin (pravidlo B) je úkol 3.5 – zatím symetricky.
+    /// </para>
+    /// <para>
+    /// <b>Uhnutí stranou:</b> stojící spojenec neuhýbá jen přímo od procházejícího
+    /// (to by ho dav tlačil před sebou celou chodbou), ale šikmo do strany od
+    /// směru chůze: směr = „od procházejícího“ + kolmice ke směru chůze na tu
+    /// stranu, na které uhýbající stojí. Když stojí přesně v ose, stranu určí
+    /// dvojice ID. U zdi kolmou složku zastaví terén a zbude posun dopředu.
+    /// </para>
+    /// <para>
+    /// <b>Stanoviště:</b> kdo uhýbá jdoucímu spojenci – nebo spojenci, který
+    /// už sám uhnul (uhýbání se šíří davem) – a stanoviště ještě nemá, zapamatuje
+    /// si pozici před uhnutím a později se tam vrátí (<see cref="HomeReturn"/>).
+    /// Obyčejné „usazování“ stojícího davu (např. po příchodu) stanoviště nevytváří.
     /// </para>
     /// <para>
     /// <b>Dvě fáze („Jacobiho“ styl):</b> nejdřív se VŠEM jednotkám spočítá posun
     /// z pozic zachycených na začátku fáze, teprve potom se posuny provedou.
     /// Alternativa „posouvat hned“ (Gauss–Seidel) by byla také deterministická,
     /// ale výsledek by závisel na pořadí ID – jednotka s nižším ID by vždy
-    /// „uhnula první“. Takhle dostane každá dvojice přesně opačné posuny
-    /// a celé odpuzování nezávisí na pořadí zpracování. (Sčítání Fix je
+    /// „uhnula první“. Takhle dostane každá symetrická dvojice přesně opačné
+    /// posuny a odpuzování nezávisí na pořadí zpracování. (Sčítání Fix je
     /// celočíselné, tedy přesně asociativní – na rozdíl od float.)
     /// </para>
     /// <para>
@@ -32,9 +60,9 @@ namespace Rts.Sim.Systems.Movement
     /// pozemní a vodní jednotky jen od sebe navzájem.
     /// </para>
     /// <para>
-    /// PROVIZORNÍ: všechny jednotky mají stejnou „váhu“ – stojící jednotka
-    /// neuhýbá ochotněji než jdoucí a cizí jednotky se odpuzují stejně jako
-    /// vlastní. Upřesní se s herním designem (např. „stojící spojenci uhnou“).
+    /// PROVIZORNÍ: jdoucí jednotka nezpomalí, když stojící spojenec nestihne
+    /// uhnout (např. v plné chodbě) – na krok či dva se mohou překrývat.
+    /// Přísné „nikdy se nepřekrývají“ s testem hustoty je úkol 3.5.
     /// </para>
     /// </remarks>
     internal static class Separation
@@ -49,17 +77,25 @@ namespace Rts.Sim.Systems.Movement
         public static void Apply(World world, NavigationRuntime navigation, Fix maxRadius)
         {
             IReadOnlyList<Entity> entities = world.Entities;
-            FixVec2[] positions = navigation.Positions;
             FixVec2[] pushes = navigation.Pushes;
-            SpatialGrid grid = navigation.Grid;
+            bool[] moving = navigation.Moving;
+            bool[] yielding = navigation.Yielding;
 
-            // 1) Výpočet posunů – jen čte pozice, nic nemění.
+            // 0) Snímek stavu „jde / stojí“ – během fáze se nemění.
             for (int i = 0; i < entities.Count; i++)
             {
-                pushes[i] = ComputePush(entities, navigation, grid, positions, i, maxRadius);
+                moving[i] = entities[i].HasMoveTarget;
             }
 
-            // 2) Provedení. Každá jednotka mění jen svou pozici, takže pořadí už nehraje roli.
+            // 1) Výpočet posunů – jen čte snímek, nic nemění.
+            for (int i = 0; i < entities.Count; i++)
+            {
+                pushes[i] = ComputePush(world, navigation, i, maxRadius, out yielding[i]);
+            }
+
+            // 2) Provedení. Každá jednotka mění jen svou pozici a překážky čte
+            // ze snímku, takže pořadí už nehraje roli.
+            Fix blockingReach = maxRadius + maxRadius + MovementTuning.MaxOneSidedSeparationPerTick;
             for (int i = 0; i < entities.Count; i++)
             {
                 if (pushes[i] == FixVec2.Zero)
@@ -68,18 +104,44 @@ namespace Rts.Sim.Systems.Movement
                 }
 
                 Entity entity = entities[i];
-                entity.Position = TerrainCollision.Move(
+                FixVec2 from = entity.Position;
+                FixVec2 to = TerrainCollision.Move(
                     world.Map,
                     entity.MovementIndex,
                     navigation.IsAirLayer(entity.MovementIndex),
-                    entity.Position,
-                    entity.Position + pushes[i]);
+                    from,
+                    from + pushes[i]);
+
+                if (moving[i])
+                {
+                    // Tlak vlastního davu nesmí jednotku protlačit mezi stojícími nepřáteli.
+                    to = EnemyBlocking.Clip(world, navigation, i, from, to, useSnapshot: true, blockingReach);
+                }
+                else if (yielding[i] && !entity.HasHome && to != from)
+                {
+                    entity.SetHome(from, MovementTuning.ReturnTimeoutTicks);
+                }
+
+                entity.Position = to;
             }
         }
 
-        /// <summary>Součet odstrčení jednotky <paramref name="index"/> od všech překrývajících se sousedů.</summary>
-        private static FixVec2 ComputePush(IReadOnlyList<Entity> entities, NavigationRuntime navigation, SpatialGrid grid, FixVec2[] positions, int index, Fix maxRadius)
+        /// <summary>
+        /// Součet odstrčení jednotky <paramref name="index"/> od všech překrývajících se sousedů.
+        /// </summary>
+        /// <param name="world">Svět.</param>
+        /// <param name="navigation">Odvozená data pohybu (snímek pozic a stavu „jde“).</param>
+        /// <param name="index">Index jednotky.</param>
+        /// <param name="maxRadius">Největší poloměr kolize (dosah dotazu do mřížky).</param>
+        /// <param name="yieldsToAlly">True, když jednotka (stojící) uhýbá jdoucímu nebo už uhnutému spojenci.</param>
+        private static FixVec2 ComputePush(World world, NavigationRuntime navigation, int index, Fix maxRadius, out bool yieldsToAlly)
         {
+            IReadOnlyList<Entity> entities = world.Entities;
+            FixVec2[] positions = navigation.Positions;
+            bool[] moving = navigation.Moving;
+            SpatialGrid grid = navigation.Grid;
+            yieldsToAlly = false;
+
             Entity self = entities[index];
             if (self.CollisionRadius == Fix.Zero)
             {
@@ -87,8 +149,10 @@ namespace Rts.Sim.Systems.Movement
             }
 
             bool selfAir = navigation.IsAirLayer(self.MovementIndex);
+            bool selfMoving = moving[index];
             FixVec2 position = positions[index];
             FixVec2 push = FixVec2.Zero;
+            bool oneSided = false;
 
             grid.GetCellRange(position, self.CollisionRadius + maxRadius, out int minX, out int minY, out int maxX, out int maxY);
             for (int cy = minY; cy <= maxY; cy++)
@@ -116,25 +180,78 @@ namespace Rts.Sim.Systems.Movement
                             continue;
                         }
 
-                        Fix distance = delta.Length();
-                        Fix overlap = minDistance - distance;
+                        bool allies = world.AreAllies(self.OwnerId, neighbour.OwnerId);
+                        bool neighbourMoving = moving[other];
+                        Fix overlap = minDistance - delta.Length();
                         FixVec2 away = distanceSquaredRaw == 0
                             ? CoincidentDirection(self.Id, neighbour.Id)
                             : delta.Normalized();
 
-                        push += away * (overlap / MovementTuning.SeparationDivisor);
+                        if (selfMoving == neighbourMoving)
+                        {
+                            // Stejný stav: symetricky. Stojící spojenec, který už uhnul
+                            // (má stanoviště), ale „předá“ uhýbání dál – i soused uhne.
+                            push += away * (overlap / MovementTuning.SeparationDivisor);
+                            if (!selfMoving && allies && neighbour.HasHome)
+                            {
+                                yieldsToAlly = true;
+                            }
+                        }
+                        else if (!selfMoving && allies)
+                        {
+                            // Stojící spojenec uhýbá jdoucímu – stranou od jeho směru.
+                            FixVec2 heading = positions[other] - navigation.StepStartPositions[other];
+                            push += SidestepDirection(away, delta, heading, self.Id, neighbour.Id) * (overlap / MovementTuning.OneSidedSeparationDivisor);
+                            oneSided = true;
+                            yieldsToAlly = true;
+                        }
+                        else if (selfMoving && !allies)
+                        {
+                            // Jdoucí jednotka narazila do stojícího nepřítele – odsune se jen ona.
+                            push += away * (overlap / MovementTuning.OneSidedSeparationDivisor);
+                            oneSided = true;
+                        }
+
+                        // Zbývající případy: jdoucí jednotka a stojící spojenec (projde,
+                        // uhne spojenec), stojící jednotka a jdoucí nepřítel (blokuje,
+                        // nehne se) – posun 0.
                     }
                 }
             }
 
             // Omezení délky posunu – směr zůstane, zkrátí se jen délka.
-            Fix max = MovementTuning.MaxSeparationPerTick;
+            Fix max = oneSided ? MovementTuning.MaxOneSidedSeparationPerTick : MovementTuning.MaxSeparationPerTick;
             if (RawLengthSquared(push) > max.Raw * max.Raw)
             {
                 push = push.Normalized() * max;
             }
 
             return push;
+        }
+
+        /// <summary>
+        /// Směr uhnutí stojícího spojence před jdoucí jednotkou: „od ní“
+        /// + kolmice k jejímu směru chůze na stranu, kde uhýbající stojí.
+        /// </summary>
+        /// <param name="away">Jednotkový vektor od jdoucí jednotky k uhýbající.</param>
+        /// <param name="delta">Vektor od jdoucí jednotky k uhýbající (pro určení strany).</param>
+        /// <param name="heading">Posun jdoucí jednotky v tomto kroku (směr chůze); nulový = jen „od ní“.</param>
+        /// <param name="self">ID uhýbající jednotky.</param>
+        /// <param name="mover">ID jdoucí jednotky.</param>
+        private static FixVec2 SidestepDirection(FixVec2 away, FixVec2 delta, FixVec2 heading, EntityId self, EntityId mover)
+        {
+            if (heading == FixVec2.Zero)
+            {
+                return away;
+            }
+
+            // Kolmice doleva od směru chůze; vektorový součin říká, na které
+            // straně uhýbající stojí (kladný = vlevo).
+            FixVec2 left = new FixVec2(-heading.Y, heading.X).Normalized();
+            long side = (heading.X.Raw * delta.Y.Raw) - (heading.Y.Raw * delta.X.Raw);
+            bool goLeft = side > 0 || (side == 0 && self.Value < mover.Value);
+            FixVec2 combined = away + (goLeft ? left : -left);
+            return combined == FixVec2.Zero ? away : combined.Normalized();
         }
 
         /// <summary>

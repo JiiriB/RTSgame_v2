@@ -22,7 +22,10 @@ namespace Rts.Sim.Systems
     /// <b>Pořadí fází v kroku</b> (DETERMINISMUS: pevné):
     /// 1) zachytit pozice a „kdo už dorazil“ a postavit prostorovou mřížku;
     /// 2) řízení (steering): každá jdoucí jednotka v pořadí EntityId zkontroluje
-    ///    pravidlo příchodu, určí bod, kam míří, a posune se o svou rychlost;
+    ///    pravidlo příchodu, určí bod, kam míří, a posune se o svou rychlost –
+    ///    ale ne do stojícího nepřítele (<see cref="EnemyBlocking"/>); stojící
+    ///    jednotka, která dřív uhnula spojenci, udělá krok zpět na stanoviště
+    ///    (<see cref="HomeReturn"/>);
     /// 3) znovu postavit mřížku z nových pozic a provést odpuzování
     ///    (<see cref="Separation"/>);
     /// 4) smazat skupiny pohybu, které už nikdo nepoužívá.
@@ -68,12 +71,15 @@ namespace Rts.Sim.Systems
             // data, ne pozice už posunuté v tomto kroku – výsledek tak nezávisí
             // na tom, kdo se pohnul dřív.
             Fix maxRadius = Fix.Zero;
+            Fix maxSpeed = Fix.Zero;
             Dictionary<int, int> arrivedCounts = navigation.ArrivedCounts;
             arrivedCounts.Clear();
             for (int i = 0; i < count; i++)
             {
                 Entity entity = entities[i];
                 positions[i] = entity.Position;
+                navigation.StepStartPositions[i] = entity.Position;
+                maxSpeed = Fix.Max(maxSpeed, entity.MoveSpeed);
                 arrivedOrders[i] = entity.HasMoveTarget ? 0 : entity.MoveOrderId;
                 maxRadius = Fix.Max(maxRadius, entity.CollisionRadius);
 
@@ -87,12 +93,18 @@ namespace Rts.Sim.Systems
             navigation.Grid.Build(positions, count);
 
             // 2) Řízení. DETERMINISMUS: v pořadí EntityId (pořadí seznamu entit).
+            // Jednotky se posouvají postupně a ty pozdější vidí už posunuté
+            // dřívější – pořadí je ale pevné, takže výsledek je všude stejný.
             for (int i = 0; i < count; i++)
             {
                 Entity entity = entities[i];
                 if (entity.HasMoveTarget)
                 {
-                    Steer(world, navigation, i, entity, maxRadius);
+                    Steer(world, navigation, i, entity, maxRadius, maxSpeed);
+                }
+                else if (entity.HasHome)
+                {
+                    HomeReturn.Step(world, navigation, i, entity, maxSpeed, maxRadius);
                 }
             }
 
@@ -110,7 +122,13 @@ namespace Rts.Sim.Systems
         }
 
         /// <summary>Jeden krok řízení jednotky: příchod, výběr bodu, posun.</summary>
-        private static void Steer(World world, NavigationRuntime navigation, int index, Entity entity, Fix maxRadius)
+        /// <param name="world">Svět.</param>
+        /// <param name="navigation">Odvozená data pohybu.</param>
+        /// <param name="index">Index jednotky.</param>
+        /// <param name="entity">Jednotka.</param>
+        /// <param name="maxRadius">Největší poloměr kolize.</param>
+        /// <param name="maxSpeed">Největší rychlost – jak daleko se jiné jednotky mohly od sestavení mřížky posunout.</param>
+        private static void Steer(World world, NavigationRuntime navigation, int index, Entity entity, Fix maxRadius, Fix maxSpeed)
         {
             if (TouchesArrivedOrderMate(world.Entities, navigation, index, entity, maxRadius))
             {
@@ -148,6 +166,11 @@ namespace Rts.Sim.Systems
             }
 
             FixVec2 moved = TerrainCollision.Move(map, entity.MovementIndex, navigation.IsAirLayer(entity.MovementIndex), entity.Position, desired);
+
+            // Stojící nepřátelé blokují průchod (úkol 3.4). Rozkaz zůstává:
+            // zablokovaná jednotka tlačí dál a projde, až se cesta uvolní.
+            Fix reach = entity.CollisionRadius + maxRadius + speed + maxSpeed;
+            moved = EnemyBlocking.Clip(world, navigation, index, entity.Position, moved, useSnapshot: false, reach);
             entity.Position = moved;
 
             if (isFinal && reachesAim && moved == aim)

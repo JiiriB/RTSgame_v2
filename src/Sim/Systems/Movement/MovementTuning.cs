@@ -65,5 +65,39 @@ namespace Rts.Sim.Systems.Movement
         /// místo aby se rozletěly.
         /// </summary>
         public static readonly Fix MaxSeparationPerTick = Fix.FromFraction(1, 4);
+
+        /// <summary>
+        /// Jednostranné odstrčení (úkol 3.4): když uhýbá jen jedna jednotka
+        /// z dvojice (stojící spojenec před jdoucím, jdoucí jednotka od stojícího
+        /// nepřítele), odsune se za krok o 1/N překryvu – tedy o tolik, kolik
+        /// by se dvojice rozestoupila při symetrickém odpuzování.
+        /// </summary>
+        public const int OneSidedSeparationDivisor = 2;
+
+        /// <summary>
+        /// Nejdelší jednostranné odstrčení za krok (½ dlaždice). Větší než
+        /// <see cref="MaxSeparationPerTick"/>: stojící spojenec musí stihnout
+        /// uhnout jednotce, která jde až 0,3 dlaždice za krok.
+        /// </summary>
+        public static readonly Fix MaxOneSidedSeparationPerTick = Fix.FromFraction(1, 2);
+
+        /// <summary>
+        /// Odstup, který musí mít jdoucí jednotky od uhnuté jednotky, než se
+        /// vrátí na stanoviště (1 dlaždice navíc k součtu poloměrů). Menší odstup
+        /// = jednotka se vrací ještě mezi procházejícími a znovu uhýbá.
+        /// </summary>
+        public static readonly Fix ReturnClearance = Fix.One;
+
+        /// <summary>
+        /// Časový limit návratu na stanoviště (10 s): kolik kroků se smí uhnutá
+        /// jednotka vracet od chvíle, kdy kolem už nikdo neprochází. Pak to vzdá
+        /// a zůstane stát, kde je – jinak by se jednotky o jedno místo mohly
+        /// přetlačovat donekonečna (např. když stanoviště mezitím obsadil
+        /// přicházející dav). Čekání na procházející jednotky limit obnovuje.
+        /// </summary>
+        public const int ReturnTimeoutTicks = 100;
+
+        /// <summary>Jak blízko stanoviště už jednotka „je doma“ (1/32 dlaždice).</summary>
+        public static readonly Fix HomeTolerance = Fix.FromFraction(1, 32);
     }
 }

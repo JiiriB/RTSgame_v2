@@ -78,6 +78,15 @@ namespace Rts.Sim
         }
 
         /// <summary>
+        /// Vytvoří simulaci s novým světem a rozdělením hráčů do týmů
+        /// (viz <see cref="GameWorld.World(ulong, Map, IReadOnlyList{int})"/>).
+        /// </summary>
+        public Simulation(ulong seed, Map map, IReadOnlyList<int> playerTeams)
+            : this(new World(seed, map, playerTeams))
+        {
+        }
+
+        /// <summary>
         /// Vytvoří simulaci nad existujícím světem (např. načteným ze snapshotu).
         /// </summary>
         public Simulation(World world)

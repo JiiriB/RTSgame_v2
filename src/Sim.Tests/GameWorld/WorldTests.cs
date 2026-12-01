@@ -205,6 +205,56 @@ namespace Rts.Sim.Tests.GameWorld
             Assert.False(new MoveCommand(0, 0, unit.Id, FixVec2.FromInt(150, 290)).IsValid(world));
         }
 
+        /// <summary>
+        /// Týmy (úkol 3.4): bez nastavení hraje každý hráč sám za sebe; s nastavením
+        /// 2v2 jsou spojenci jen hráči stejného týmu. Hráč je vždy spojencem sám sobě.
+        /// </summary>
+        [Fact]
+        public void Teams_DefaultEveryoneAlone_ConfiguredTwoVsTwo()
+        {
+            var alone = new World(1, TestMaps.OpenLand);
+            Assert.True(alone.AreAllies(3, 3));
+            Assert.False(alone.AreAllies(0, 1));
+
+            var twoVsTwo = new World(1, TestMaps.OpenLand, new[] { 0, 0, 1, 1 });
+            Assert.True(twoVsTwo.AreAllies(0, 1));
+            Assert.True(twoVsTwo.AreAllies(2, 3));
+            Assert.False(twoVsTwo.AreAllies(1, 2));
+            Assert.Equal(4, twoVsTwo.TeamOf(4)); // neuvedený hráč = vlastní tým
+        }
+
+        /// <summary>
+        /// Neplatné týmy a vlastníci se odmítnou hned: tým i vlastník musí být
+        /// 0 až 7 (nejvýš 8 hráčů). Jinak by tabulka týmů neměla pro hráče záznam.
+        /// </summary>
+        [Fact]
+        public void Teams_RejectInvalidValues()
+        {
+            Assert.Throws<ArgumentException>(() => new World(1, TestMaps.OpenLand, new[] { 0, Map.MaxPlayers }));
+            Assert.Throws<ArgumentException>(() => new World(1, TestMaps.OpenLand, new[] { -1 }));
+            Assert.Throws<ArgumentException>(() => new World(1, TestMaps.OpenLand, new int[Map.MaxPlayers + 1]));
+
+            var world = new World(1, TestMaps.OpenLand);
+            Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateTestUnit(Map.MaxPlayers, FixVec2.FromInt(5, 5), Fix.One));
+            Assert.Throws<ArgumentOutOfRangeException>(() => world.TeamOf(-1));
+        }
+
+        /// <summary>
+        /// Týmy jsou součást stavu: jiné rozdělení = jiný hash (kontrola desyncu
+        /// pozná klienty s jiným nastavením zápasu) a snapshot je zachová.
+        /// </summary>
+        [Fact]
+        public void Teams_AreInHashAndSnapshot()
+        {
+            var twoVsTwo = new World(1, TestMaps.OpenLand, new[] { 0, 0, 1, 1 });
+            Assert.NotEqual(new World(1, TestMaps.OpenLand).ComputeHash(), twoVsTwo.ComputeHash());
+
+            World loaded = RoundTrip(twoVsTwo);
+            Assert.Equal(twoVsTwo.ComputeHash(), loaded.ComputeHash());
+            Assert.True(loaded.AreAllies(0, 1));
+            Assert.False(loaded.AreAllies(1, 2));
+        }
+
         /// <summary>Mapa 256 × 256 ze souše se zadanými ložisky.</summary>
         private static Map MapWithDeposits(params string[] deposits)
         {

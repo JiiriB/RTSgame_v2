@@ -56,8 +56,9 @@ namespace Rts.Sim.GameWorld
         /// Verze 3: stav pohybu jednotek (způsob pohybu, poloměr, cesta, rozkaz)
         /// a skupiny pohybu s flow fieldem.
         /// Verze 4: skupina pohybu má limit ceny zkráceného flow fieldu (úkol 3.3).
+        /// Verze 5: týmy hráčů a stanoviště jednotek (úkol 3.4).
         /// </summary>
-        private const int SnapshotVersion = 4;
+        private const int SnapshotVersion = 5;
 
         private readonly List<Entity> entities = new List<Entity>();
         private readonly Dictionary<EntityId, Entity> byId = new Dictionary<EntityId, Entity>();
@@ -76,6 +77,12 @@ namespace Rts.Sim.GameWorld
         private NavigationRuntime? navigation;
 
         /// <summary>
+        /// Tým každého hráče (index = PlayerId, 0 až <see cref="GameWorld.Map.MaxPlayers"/> − 1).
+        /// Nastavení zápasu – po vytvoření světa se nemění.
+        /// </summary>
+        private readonly int[] teams = DefaultTeams();
+
+        /// <summary>
         /// Vytvoří svět na kroku 0: generátor náhody ze seedu zápasu, mapa
         /// a ložiska surovin podle mapy. Jednotky zatím žádné.
         /// </summary>
@@ -86,8 +93,44 @@ namespace Rts.Sim.GameWorld
         /// <param name="seed">Seed zápasu.</param>
         /// <param name="map">Mapa zápasu (herní vrstva).</param>
         public World(ulong seed, Map map)
+            : this(seed, map, Array.Empty<int>())
+        {
+        }
+
+        /// <summary>
+        /// Vytvoří svět na kroku 0 s rozdělením hráčů do týmů.
+        /// </summary>
+        /// <param name="seed">Seed zápasu.</param>
+        /// <param name="map">Mapa zápasu (herní vrstva).</param>
+        /// <param name="playerTeams">
+        /// Tým hráče podle PlayerId (např. 2v2: <c>{ 0, 0, 1, 1 }</c>). Hráči, kteří
+        /// v seznamu chybí, hrají každý sám za sebe (tým = jejich PlayerId).
+        /// Čísla týmů 0 až <see cref="GameWorld.Map.MaxPlayers"/> − 1.
+        /// </param>
+        /// <exception cref="ArgumentException">Pro příliš dlouhý seznam nebo neplatné číslo týmu.</exception>
+        public World(ulong seed, Map map, IReadOnlyList<int> playerTeams)
             : this(SimRandom.FromSeed(seed), map)
         {
+            if (playerTeams == null)
+            {
+                throw new ArgumentNullException(nameof(playerTeams));
+            }
+
+            if (playerTeams.Count > GameWorld.Map.MaxPlayers)
+            {
+                throw new ArgumentException("Hráčů může být nejvýš " + GameWorld.Map.MaxPlayers + ".", nameof(playerTeams));
+            }
+
+            for (int player = 0; player < playerTeams.Count; player++)
+            {
+                if (!IsValidPlayer(playerTeams[player]))
+                {
+                    throw new ArgumentException("Neplatné číslo týmu " + playerTeams[player] + ".", nameof(playerTeams));
+                }
+
+                teams[player] = playerTeams[player];
+            }
+
             foreach (MapDeposit deposit in map.Deposits)
             {
                 AddDeposit(new ResourceDeposit(AllocateId(), deposit.ResourceId, deposit.Tile, deposit.Amount));
@@ -124,6 +167,28 @@ namespace Rts.Sim.GameWorld
         /// <summary>Ložiska surovin seřazená vzestupně podle <see cref="EntityId"/>.</summary>
         public IReadOnlyList<ResourceDeposit> Deposits => deposits;
 
+        /// <summary>True pro platné číslo hráče (i týmu): 0 až <see cref="GameWorld.Map.MaxPlayers"/> − 1.</summary>
+        public static bool IsValidPlayer(int playerId) => playerId >= 0 && playerId < GameWorld.Map.MaxPlayers;
+
+        /// <summary>Tým hráče <paramref name="playerId"/>.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Pro neplatné číslo hráče.</exception>
+        public int TeamOf(int playerId)
+        {
+            if (!IsValidPlayer(playerId))
+            {
+                throw new ArgumentOutOfRangeException(nameof(playerId), "Neplatné číslo hráče " + playerId + ".");
+            }
+
+            return teams[playerId];
+        }
+
+        /// <summary>
+        /// True, pokud jsou hráči spojenci – hrají ve stejném týmu (hráč je
+        /// spojencem i sám sobě). Spojenci se při pohybu propouštějí
+        /// (CLAUDE.md, sekce Pohyb) a později sdílejí výhled.
+        /// </summary>
+        public bool AreAllies(int playerA, int playerB) => TeamOf(playerA) == TeamOf(playerB);
+
         /// <summary>
         /// Vytvoří novou entitu s dalším volným ID a přidá ji do světa.
         /// </summary>
@@ -144,6 +209,11 @@ namespace Rts.Sim.GameWorld
         /// </exception>
         public Entity CreateEntity(int ownerId, FixVec2 position, Fix moveSpeed, int movementIndex, Fix collisionRadius)
         {
+            if (!IsValidPlayer(ownerId))
+            {
+                throw new ArgumentOutOfRangeException(nameof(ownerId), "Neplatné číslo hráče " + ownerId + ".");
+            }
+
             if (moveSpeed < Fix.Zero)
             {
                 throw new ArgumentOutOfRangeException(nameof(moveSpeed), "Rychlost nesmí být záporná.");
@@ -338,6 +408,11 @@ namespace Rts.Sim.GameWorld
             hasher.Add(nextMoveOrderId);
             hasher.Add(Random.State);
 
+            foreach (int team in teams)
+            {
+                hasher.Add(team);
+            }
+
             hasher.Add(moveGroups.Count);
             foreach (MoveGroup group in moveGroups)
             {
@@ -380,6 +455,11 @@ namespace Rts.Sim.GameWorld
             writer.Write(nextEntityId);
             writer.Write(nextMoveOrderId);
             writer.Write(Random.State);
+
+            foreach (int team in teams)
+            {
+                writer.Write(team);
+            }
 
             // Skupiny před entitami: při načítání pak jde u každé jednotky
             // hned ověřit, že její skupina existuje.
@@ -452,6 +532,15 @@ namespace Rts.Sim.GameWorld
                 nextEntityId = nextId,
                 nextMoveOrderId = nextOrderId,
             };
+
+            for (int player = 0; player < world.teams.Length; player++)
+            {
+                world.teams[player] = reader.ReadInt32();
+                if (!IsValidPlayer(world.teams[player]))
+                {
+                    throw new InvalidDataException("Snapshot obsahuje neplatný tým hráče " + player + ".");
+                }
+            }
 
             int groupCount = reader.ReadInt32();
             if (groupCount < 0)
@@ -551,6 +640,18 @@ namespace Rts.Sim.GameWorld
         /// Přidá skupinu pohybu do obou úložišť. Čísla skupin rostou, takže
         /// přidání na konec zachová seřazení.
         /// </summary>
+        /// <summary>Výchozí týmy: každý hráč sám za sebe (tým = PlayerId).</summary>
+        private static int[] DefaultTeams()
+        {
+            var result = new int[GameWorld.Map.MaxPlayers];
+            for (int player = 0; player < result.Length; player++)
+            {
+                result[player] = player;
+            }
+
+            return result;
+        }
+
         private void AddMoveGroupToStores(MoveGroup group)
         {
             moveGroups.Add(group);

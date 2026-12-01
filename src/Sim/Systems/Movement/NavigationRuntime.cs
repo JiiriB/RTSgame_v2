@@ -66,6 +66,15 @@ namespace Rts.Sim.Systems.Movement
         /// <summary>Spočítaná odstrčení jednotek (podle indexu jednotky).</summary>
         public FixVec2[] Pushes { get; private set; } = Array.Empty<FixVec2>();
 
+        /// <summary>Pozice jednotek na úplném začátku kroku – z nich a z pozic po řízení vychází směr chůze.</summary>
+        public FixVec2[] StepStartPositions { get; private set; } = Array.Empty<FixVec2>();
+
+        /// <summary>Pro každou jednotku: má rozkaz k pohybu (zachyceno na začátku odpuzování).</summary>
+        public bool[] Moving { get; private set; } = Array.Empty<bool>();
+
+        /// <summary>Pro každou jednotku: v tomto kroku uhýbá spojenci (má si zapamatovat stanoviště).</summary>
+        public bool[] Yielding { get; private set; } = Array.Empty<bool>();
+
         /// <summary>
         /// Číslo rozkazu → kolik jeho jednotek už dorazilo (na začátku kroku).
         /// Jen pro vyhledávání, nikdy se přes něj neiteruje.
@@ -91,6 +100,9 @@ namespace Rts.Sim.Systems.Movement
             Positions = new FixVec2[capacity];
             ArrivedOrders = new int[capacity];
             Pushes = new FixVec2[capacity];
+            StepStartPositions = new FixVec2[capacity];
+            Moving = new bool[capacity];
+            Yielding = new bool[capacity];
         }
 
         /// <summary>Uloží právě spočítaný flow field skupiny do cache.</summary>

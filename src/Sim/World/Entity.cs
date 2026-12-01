@@ -29,6 +29,11 @@ namespace Rts.Sim.GameWorld
     /// Pole, která pro daný režim neplatí, jsou VŽDY vynulovaná – hash tak nezávisí
     /// na „zbytcích“ starého rozkazu, které na chování nemají vliv.
     /// </para>
+    /// <para>
+    /// <b>Stanoviště</b> (úkol 3.4): stojící jednotka, která uhnula procházejícímu
+    /// spojenci, si pamatuje <see cref="Home"/> a vrátí se tam. Je to stav hry
+    /// (hash, snapshot) – po načtení se jednotka musí vracet na stejné místo.
+    /// </para>
     /// </remarks>
     public sealed class Entity
     {
@@ -103,6 +108,26 @@ namespace Rts.Sim.GameWorld
         /// <summary>Index dalšího bodu <see cref="Path"/>, ke kterému jednotka míří (= <c>Path.Count</c> po vstupu na cílovou dlaždici).</summary>
         public int PathIndex { get; private set; }
 
+        /// <summary>
+        /// True, pokud stojící jednotka uhnula procházejícímu spojenci a chce
+        /// se vrátit na své stanoviště <see cref="Home"/> (úkol 3.4).
+        /// Jdoucí jednotka stanoviště nikdy nemá – nový rozkaz ho ruší.
+        /// </summary>
+        public bool HasHome { get; private set; }
+
+        /// <summary>
+        /// Stanoviště: kde jednotka stála, než uhnula. Platné jen když
+        /// <see cref="HasHome"/>; jinak <see cref="FixVec2.Zero"/>.
+        /// </summary>
+        public FixVec2 Home { get; private set; }
+
+        /// <summary>
+        /// Kolik kroků se ještě smí jednotka vracet na stanoviště. Na nule
+        /// to vzdá a zůstane, kde je (viz <see cref="Systems.Movement.HomeReturn"/>).
+        /// 0 bez stanoviště.
+        /// </summary>
+        public int ReturnTicksLeft { get; private set; }
+
         /// <summary>Začne přímý let k cíli (způsob pohybu bez hledání cesty).</summary>
         internal void StartDirect(int orderId, FixVec2 target)
         {
@@ -171,6 +196,42 @@ namespace Rts.Sim.GameWorld
             ResetMovement();
         }
 
+        /// <summary>
+        /// Zapamatuje si stanoviště (stojící jednotka právě začala uhýbat).
+        /// Volá se jen u stojící jednotky bez stanoviště – první uhnutí určuje,
+        /// kam se vrátit; další uhýbání ho nemění.
+        /// </summary>
+        internal void SetHome(FixVec2 home, int returnTicks)
+        {
+            HasHome = true;
+            Home = home;
+            ReturnTicksLeft = returnTicks;
+        }
+
+        /// <summary>Jednotka je doma, nebo to vzdala – stanoviště se zapomene.</summary>
+        internal void ClearHome()
+        {
+            HasHome = false;
+            Home = FixVec2.Zero;
+            ReturnTicksLeft = 0;
+        }
+
+        /// <summary>Obnoví limit návratu na <paramref name="returnTicks"/> kroků (kolem ještě procházejí jednotky).</summary>
+        internal void RestoreReturnTime(int returnTicks)
+        {
+            ReturnTicksLeft = returnTicks;
+        }
+
+        /// <summary>Spotřebuje jeden krok limitu návratu; když dojde, stanoviště se zapomene.</summary>
+        internal void SpendReturnTime()
+        {
+            ReturnTicksLeft--;
+            if (ReturnTicksLeft <= 0)
+            {
+                ClearHome();
+            }
+        }
+
         /// <summary>Vynuluje všechna pole pohybu (viz poznámka u třídy).</summary>
         private void ResetMovement()
         {
@@ -181,6 +242,7 @@ namespace Rts.Sim.GameWorld
             path = Array.Empty<TileCoord>();
             pathHash = ComputePathHash(path);
             PathIndex = 0;
+            ClearHome();
         }
 
         /// <summary>
@@ -243,6 +305,9 @@ namespace Rts.Sim.GameWorld
             hasher.Add(PathIndex);
             hasher.Add(path.Length);
             hasher.Add(pathHash);
+            hasher.Add(HasHome);
+            hasher.Add(Home);
+            hasher.Add(ReturnTicksLeft);
         }
 
         /// <summary>Zapíše entitu do snapshotu (binárně, little-endian).</summary>
@@ -267,6 +332,11 @@ namespace Rts.Sim.GameWorld
                 writer.Write(tile.X);
                 writer.Write(tile.Y);
             }
+
+            writer.Write(HasHome);
+            writer.Write(Home.X.Raw);
+            writer.Write(Home.Y.Raw);
+            writer.Write(ReturnTicksLeft);
         }
 
         /// <summary>
@@ -316,6 +386,19 @@ namespace Rts.Sim.GameWorld
                 }
             }
 
+            bool hasHome = reader.ReadBoolean();
+            var home = new FixVec2(Fix.FromRaw(reader.ReadInt64()), Fix.FromRaw(reader.ReadInt64()));
+            int returnTicks = reader.ReadInt32();
+
+            // Stanoviště má jen stojící jednotka; bez stanoviště jsou pole vynulovaná.
+            bool homeConsistent = hasHome
+                ? mode == MoveMode.None && returnTicks > 0 && map.IsInside(home)
+                : home == FixVec2.Zero && returnTicks == 0;
+            if (!homeConsistent)
+            {
+                throw new InvalidDataException("Snapshot: entita " + id + " má nesouhlasné stanoviště.");
+            }
+
             // Soulad režimu a polí – stejná pravidla, jaká dodržují metody Start*/Arrive/Stop.
             bool consistent = mode switch
             {
@@ -339,6 +422,9 @@ namespace Rts.Sim.GameWorld
                 path = waypoints,
                 pathHash = ComputePathHash(waypoints),
                 PathIndex = pathIndex,
+                HasHome = hasHome,
+                Home = home,
+                ReturnTicksLeft = returnTicks,
             };
         }
     }
