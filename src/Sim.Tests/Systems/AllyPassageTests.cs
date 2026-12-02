@@ -66,8 +66,15 @@ namespace Rts.Sim.Tests.Systems
         /// 1) všechny jednotky skupiny dojdou na druhou stranu k cíli,
         /// 2) nikdo nikdy nestojí ve skále (uhýbání nikoho nevytlačí do stěny),
         /// 3) stojící spojenci se po průchodu vrátí na svá stanoviště
-        ///    (a nikomu stanoviště nezůstane viset).
+        ///    (a nikomu stanoviště nezůstane viset) – kromě těch, které skupina
+        ///    odsunula dál, než dovoluje pravidlo 4.8a (30 dlaždic, v datech):
+        ///    ti se podle CLAUDE.md nevracejí a zůstanou stát, kde jsou.
         /// Theory: spojenec je jiný hráč ve stejném týmu, nebo vlastní jednotky.
+        ///
+        /// Úprava (úkol 3.5, rozhodnutí vývojáře 12/2026): chodba je zaplněná
+        /// natěsno (průměr jednotky 1, tři vedle sebe v chodbě široké 3), skupina
+        /// spojence nemůže obejít, a tak ty z prvních sloupců protlačí až za konec
+        /// chodby (35+ dlaždic). Bez výjimky pro 4.8a by test pravidlu odporoval.
         ///
         /// Proč je to důležité: bez propouštění by vlastní armáda stojící
         /// v úzkém průchodu zablokovala posily – hráč by musel ručně
@@ -89,11 +96,20 @@ namespace Rts.Sim.Tests.Systems
 
             simulation.Step(new[] { new MoveCommand(Mover, 0, Ids(group), Target) });
             int sawHomes = 0;
+            Fix limit = simulation.World.Map.Movement.MaxReturnDistance;
+            var pushedTooFar = new HashSet<EntityId>();
             for (int tick = 0; tick < 3000 && AnyBusy(simulation.World); tick++)
             {
                 simulation.Step(NoCommands);
                 AssertNobodyOnImpassableTile(simulation.World);
                 sawHomes = Math.Max(sawHomes, CountWithHome(standing));
+                foreach (Entity unit in standing)
+                {
+                    if (FixVec2.Distance(unit.Position, homes[unit.Id]) > limit)
+                    {
+                        pushedTooFar.Add(unit.Id);
+                    }
+                }
             }
 
             Assert.False(AnyBusy(simulation.World), "Pohyb ani návraty se neustálily.");
@@ -105,10 +121,19 @@ namespace Rts.Sim.Tests.Systems
             }
 
             // Návrat: většina spojenců je zpět přesně na stanovišti, nikdo daleko.
+            // Odsunutí přes limit 4.8a zůstali stát dál než limit (nevrátili se).
             int returned = 0;
+            int checkedUnits = 0;
             foreach (Entity unit in standing)
             {
                 Fix offset = FixVec2.Distance(unit.Position, homes[unit.Id]);
+                if (pushedTooFar.Contains(unit.Id))
+                {
+                    Assert.False(unit.HasHome, $"Spojenec {unit.Id} odsunutý přes limit si pamatuje stanoviště.");
+                    continue;
+                }
+
+                checkedUnits++;
                 Assert.True(offset < Fix.One, $"Spojenec {unit.Id} skončil {offset} dlaždice od stanoviště.");
                 if (offset <= Fix.FromFraction(1, 16))
                 {
@@ -116,7 +141,11 @@ namespace Rts.Sim.Tests.Systems
                 }
             }
 
-            Assert.True(returned * 10 >= standing.Count * 9, $"Na stanoviště se vrátilo jen {returned} z {standing.Count} spojenců.");
+            // Naměřeno (12/2026): 60 z 93 spojenců odsunuto přes limit (všichni
+            // skončí před skupinou), 33 se vrací. Aspoň 3 sloupce, ať test návrat opravdu ověřuje.
+            Assert.True(checkedUnits >= CorridorWidth * 3, $"Přes limit 4.8a odsunuto {pushedTooFar.Count} z {standing.Count} spojenců – scénář netestuje návrat.");
+            Assert.True(pushedTooFar.Count > 0, "Nikdo nebyl odsunut přes limit 4.8a – výjimka v testu je zbytečná.");
+            Assert.True(returned * 10 >= checkedUnits * 9, $"Na stanoviště se vrátilo jen {returned} z {checkedUnits} spojenců.");
         }
 
         /// <summary>

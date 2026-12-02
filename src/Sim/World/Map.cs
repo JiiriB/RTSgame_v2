@@ -82,7 +82,15 @@ namespace Rts.Sim.GameWorld
             // proto se nikam neukládají (CLAUDE.md, sekce 2).
             Regions = ReachabilityRegions.Compute(this);
             Fingerprint = ComputeFingerprint();
+            Warnings = PassageWidthCheck.Find(this);
         }
+
+        /// <summary>
+        /// Varování validace mapy (zatím úzké průchody – pravidlo C). Mapa se
+        /// s nimi načte, ale autor by je měl opravit. Odvozeno z terénu,
+        /// není ve stavu hry.
+        /// </summary>
+        public IReadOnlyList<MapWarning> Warnings { get; }
 
         /// <summary>Zobrazovaný název mapy.</summary>
         public string Name { get; }

@@ -30,8 +30,16 @@ namespace Rts.Sim.Systems.Movement
     /// překryvu. Jednostranné: uhýbající se posune o 1/<see cref="MovementTuning.OneSidedSeparationDivisor"/>
     /// – tedy o tolik, o kolik by se dvojice rozestoupila symetricky.
     /// Stojící nepřítel se tak jdoucí jednotkou nedá odtlačit (blokování tělem,
-    /// CLAUDE.md, sekce Pohyb); tvrdou hranici navíc hlídá <see cref="EnemyBlocking"/>.
-    /// Čelní střet dvou JDOUCÍCH skupin (pravidlo B) je úkol 3.5 – zatím symetricky.
+    /// CLAUDE.md, sekce Pohyb); tvrdou hranici navíc hlídá <see cref="UnitBlocking"/>.
+    /// Dva jdoucí spojenci s různou předností (<see cref="MovePriority"/>, pravidlo B):
+    /// odsune se jen ten s menší předností.
+    /// </para>
+    /// <para>
+    /// Od úkolu 3.5 je odpuzování jen „záchranná síť“: krok jednotky se ořezává
+    /// o všechny jednotky a spojenci uhýbají na žádost (<see cref="YieldPass"/>)
+    /// dřív, než by k překryvu došlo. Překryv tak vzniká jen výjimečně (návrat
+    /// na stanoviště, jednotky vytvořené na sobě) a odpuzování ho během pár
+    /// kroků vyřeší.
     /// </para>
     /// <para>
     /// <b>Uhnutí stranou:</b> stojící spojenec neuhýbá jen přímo od procházejícího
@@ -59,11 +67,6 @@ namespace Rts.Sim.Systems.Movement
     /// Kolizní vrstvy (CLAUDE.md, sekce 4): letci se odpuzují jen od letců,
     /// pozemní a vodní jednotky jen od sebe navzájem.
     /// </para>
-    /// <para>
-    /// PROVIZORNÍ: jdoucí jednotka nezpomalí, když stojící spojenec nestihne
-    /// uhnout (např. v plné chodbě) – na krok či dva se mohou překrývat.
-    /// Přísné „nikdy se nepřekrývají“ s testem hustoty je úkol 3.5.
-    /// </para>
     /// </remarks>
     internal static class Separation
     {
@@ -88,13 +91,17 @@ namespace Rts.Sim.Systems.Movement
             }
 
             // 1) Výpočet posunů – jen čte snímek, nic nemění.
+            bool[] arriving = navigation.PushedByArriving;
             for (int i = 0; i < entities.Count; i++)
             {
-                pushes[i] = ComputePush(world, navigation, i, maxRadius, out yielding[i]);
+                pushes[i] = ComputePush(world, navigation, i, maxRadius, out yielding[i], out arriving[i]);
             }
 
-            // 2) Provedení. Každá jednotka mění jen svou pozici a překážky čte
-            // ze snímku, takže pořadí už nehraje roli.
+            // 2) Provedení – v pořadí EntityId; posun se přijme, jen když celkový
+            // překryv jednotky se sousedy (na jejich AKTUÁLNÍ pozici) klesne
+            // (úkol 3.5, viz AcceptIfLessOverlap). DETERMINISMUS: pořadí je pevné;
+            // kontrola čte už posunuté dřívější jednotky, takže výsledek na pořadí
+            // závisí – ale na všech počítačích stejně.
             Fix blockingReach = maxRadius + maxRadius + MovementTuning.MaxOneSidedSeparationPerTick;
             for (int i = 0; i < entities.Count; i++)
             {
@@ -111,15 +118,21 @@ namespace Rts.Sim.Systems.Movement
                     navigation.IsAirLayer(entity.MovementIndex),
                     from,
                     from + pushes[i]);
+                to = AcceptIfLessOverlap(world, navigation, i, from, to, blockingReach);
 
-                if (moving[i])
+                if (!moving[i] && yielding[i] && to != from)
                 {
-                    // Tlak vlastního davu nesmí jednotku protlačit mezi stojícími nepřáteli.
-                    to = EnemyBlocking.Clip(world, navigation, i, from, to, useSnapshot: true, blockingReach);
-                }
-                else if (yielding[i] && !entity.HasHome && to != from)
-                {
-                    entity.SetHome(from, MovementTuning.ReturnTimeoutTicks);
+                    // Pravidlo 4.8: odsunul ji přicházející spojenec → nevrací se
+                    // (nové stanoviště = aktuální pozice); procházející → zapamatuje
+                    // si, kde stála (jen při prvním uhnutí).
+                    if (arriving[i])
+                    {
+                        entity.ClearHome();
+                    }
+                    else if (!entity.HasHome)
+                    {
+                        entity.SetHome(from, MovementTuning.ReturnTimeoutTicks);
+                    }
                 }
 
                 entity.Position = to;
@@ -134,13 +147,15 @@ namespace Rts.Sim.Systems.Movement
         /// <param name="index">Index jednotky.</param>
         /// <param name="maxRadius">Největší poloměr kolize (dosah dotazu do mřížky).</param>
         /// <param name="yieldsToAlly">True, když jednotka (stojící) uhýbá jdoucímu nebo už uhnutému spojenci.</param>
-        private static FixVec2 ComputePush(World world, NavigationRuntime navigation, int index, Fix maxRadius, out bool yieldsToAlly)
+        /// <param name="pushedByArriving">True, když (stojící) jednotka uhýbá jdoucímu spojenci, který PŘICHÁZÍ (pravidlo 4.8).</param>
+        private static FixVec2 ComputePush(World world, NavigationRuntime navigation, int index, Fix maxRadius, out bool yieldsToAlly, out bool pushedByArriving)
         {
             IReadOnlyList<Entity> entities = world.Entities;
             FixVec2[] positions = navigation.Positions;
             bool[] moving = navigation.Moving;
             SpatialGrid grid = navigation.Grid;
             yieldsToAlly = false;
+            pushedByArriving = false;
 
             Entity self = entities[index];
             if (self.CollisionRadius == Fix.Zero)
@@ -187,7 +202,17 @@ namespace Rts.Sim.Systems.Movement
                             ? CoincidentDirection(self.Id, neighbour.Id)
                             : delta.Normalized();
 
-                        if (selfMoving == neighbourMoving)
+                        if (selfMoving && neighbourMoving && allies
+                            && MovePriority.EffectiveOrder(self) != MovePriority.EffectiveOrder(neighbour))
+                        {
+                            // Pravidlo B: odsune se jen jednotka s menší předností.
+                            if (MovePriority.EffectiveOrder(neighbour) < MovePriority.EffectiveOrder(self))
+                            {
+                                push += away * (overlap / MovementTuning.OneSidedSeparationDivisor);
+                                oneSided = true;
+                            }
+                        }
+                        else if (selfMoving == neighbourMoving)
                         {
                             // Stejný stav: symetricky. Stojící spojenec, který už uhnul
                             // (má stanoviště), ale „předá“ uhýbání dál – i soused uhne.
@@ -204,6 +229,7 @@ namespace Rts.Sim.Systems.Movement
                             push += SidestepDirection(away, delta, heading, self.Id, neighbour.Id) * (overlap / MovementTuning.OneSidedSeparationDivisor);
                             oneSided = true;
                             yieldsToAlly = true;
+                            pushedByArriving |= YieldPass.IsArriving(world, neighbour, self.HasHome ? self.Home : position);
                         }
                         else if (selfMoving && !allies)
                         {
@@ -227,6 +253,70 @@ namespace Rts.Sim.Systems.Movement
             }
 
             return push;
+        }
+
+        /// <summary>
+        /// Přijme posun z odpuzování, jen když se tím CELKOVÝ překryv jednotky
+        /// se sousedy (součet zanoření) zmenší; jinak zkusí poloviční posun,
+        /// jinak jednotka zůstane.
+        /// </summary>
+        /// <remarks>
+        /// Proč ne tvrdý ořez „nikdy se k nikomu nepřibliž do překryvu“: v hustém
+        /// shluku ho okolní jednotky, které stojí natěsno, zakáží v každém směru
+        /// a malý překryv by trval věčně (zjištěno testem hustoty – 277 kroků).
+        /// Proč ne posun bez kontroly: odsunutá jednotka by mohla vrazit do
+        /// třetí a vytvořit nový, větší překryv (zjištěno testem čelního střetu).
+        /// Součet zanoření v každém kroku klesá, takže se překryvy vyřeší.
+        /// DETERMINISMUS: celočíselné vzdálenosti, sousedé v pevném pořadí mřížky.
+        /// </remarks>
+        private static FixVec2 AcceptIfLessOverlap(World world, NavigationRuntime navigation, int index, FixVec2 from, FixVec2 to, Fix reach)
+        {
+            if (to == from)
+            {
+                return from;
+            }
+
+            Fix before = OverlapSum(world, navigation, index, from, reach);
+            if (OverlapSum(world, navigation, index, to, reach) < before)
+            {
+                return to;
+            }
+
+            FixVec2 half = from + ((to - from) / Fix.FromInt(2));
+            return half != from && OverlapSum(world, navigation, index, half, reach) < before ? half : from;
+        }
+
+        /// <summary>Součet zanoření jednotky <paramref name="index"/> na pozici <paramref name="at"/> do všech sousedů ve stejné vrstvě.</summary>
+        internal static Fix OverlapSum(World world, NavigationRuntime navigation, int index, FixVec2 at, Fix reach)
+        {
+            IReadOnlyList<Entity> entities = world.Entities;
+            Entity self = entities[index];
+            bool selfAir = navigation.IsAirLayer(self.MovementIndex);
+            Fix sum = Fix.Zero;
+            navigation.Grid.GetCellRange(at, reach, out int minX, out int minY, out int maxX, out int maxY);
+            for (int cy = minY; cy <= maxY; cy++)
+            {
+                for (int cx = minX; cx <= maxX; cx++)
+                {
+                    foreach (int other in navigation.Grid.GetCell(cx, cy))
+                    {
+                        Entity neighbour = entities[other];
+                        if (other == index || navigation.IsAirLayer(neighbour.MovementIndex) != selfAir)
+                        {
+                            continue;
+                        }
+
+                        Fix minDistance = self.CollisionRadius + neighbour.CollisionRadius;
+                        FixVec2 delta = at - neighbour.Position;
+                        if (RawLengthSquared(delta) < minDistance.Raw * minDistance.Raw)
+                        {
+                            sum += minDistance - delta.Length();
+                        }
+                    }
+                }
+            }
+
+            return sum;
         }
 
         /// <summary>

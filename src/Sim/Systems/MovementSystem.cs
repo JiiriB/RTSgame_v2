@@ -20,15 +20,20 @@ namespace Rts.Sim.Systems
     /// </para>
     /// <para>
     /// <b>Pořadí fází v kroku</b> (DETERMINISMUS: pevné):
-    /// 1) zachytit pozice a „kdo už dorazil“ a postavit prostorovou mřížku;
-    /// 2) řízení (steering): každá jdoucí jednotka v pořadí EntityId zkontroluje
-    ///    pravidlo příchodu, určí bod, kam míří, a posune se o svou rychlost –
-    ///    ale ne do stojícího nepřítele (<see cref="EnemyBlocking"/>); stojící
+    /// 1) zachytit pozice a „kdo už dorazil“, postavit prostorovou mřížku,
+    ///    určit, kdo čeká s návratem (<see cref="HomeReturn.ComputeWaiting"/>)
+    ///    a kdo drží přednost dřívějšímu rozkazu (<see cref="MovePriority.ComputeHolding"/>);
+    /// 2) řízení (steering): každá jdoucí jednotka v pořadí EntityId si v okruhu
+    ///    příchodu vezme cílové místo (3.7), určí bod, kam míří, a posune se
+    ///    o svou rychlost – ale ne do žádné jiné jednotky (<see cref="UnitBlocking"/> –
+    ///    nanejvýš zpomalí); spojence s menší předností, kteří ji zablokovali,
+    ///    požádá o uhnutí; jednotka, která drží přednost, stojí; stojící
     ///    jednotka, která dřív uhnula spojenci, udělá krok zpět na stanoviště
     ///    (<see cref="HomeReturn"/>);
-    /// 3) znovu postavit mřížku z nových pozic a provést odpuzování
-    ///    (<see cref="Separation"/>);
-    /// 4) smazat skupiny pohybu, které už nikdo nepoužívá.
+    /// 3) vyřídit žádosti o uhnutí (<see cref="YieldPass"/>, pravidlo B a úkol 3.4);
+    /// 4) znovu postavit mřížku z nových pozic a provést odpuzování
+    ///    (<see cref="Separation"/>) – jen záchranná síť pro vzácné překryvy;
+    /// 5) smazat skupiny pohybu a cache cílových míst, které už nikdo nepoužívá.
     /// </para>
     /// <para>
     /// <b>Kam jednotka míří.</b> Vždy na další dlaždici cesty – a to z dlaždice,
@@ -38,15 +43,18 @@ namespace Rts.Sim.Systems
     /// to pozná a cestu opraví (A*), nebo si na flow fieldu přečte nový směr.
     /// </para>
     /// <para>
-    /// <b>Pravidlo příchodu</b> (PROVIZORNÍ): do jednoho bodu se 200 jednotek
-    /// nevejde – kdyby všechny tlačily na přesný cíl, strkaly by se donekonečna.
-    /// Proto jednotka zastaví, když (a) dojde do cíle, nebo (b) se dotkne
-    /// spoluhráče ze STEJNÉHO rozkazu, který už dorazil, a zároveň je od cíle
-    /// blíž než „poloměr shluku“ (<see cref="ArrivalRadius"/>). Kolem cíle tak
-    /// naroste shluk („arrival by contact“). Bez podmínky vzdálenosti by se
-    /// zastavil celý zástup za první jednotkou – dav by zamrzl jako dlouhý had.
-    /// Alternativa – formace s předem přidělenými místy pro každou jednotku –
-    /// je herní rozhodnutí na později.
+    /// <b>Příchod skupiny</b> (pravidla 3.6–3.10, CLAUDE.md „Cílová místa
+    /// a příchod skupiny“) – dvě fáze:
+    /// 1) cesta: jednotka jde jen ke SPOLEČNÉMU cíli rozkazu (flow field / A*),
+    ///    bez cílového místa (<see cref="Entity.SlotIndex"/> = <see cref="Entity.NoSlot"/>);
+    /// 2) příchod: jakmile vstoupí do okruhu příchodu (poloměr shluku obsazených
+    ///    míst + rezerva z dat), vezme si volné místo nejblíž středu
+    ///    (<see cref="ArrivalSlots.Choose"/>), najde si na něj krátkou cestu A*
+    ///    a dorazí, když na ně přesně dojde. Obsazené místo je její stanoviště.
+    /// Záloha 3.9 (pravidlo 3.3): jednotka, která se ke svému místu nepřiblížila
+    /// <see cref="MovementTuning.ArrivalPatienceTicks"/> kroků po sobě, je uvnitř
+    /// poloměru shluku a dotýká se dorazivšího spoluhráče, dorazí tam, kde je;
+    /// místo se uvolní (může být trvale obsazené, např. stojícím nepřítelem).
     /// </para>
     /// </remarks>
     public static class MovementSystem
@@ -79,6 +87,9 @@ namespace Rts.Sim.Systems
                 Entity entity = entities[i];
                 positions[i] = entity.Position;
                 navigation.StepStartPositions[i] = entity.Position;
+                navigation.Headings[i] = FixVec2.Zero;
+                navigation.YieldRequester[i] = YieldPass.NoRequester;
+                navigation.YieldState[i] = 0;
                 maxSpeed = Fix.Max(maxSpeed, entity.MoveSpeed);
                 arrivedOrders[i] = entity.HasMoveTarget ? 0 : entity.MoveOrderId;
                 maxRadius = Fix.Max(maxRadius, entity.CollisionRadius);
@@ -91,6 +102,17 @@ namespace Rts.Sim.Systems
             }
 
             navigation.Grid.Build(positions, count);
+            navigation.YieldRequests.Clear();
+            navigation.ClearOccupancy();
+
+            // Rezerva dosahu dotazů do mřížky (postavené ze začátku kroku): jednotka
+            // se v kroku může posunout DVAKRÁT – vlastním krokem v řízení a pak
+            // uhnutím na žádost pozdější jednotky. S rezervou jen jednoho kroku
+            // vypadl takový soused z hledané oblasti a vznikl překryv (zjištěno
+            // testem čelního střetu).
+            Fix reachMargin = maxSpeed * 2;
+            HomeReturn.ComputeWaiting(world, navigation, maxRadius);
+            MovePriority.ComputeHolding(world, navigation, maxRadius, reachMargin);
 
             // 2) Řízení. DETERMINISMUS: v pořadí EntityId (pořadí seznamu entit).
             // Jednotky se posouvají postupně a ty pozdější vidí už posunuté
@@ -100,15 +122,19 @@ namespace Rts.Sim.Systems
                 Entity entity = entities[i];
                 if (entity.HasMoveTarget)
                 {
-                    Steer(world, navigation, i, entity, maxRadius, maxSpeed);
+                    Steer(world, navigation, i, entity, maxRadius, reachMargin);
                 }
                 else if (entity.HasHome)
                 {
-                    HomeReturn.Step(world, navigation, i, entity, maxSpeed, maxRadius);
+                    HomeReturn.Step(world, navigation, i, entity, reachMargin, maxRadius);
                 }
             }
 
-            // 3) Odpuzování z nových pozic.
+            // 3) Uhýbání na žádost. Mřížka je pořád ze začátku kroku – dosah
+            // dotazů má rezervu reachMargin, kterou se jednotky mohly od té doby posunout.
+            YieldPass.Run(world, navigation, maxRadius, reachMargin);
+
+            // 4) Odpuzování z nových pozic.
             for (int i = 0; i < count; i++)
             {
                 positions[i] = entities[i].Position;
@@ -117,8 +143,9 @@ namespace Rts.Sim.Systems
             navigation.Grid.Build(positions, count);
             Separation.Apply(world, navigation, maxRadius);
 
-            // 4) Úklid skupin, jejichž jednotky všechny dorazily.
+            // 5) Úklid skupin a cache míst rozkazů, jejichž jednotky všechny dorazily.
             world.RemoveUnusedMoveGroups();
+            navigation.PruneSlotLayouts(entities);
         }
 
         /// <summary>Jeden krok řízení jednotky: příchod, výběr bodu, posun.</summary>
@@ -127,17 +154,23 @@ namespace Rts.Sim.Systems
         /// <param name="index">Index jednotky.</param>
         /// <param name="entity">Jednotka.</param>
         /// <param name="maxRadius">Největší poloměr kolize.</param>
-        /// <param name="maxSpeed">Největší rychlost – jak daleko se jiné jednotky mohly od sestavení mřížky posunout.</param>
+        /// <param name="maxSpeed">Rezerva dosahu – jak daleko se jiné jednotky mohly od sestavení mřížky posunout (2 × největší rychlost).</param>
         private static void Steer(World world, NavigationRuntime navigation, int index, Entity entity, Fix maxRadius, Fix maxSpeed)
         {
-            if (TouchesArrivedOrderMate(world.Entities, navigation, index, entity, maxRadius))
+            if (navigation.Holding[index])
             {
-                entity.Arrive();
+                // Pravidlo B: jednotka (nebo její skupina) dává přednost dřívějšímu
+                // rozkazu, který je pořád blízko – nejde k cíli, případné uhnutí
+                // přijde jako žádost. Čekání se počítá jako krok bez přiblížení
+                // k cíli – i taková jednotka může u cíle rozkaz vzdát (GiveUpIfStuck).
+                entity.CountBlockedTick();
+                GiveUpIfStuck(entity);
                 return;
             }
 
             Map map = world.Map;
             TileCoord tile = TileCoord.FromPosition(entity.Position);
+            TryTakeSlot(world, navigation, index, entity, tile, maxRadius);
             if (!TryGetAim(world, navigation, entity, tile, out FixVec2 aim, out bool isFinal))
             {
                 // Cesta přestala existovat (nemělo by nastat) – raději zastavit, než bloudit.
@@ -165,18 +198,257 @@ namespace Rts.Sim.Systems
                 desired = entity.Position + toAim.Normalized() * speed;
             }
 
+            if (toAim != FixVec2.Zero)
+            {
+                navigation.Headings[index] = toAim.Normalized();
+            }
+
             FixVec2 moved = TerrainCollision.Move(map, entity.MovementIndex, navigation.IsAirLayer(entity.MovementIndex), entity.Position, desired);
 
-            // Stojící nepřátelé blokují průchod (úkol 3.4). Rozkaz zůstává:
-            // zablokovaná jednotka tlačí dál a projde, až se cesta uvolní.
+            // Tvrdé kolize (úkol 3.5): do žádné jednotky se nevkročí – jednotka
+            // nanejvýš zpomalí nebo sklouzne. Nepřátelé blokují průchod (rozkaz
+            // zůstává, zablokovaná jednotka tlačí dál); spojenci s menší
+            // předností dostanou žádost o uhnutí.
             Fix reach = entity.CollisionRadius + maxRadius + speed + maxSpeed;
-            moved = EnemyBlocking.Clip(world, navigation, index, entity.Position, moved, useSnapshot: false, reach);
+            List<int> blockers = navigation.Blockers;
+            blockers.Clear();
+            moved = UnitBlocking.Clip(world, navigation, index, entity.Position, moved, BlockingMode.AllUnitsCurrent, reach, blockers);
+            FixVec2 previous = entity.Position;
+            if (YieldPass.Request(world, navigation, index, blockers))
+            {
+                // Cestu blokují jen spojenci, kteří teď uhnou – počkat, nekličkovat.
+                moved = previous;
+            }
+            else if (moved != desired && IsQueuedInNarrowPassage(world, navigation, index, entity, desired - previous, blockers))
+            {
+                // Zástup v úzkém průchodu: jednotka zablokovaná spoluhráčem před
+                // sebou ho bokem nepředbíhá (viz IsQueuedInNarrowPassage).
+                moved = previous;
+            }
+
             entity.Position = moved;
 
             if (isFinal && reachesAim && moved == aim)
             {
-                entity.Arrive();
+                // Došla na své cílové místo (nebo ve fázi 1 přímo do společného
+                // cíle) – místo zůstane obsazené, je to její stanoviště.
+                entity.Arrive(keepSlot: true);
+                return;
             }
+
+            // Počítadlo kroků bez přiblížení k cílovému místu („nepřiblížila
+            // se“ = o méně než čtvrtinu rychlosti; délka kroku nestačí – jednotka
+            // se může posouvat podél překážky). Blokuje-li ji NEPŘÍTEL, počítadlo
+            // se nemění: zablokovaná jednotka tlačí dál (úkol 3.4).
+            FixVec2 toTarget = entity.MoveTarget - previous;
+            bool blocked = toTarget == FixVec2.Zero
+                || FixVec2.Dot(moved - previous, toTarget.Normalized()) * MovementTuning.BlockedProgressDivisor < speed;
+            if (!blocked)
+            {
+                entity.ResetBlockedTicks();
+                return;
+            }
+
+            if (IsBlockedByEnemy(world, entity, blockers))
+            {
+                return;
+            }
+
+            entity.CountBlockedTick();
+
+            // Záloha 3.9 (pravidlo 3.3): ke svému místu se nepřiblížila
+            // ArrivalPatienceTicks kroků, je uvnitř poloměru shluku a dotýká se
+            // dorazivšího spoluhráče → dorazí, kde je; místo se uvolní.
+            if (entity.BlockedTicks >= MovementTuning.ArrivalPatienceTicks
+                && IsInsideArrivedCluster(navigation, entity)
+                && TouchesArrivedOrderMate(world.Entities, navigation, index, entity, maxRadius))
+            {
+                entity.Arrive(keepSlot: false);
+                return;
+            }
+
+            GiveUpIfStuck(entity);
+        }
+
+        /// <summary>
+        /// Pojistka 2 – vzdání rozkazu: jednotka, která se ke svému cílovému
+        /// místu nepřiblížila <see cref="MovementTuning.GiveUpTicks"/> kroků po
+        /// sobě a je od něj blíž než <see cref="MovementTuning.GiveUpRadius"/>,
+        /// zastaví, kde je.
+        /// </summary>
+        /// <remarks>
+        /// Proč: cílová místa RŮZNÝCH rozkazů do stejného místa se fyzicky
+        /// překrývají. Bez této pojistky se dav s mnoha rozkazy do malého
+        /// prostoru nikdy neustálil – pozdější rozkaz žádal dřívější o uhnutí,
+        /// dorazivší se vracel na své místo, dokola (zjištěno testem hustoty).
+        /// Daleko od cíle pojistka neplatí – fronta u úzké mezery nebo skupina
+        /// couvající chodbou (pravidlo B) čeká dlouho, ale svůj rozkaz splní.
+        /// (Zkoušena i druhá, delší pojistka daleko od cíle: jednotky, které
+        /// dávají přednost nebo tlačí do nepřátel, pak rozkaz vzdávaly.)
+        /// </remarks>
+        private static void GiveUpIfStuck(Entity entity)
+        {
+            Fix radius = MovementTuning.GiveUpRadius;
+            if (entity.BlockedTicks >= MovementTuning.GiveUpTicks
+                && Separation.RawLengthSquared(entity.Position - entity.MoveTarget) <= radius.Raw * radius.Raw)
+            {
+                entity.Arrive(keepSlot: false);
+            }
+        }
+
+        /// <summary>
+        /// Pravidla 3.7 a 3.8: jednotka ve fázi 1 (bez místa), která vstoupila do
+        /// okruhu příchodu, si vezme volné cílové místo nejblíž středu a najde
+        /// si na ně krátkou cestu A*.
+        /// </summary>
+        /// <remarks>
+        /// Okruh příchodu = poloměr shluku OBSAZENÝCH míst (roste s √počtu,
+        /// <see cref="ArrivalSlots.ClusterRadius"/>) + rezerva z dat
+        /// (<see cref="Data.MovementRules.ArrivalRingExtra"/>). Obsazená místa
+        /// (dorazivší i ta, na která už někdo jde) lépe než počet dorazivších
+        /// odpovídají skutečné velikosti shluku, ke kterému jednotka přichází.
+        /// DETERMINISMUS: volá se v řízení v pořadí EntityId – kdo vstoupí do
+        /// okruhu ve stejném kroku, vybírá dřív s nižším ID.
+        /// </remarks>
+        private static void TryTakeSlot(World world, NavigationRuntime navigation, int index, Entity entity, TileCoord tile, Fix maxRadius)
+        {
+            if (entity.SlotIndex != Entity.NoSlot || entity.SlotCount == 0)
+            {
+                return;
+            }
+
+            // Levná předběžná kontrola: dál než největší možný okruh (všechna
+            // místa obsazená) → obsazenost vůbec nepočítat.
+            Fix extra = world.Map.Movement.ArrivalRingExtra;
+            long distanceSquared = Separation.RawLengthSquared(entity.Position - entity.ArrivalCenter);
+            Fix largest = ArrivalSlots.ClusterRadius(entity.SlotSpacing, entity.SlotCount) + extra;
+            if (distanceSquared > largest.Raw * largest.Raw)
+            {
+                return;
+            }
+
+            FixVec2[] layout = navigation.GetSlotLayout(entity);
+            SlotOccupancy occupancy = navigation.GetOccupancy(world.Entities, entity, layout);
+            Fix ring = ArrivalSlots.ClusterRadius(entity.SlotSpacing, occupancy.OccupiedCount) + extra;
+            if (distanceSquared > ring.Raw * ring.Raw
+                && !TouchesArrivedOrderMate(world.Entities, navigation, index, entity, maxRadius))
+            {
+                // Mimo okruh. Výjimka: dotýká se dorazivšího spoluhráče = je
+                // u okraje shluku, i když je shluk větší, než odpovídá ideálnímu
+                // kruhu (u zdi, za brodem) – bez ní fronta před takovým shlukem
+                // nedostala místo nikdy (zjištěno měřením davu 200 jednotek).
+                return;
+            }
+
+            int slot = ArrivalSlots.Choose(layout, occupancy.Occupied, entity.Position, entity.ArrivalCenter);
+            if (slot == Entity.NoSlot)
+            {
+                // Vše obsazené – jít dál ke středu, zastaví ji záloha 3.9 u shluku.
+                return;
+            }
+
+            occupancy.Occupy(slot);
+            FixVec2 point = layout[slot];
+            entity.AssignSlot(slot, point);
+            entity.ResetBlockedTicks();
+            if (navigation.IsAirLayer(entity.MovementIndex))
+            {
+                return;
+            }
+
+            TileCoord slotTile = TileCoord.FromPosition(point);
+            PathResult result = navigation.Pathfinder.FindPath(entity.MovementIndex, tile, slotTile);
+            if (result.Found)
+            {
+                entity.ReplacePath(MoveOrderPlanner.ToArray(result.Waypoints));
+                entity.AssignSlot(slot, MoveOrderPlanner.FinalPoint(point, slotTile, result.Goal));
+            }
+        }
+
+        /// <summary>
+        /// Je jednotka uvnitř poloměru shluku DORAZIVŠÍCH jednotek svého rozkazu
+        /// (pravidlo 3.3: roste s √počtu dorazivších) s tolerancí
+        /// <see cref="MovementTuning.ClusterTolerancePercent"/> + jedna rozteč
+        /// (jednotka na okraji shluku má střed o rozteč dál)?
+        /// </summary>
+        private static bool IsInsideArrivedCluster(NavigationRuntime navigation, Entity entity)
+        {
+            if (entity.SlotCount == 0 || !navigation.ArrivedCounts.TryGetValue(entity.MoveOrderId, out int arrived))
+            {
+                return false;
+            }
+
+            Fix radius = (ArrivalSlots.ClusterRadius(entity.SlotSpacing, arrived) * MovementTuning.ClusterTolerancePercent / MovementTuning.HundredPercent)
+                + entity.SlotSpacing;
+            return Separation.RawLengthSquared(entity.Position - entity.ArrivalCenter) <= radius.Raw * radius.Raw;
+        }
+
+        /// <summary>
+        /// Zástup v úzkém průchodu: zablokovala krok jednotky jdoucí jednotka
+        /// STEJNÉHO rozkazu, která je před ní (ve směru chůze), a je průchod
+        /// v místě jednotky úzký (napříč směrem chůze nejvýš <c>MinPassageWidth</c>
+        /// dlaždic volného terénu)?
+        /// </summary>
+        /// <remarks>
+        /// Proč: místní vyhýbání v <see cref="UnitBlocking.Clip"/> pošle
+        /// zablokovanou jednotku bokem kolem překážky. Ve volném terénu je to
+        /// žádoucí (dav „obtéká“), ale v chodbě široké 2 dlaždice zadní jednotky
+        /// skupiny s předností obešly vlastní zastavené čelo, obsadily druhý pruh
+        /// a protijdoucí skupina neměla kam uhnout – musela couvat (pravidlo B:
+        /// v chodbě široké 2 se má uhnout BEZ couvání; zjištěno ladicím výpisem).
+        /// Čekání v zástupu je navíc přirozené: v úzkém průchodu se nepředbíhá.
+        /// VÝKON: dvě sondy terénem, jen když je jednotka zablokovaná spoluhráčem.
+        /// </remarks>
+        private static bool IsQueuedInNarrowPassage(World world, NavigationRuntime navigation, int index, Entity entity, FixVec2 wanted, List<int> blockers)
+        {
+            if (wanted == FixVec2.Zero)
+            {
+                return false;
+            }
+
+            IReadOnlyList<Entity> entities = world.Entities;
+            bool queued = false;
+            foreach (int blocker in blockers)
+            {
+                Entity other = entities[blocker];
+                if (other.HasMoveTarget && other.MoveOrderId == entity.MoveOrderId
+                    && FixVec2.Dot(other.Position - entity.Position, wanted) > Fix.Zero)
+                {
+                    queued = true;
+                    break;
+                }
+            }
+
+            if (!queued || navigation.IsAirLayer(entity.MovementIndex))
+            {
+                return false;
+            }
+
+            // Šířka průchodu napříč směrem chůze: kolik volného terénu je vlevo
+            // a vpravo. Jednotka je vůči terénu bod, takže chodba široká w dává
+            // součet těsně pod w – práh „MinPassageWidth + ½“ tak bere jako úzké
+            // chodby široké 1 a 2, ale ne 3 (tam dav obtéká; test mezery š. 3).
+            Map map = world.Map;
+            Fix narrow = Fix.FromInt(map.Movement.MinPassageWidth) + Fix.FromFraction(1, 2);
+            FixVec2 side = new FixVec2(-wanted.Y, wanted.X).Normalized();
+            FixVec2 from = entity.Position;
+            Fix left = FixVec2.Distance(from, TerrainCollision.Move(map, entity.MovementIndex, false, from, from + (side * narrow)));
+            Fix right = FixVec2.Distance(from, TerrainCollision.Move(map, entity.MovementIndex, false, from, from - (side * narrow)));
+            return left + right < narrow;
+        }
+
+        /// <summary>Je mezi jednotkami, které zablokovaly krok, nepřítel?</summary>
+        private static bool IsBlockedByEnemy(World world, Entity entity, List<int> blockers)
+        {
+            foreach (int blocker in blockers)
+            {
+                if (!world.AreAllies(entity.OwnerId, world.Entities[blocker].OwnerId))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -222,25 +494,17 @@ namespace Rts.Sim.Systems
             FlowField field = navigation.GetFlowField(group);
             isFinal = false;
 
-            if (tile == field.Goal)
+            // Fáze 1 (pravidlo 3.6): po poli ke společnému cíli. Cílové místo
+            // jednotka dostane v okruhu příchodu (TryTakeSlot) a přejde na A*.
+            if (tile != field.Goal && field.TryGetNextTile(tile, out TileCoord next))
             {
-                aim = entity.MoveTarget;
-                isFinal = true;
+                aim = next.Center;
                 return true;
             }
 
-            if (field.TryGetNextTile(tile, out TileCoord next))
-            {
-                // Je-li další dlaždice cílová, míří se rovnou na cílový bod
-                // (leží v sousední dlaždici, přímka k němu je bezpečná).
-                isFinal = next == field.Goal;
-                aim = isFinal ? entity.MoveTarget : next.Center;
-                return true;
-            }
-
-            // Záložní A*: dlaždice nemá v poli cestu (např. jednotka se sem
-            // dostala jinudy). Jednotka přejde na vlastní cestu k cíli skupiny.
-            PathResult result = navigation.Pathfinder.FindPath(entity.MovementIndex, tile, field.Goal);
+            // Záložní A* ke společnému cíli, když dlaždice nemá v poli cestu
+            // (jednotku sem někdo vytlačil).
+            PathResult result = navigation.Pathfinder.FindPath(entity.MovementIndex, tile, TileCoord.FromPosition(entity.MoveTarget));
             if (!result.Found)
             {
                 aim = entity.Position;
@@ -278,6 +542,17 @@ namespace Rts.Sim.Systems
                 }
             }
 
+            // Zkratka: jde-li z dlaždice jednotky přímo krokovat až na NÁSLEDUJÍCÍ
+            // bod, aktuální se přeskočí. Bez toho mířilo několik jednotek jednoho
+            // rozkazu (fáze 1 – stejný cíl, stejné body cesty) ze sousedních
+            // dlaždic na střed téže dlaždice a zaklínily se o sebe napořád
+            // (zjištěno ladicím výpisem, test záložního A* u flow fieldu).
+            if (index + 1 < path.Count && path[index] != tile
+                && TerrainCollision.CanStep(map, entity.MovementIndex, tile, path[index + 1]))
+            {
+                index++;
+            }
+
             entity.SetPathIndex(index);
             TileCoord goalTile = path[path.Count - 1];
             TileCoord aimTile = index < path.Count ? path[index] : goalTile;
@@ -306,49 +581,23 @@ namespace Rts.Sim.Systems
         }
 
         /// <summary>
-        /// Poloměr shluku pro pravidlo příchodu: jak daleko od cíle smí
-        /// jednotka zastavit o dorazivšího spoluhráče, když už jich dorazilo
-        /// <paramref name="arrivedCount"/>.
+        /// Pojistka příchodu: dotýká se jednotka spoluhráče ze stejného rozkazu,
+        /// který už dorazil? Čte jen pozice a stav ze začátku kroku.
         /// </summary>
-        /// <remarks>
-        /// <para>
-        /// Odvození: k kruhů o průměru d zabere při nejhustším uspořádání
-        /// (šestiúhelníkovém, hustota ~0,9) kruh o poloměru ≈ 0,53 · d · √k.
-        /// Bereme <see cref="MovementTuning.ArrivalSpreadPercent"/> % z d · √(k + 1),
-        /// kde d = r + r_max (průměr dvojice jednotek).
-        /// </para>
-        /// <para>
-        /// Poloměr roste s každou dorazivší jednotkou. Když je shluk „plný“
-        /// (cíl v rohu, u zdi), přicházející jednotky ho mírně stlačí – odpuzování
-        /// je měkké (řeší jen část překryvu za krok) – a pak se do něj vejdou.
-        /// Proto i poslední jednotka zástupu vždy zastaví a nikdo netlačí donekonečna.
-        /// </para>
-        /// </remarks>
-        internal static Fix ArrivalRadius(Fix radius, Fix maxRadius, int arrivedCount)
-        {
-            Fix spread = (radius + maxRadius) * Fix.Sqrt(Fix.FromInt(arrivedCount + 1));
-            return spread * MovementTuning.ArrivalSpreadPercent / MovementTuning.HundredPercent + MovementTuning.ArrivalContactSlack;
-        }
-
-        /// <summary>
-        /// Pravidlo příchodu (b): dotýká se jednotka spoluhráče ze stejného
-        /// rozkazu, který už dorazil, a je dost blízko cíle? Čte jen pozice
-        /// a stav ze začátku kroku.
-        /// </summary>
+        /// <param name="entities">Entity světa.</param>
+        /// <param name="navigation">Odvozená data pohybu.</param>
+        /// <param name="index">Index jednotky.</param>
+        /// <param name="entity">Jednotka.</param>
+        /// <param name="maxRadius">Největší poloměr kolize.</param>
         private static bool TouchesArrivedOrderMate(IReadOnlyList<Entity> entities, NavigationRuntime navigation, int index, Entity entity, Fix maxRadius)
         {
             int order = entity.MoveOrderId;
-            if (order == 0 || !navigation.ArrivedCounts.TryGetValue(order, out int arrivedCount))
+            if (order == 0 || !navigation.ArrivedCounts.ContainsKey(order))
             {
                 return false;
             }
 
             FixVec2[] positions = navigation.Positions;
-            Fix arrivalRadius = ArrivalRadius(entity.CollisionRadius, maxRadius, arrivedCount);
-            if (Separation.RawLengthSquared(positions[index] - entity.MoveTarget) > arrivalRadius.Raw * arrivalRadius.Raw)
-            {
-                return false;
-            }
 
             int[] arrivedOrders = navigation.ArrivedOrders;
             bool selfAir = navigation.IsAirLayer(entity.MovementIndex);

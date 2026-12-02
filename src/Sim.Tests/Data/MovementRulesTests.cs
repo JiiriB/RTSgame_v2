@@ -88,6 +88,38 @@ namespace Rts.Sim.Tests.Data
             data.AssertError(MovementFile, "chybí řádek", "naval");
         }
 
+        /// <summary>
+        /// Pravidlo C v datech: minimální šířka průchodu je 2 dlaždice pro
+        /// pozemní pohyb (CLAUDE.md, sekce Pohyb – konstanta MinPassageWidth).
+        /// </summary>
+        [Fact]
+        public void RealData_MinPassageWidthIsTwoForGround()
+        {
+            MovementRules rules = TestMaps.Data.Movement;
+            Assert.Equal("ground", rules.MovementTypes[rules.PassageMovementIndex].Id);
+            Assert.Equal(2, rules.MinPassageWidth);
+        }
+
+        /// <summary>Kontrola šířky průchodu pro neznámý nebo létající způsob pohybu je chyba v datech.</summary>
+        [Theory]
+        [InlineData("groundd", "není mezi movement_types")]
+        [InlineData("air", "terén neomezuje")]
+        public void InvalidPassageMovement_IsRejected(string movement, string message)
+        {
+            using var data = new DataFixture();
+            data.Edit(MovementFile, root => root["min_passage_width"]!["movement"] = movement);
+            data.AssertError(MovementFile, "min_passage_width", message);
+        }
+
+        /// <summary>Nulová šířka průchodu nedává smysl a je chyba.</summary>
+        [Fact]
+        public void ZeroPassageWidth_IsRejected()
+        {
+            using var data = new DataFixture();
+            data.Edit(MovementFile, root => root["min_passage_width"]!["tiles"] = 0);
+            data.AssertError(MovementFile, "min_passage_width", "tiles");
+        }
+
         /// <summary>Řádek tabulky pro neznámý způsob pohybu (překlep) je chyba.</summary>
         [Fact]
         public void UnknownMovementRow_IsRejected()

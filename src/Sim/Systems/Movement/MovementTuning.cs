@@ -37,21 +37,55 @@ namespace Rts.Sim.Systems.Movement
         public const int SeparationDivisor = 4;
 
         /// <summary>
-        /// Velikost „poloměru shluku“ u pravidla příchodu v % z d · √(k + 1)
-        /// (viz <c>MovementSystem.ArrivalRadius</c>). Změřeno (11/2026) na davu
-        /// 200 bojovníků, vzdálenost od cíle po příchodu všech (medián / maximum):
-        /// <code>
-        ///  %    mapa 2p      úzká mezera   volný terén   cíl v rohu
-        /// 100   9,4 / 15,9   9,4 / 15,1    6,4 / 11,7    –
-        ///  75   7,4 / 13,1   7,2 / 12,2    6,5 / 11,0    7,3 / 12,5
-        ///  60   6,2 / 11,4   5,8 / 10,2    5,7 /  9,4    6,2 / 10,7
-        ///  50   5,4 / 10,3   4,9 /  8,9    4,9 /  8,5    5,5 /  9,8
-        /// </code>
-        /// Při 100 % shluk rostl „dozadu“ proti přicházejícímu zástupu (řídký kužel
-        /// za cílem). 60 % ≈ poloměr nejhustšího kruhu + malá rezerva; nižší
-        /// hodnoty jsou hustší, ale dav se víc stlačuje (víc překryvů na konci).
+        /// Mezera mezi cílovými místy skupiny (1/16 dlaždice) navíc k součtu
+        /// poloměrů (<see cref="ArrivalSlots"/>). Bez ní by se sousední jednotky
+        /// na místech přesně dotýkaly a každé zaokrouhlení by byl překryv.
+        /// Úkol 3.5 nahradil dřívější „poloměr shluku“ (ArrivalSpreadPercent,
+        /// měření v historii gitu, úkol 3.2).
         /// </summary>
-        public const int ArrivalSpreadPercent = 60;
+        public static readonly Fix SlotGap = Fix.FromFraction(1, 16);
+
+        /// <summary>
+        /// Trpělivost příchodu (3 s) – záloha 3.9: jednotka, která se ke svému
+        /// místu nepřiblížila tolik kroků po sobě, je uvnitř poloměru shluku
+        /// a dotýká se dorazivšího spoluhráče, dorazí tam, kde je (místo může být
+        /// trvale obsazené, např. stojícím nepřítelem). Viz <c>MovementSystem.Steer</c>.
+        /// </summary>
+        public const int ArrivalPatienceTicks = 30;
+
+        /// <summary>
+        /// Tolerance shluku u cíle pro zálohu 3.9 (v % ideálního poloměru
+        /// šestiúhelníkového shluku, <c>ArrivalSlots.ClusterRadius</c>).
+        /// Skutečný shluk je řidší než dokonalé uspořádání (jednotky obcházejí,
+        /// uhýbají, místa u zdí chybí). Naměřeno (12/2026, tools/Benchmark
+        /// arrival): nejvzdálenější jednotka davu 200 ≈ 1,8× ideálního poloměru
+        /// (13,9 / 7,9 dlaždice), skupina 20 v chodbě ≈ 1,1×. Hodnota 200 % =
+        /// naměřené maximum + rezerva. S ideálním poloměrem (100 %) uvízly
+        /// jednotky na okraji davu napořád (místo na odvrácené straně, záloha
+        /// se nespustila, protože byly „mimo shluk“).
+        /// </summary>
+        public const int ClusterTolerancePercent = 200;
+
+        /// <summary>
+        /// Vzdání rozkazu (10 s): kolik kroků po sobě se jednotka nesmí přiblížit
+        /// ke svému cílovému místu (a nesmí ji blokovat nepřítel), aby zastavila,
+        /// kde je. PROVIZORNÍ. Viz <c>MovementSystem.GiveUpIfStuck</c>.
+        /// </summary>
+        public const int GiveUpTicks = 100;
+
+        /// <summary>
+        /// Vzdát rozkaz smí jen jednotka blíž než 4 dlaždice od svého místa –
+        /// daleko od cíle (fronta u úzké mezery, couvání chodbou, okraj velkého
+        /// shluku, kam se teprve dostává) se čeká. (S 10 dlaždicemi vzdávaly
+        /// jednotky na okraji shluku 200 jednotek a shluk byl roztřepený.)
+        /// </summary>
+        public static readonly Fix GiveUpRadius = Fix.FromInt(4);
+
+        /// <summary>
+        /// Jednotka je u cíle „zablokovaná“, když se k němu za krok přiblížila
+        /// o méně než 1/4 své rychlosti (pravidlo příchodu u okraje shluku).
+        /// </summary>
+        public const int BlockedProgressDivisor = 4;
 
         /// <summary>
         /// Rezerva pro „dotyk“ při pravidle příchodu: jednotka zastaví, když je
@@ -89,13 +123,50 @@ namespace Rts.Sim.Systems.Movement
         public static readonly Fix ReturnClearance = Fix.One;
 
         /// <summary>
-        /// Časový limit návratu na stanoviště (10 s): kolik kroků se smí uhnutá
-        /// jednotka vracet od chvíle, kdy kolem už nikdo neprochází. Pak to vzdá
+        /// Limit návratu na stanoviště (10 s): kolik kroků smí být uhnutá jednotka
+        /// na cestě domů ZABLOKOVANÁ (nepřiblíží se). Pak to vzdá
         /// a zůstane stát, kde je – jinak by se jednotky o jedno místo mohly
         /// přetlačovat donekonečna (např. když stanoviště mezitím obsadil
         /// přicházející dav). Čekání na procházející jednotky limit obnovuje.
         /// </summary>
         public const int ReturnTimeoutTicks = 100;
+
+        /// <summary>
+        /// Tvrdá pojistka 4.9 (2 min): jak dlouho nejvýš smí jednotka mít stanoviště
+        /// VČETNĚ čekání na procházející. Čekání limit návratu
+        /// (<see cref="ReturnTimeoutTicks"/>) obnovuje – jinak by jednotky v plné
+        /// chodbě návrat vzdaly dřív, než jimi skupina projde. Bez tohoto stropu by
+        /// ale jednotka vedle skupiny, která trvale tlačí do nepřátel, čekala
+        /// donekonečna. 2 minuty bezpečně pokryjí průchod skupiny chodbou plnou spojenců (test úkolu 3.4 potřebuje přes 60 s).
+        /// PROVIZORNÍ.
+        /// </summary>
+        public const int MaxHomeTicks = 1200;
+
+        /// <summary>
+        /// Couvání v řetězu uhýbání: když nejde celý krok, zkusí se ½, ¼ … až
+        /// 1/N kroku (viz <c>YieldPass.TryMove</c>).
+        /// </summary>
+        public const int PartialMoveMaxDivisor = 8;
+
+        /// <summary>
+        /// Pravidlo B: jednotka, která dává přednost dřívějšímu rozkazu, čeká,
+        /// dokud je některá jeho jednotka blíž než součet poloměrů + tento odstup
+        /// (1 dlaždice). Pak pokračuje k cíli.
+        /// </summary>
+        public static readonly Fix GiveWayClearance = Fix.One;
+
+        /// <summary>
+        /// Rezerva při uhýbání stranou (⅛ dlaždice): uhýbající se postaví o tolik
+        /// dál od dráhy jednotky s předností, než je součet poloměrů.
+        /// </summary>
+        public static readonly Fix YieldClearance = Fix.FromFraction(1, 8);
+
+        /// <summary>
+        /// Nejdelší řetěz uhýbání v jednom kroku (jednotka uhýbá, protože jí
+        /// cestu uvolnila jiná, té zase jiná…). Pojistka proti hluboké rekurzi
+        /// v obřím davu; delší řetěz se dořeší v dalších krocích.
+        /// </summary>
+        public const int MaxYieldChainDepth = 64;
 
         /// <summary>Jak blízko stanoviště už jednotka „je doma“ (1/32 dlaždice).</summary>
         public static readonly Fix HomeTolerance = Fix.FromFraction(1, 32);

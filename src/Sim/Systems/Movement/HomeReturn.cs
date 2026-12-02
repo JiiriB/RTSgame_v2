@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Rts.Sim.Core;
 using Rts.Sim.GameWorld;
+using Rts.Sim.Systems.Pathfinding;
 
 namespace Rts.Sim.Systems.Movement
 {
@@ -15,23 +16,41 @@ namespace Rts.Sim.Systems.Movement
     /// 2) Prochází kolem ještě nějaká JDOUCÍ jednotka (blíž než součet poloměrů
     ///    + <see cref="MovementTuning.ReturnClearance"/>)? Počkat – nevracet se
     ///    procházejícím pod nohy. Časový limit se přitom obnoví na plný.
-    /// 3) Jinak ubrat jeden krok z limitu (na nule to jednotka vzdá a zůstane,
-    ///    kde je) a udělat krok k domovu vlastní rychlostí, přímo – odstrčení
-    ///    bývá jen o pár dlaždic, cesta A* by byla zbytečná.
+    /// 3) Jinak udělat krok k domovu vlastní rychlostí, přímo – odstrčení
+    ///    bývá jen o pár dlaždic, cesta A* by byla zbytečná. Když se jednotka
+    ///    k domovu nepřiblíží (blokuje ji terén nebo jednotky), ubere se jeden
+    ///    krok z limitu; na nule to vzdá a zůstane, kde je.
     /// </para>
     /// <para>
-    /// <b>Proč „měkký“ návrat.</b> Krok domů smí vést do malého překryvu se
-    /// sousedem; dav pak rozestoupí odpuzování (<see cref="Separation"/>) –
+    /// <b>Proč „měkký“ návrat.</b> Krok domů smí vést do malého překryvu
+    /// s TRVALE STOJÍCÍM sousedem; dav pak rozestoupí odpuzování (<see cref="Separation"/>) –
     /// stojící jednotky se odpuzují symetricky. Stanoviště tvoří původní
     /// rozestavění bez překryvů, takže tah „každý ke svému místu“ + odpuzování
     /// dav postupně vrátí. První verze zakazovala krok do překryvu („tvrdý“
     /// návrat) – v plné chodbě, kde jsou uhnuté jednotky namačkané, pak
     /// zakázala krok skoro všem a dav se zasekl (každý čekal na jiného).
+    /// Do jednotek, které jdou nebo samy ještě ČEKAJÍ na procházející (jsou
+    /// pořád tlačené řetězem uhýbání), je ale návrat tvrdý
+    /// (<see cref="BlockingMode.ReturnHome"/>, úkol 3.5): uhýbání a návraty by
+    /// jinak šly proti sobě a sloupec spojenců v plné chodbě by se neposunul.
+    /// Vůči ostatním vracejícím se jednotkám zůstává měkký – desítky jednotek
+    /// vracejících se plnou chodbou se jinak zaklínily a návrat vzdaly
+    /// (obojí zjištěno ladicím výpisem).
     /// </para>
     /// <para>
-    /// <b>Časový limit</b> (<see cref="MovementTuning.ReturnTimeoutTicks"/>)
-    /// zaručí, že návrat vždy skončí – i když stanoviště mezitím obsadil
-    /// jiný dav a jednotka se tam nikdy nedostane.
+    /// <b>Kdy se jednotka nevrací</b> (CLAUDE.md, pravidla 4.8–4.9):
+    /// odsunul ji spojenec, který PŘICHÁZÍ (stanoviště ani nevznikne, viz
+    /// <see cref="YieldPass.RememberHome"/>); je od stanoviště dál než limit
+    /// z dat (4.8a, 30 dlaždic); nebo vypršel limit návratu (4.9). Ve všech
+    /// případech se novým stanovištěm stane aktuální pozice – jednotka bez
+    /// stanoviště prostě stojí, kde je.
+    /// </para>
+    /// <para>
+    /// <b>Časové limity</b> (4.9): limit návratu
+    /// (<see cref="MovementTuning.ReturnTimeoutTicks"/>, 10 s) se ubírá, když
+    /// je cesta domů zablokovaná, a čekání na procházející ho obnovuje; tvrdý
+    /// strop <see cref="MovementTuning.MaxHomeTicks"/> platí i pro čekání.
+    /// Návrat tak vždy skončí – i když stanoviště mezitím obsadil jiný dav.
     /// </para>
     /// <para>
     /// Jednotka při návratu dál „stojí“ (nemá rozkaz): procházejícím spojencům
@@ -56,6 +75,18 @@ namespace Rts.Sim.Systems.Movement
             FixVec2 position = entity.Position;
             FixVec2 toHome = entity.Home - position;
             Fix tolerance = MovementTuning.HomeTolerance;
+
+            // Pravidlo 4.8a: odsunutá příliš daleko (limit v datech) se nevrací –
+            // novým stanovištěm je aktuální pozice. Pravidlo 4.9: po tvrdém
+            // stropu se nečeká ani na procházející – nikdy se nečeká donekonečna.
+            entity.CountHomeTick();
+            Fix maxDistance = world.Map.Movement.MaxReturnDistance;
+            if (Separation.RawLengthSquared(toHome) > maxDistance.Raw * maxDistance.Raw
+                || entity.HomeTicks > MovementTuning.MaxHomeTicks)
+            {
+                entity.ClearHome();
+                return;
+            }
             if (Separation.RawLengthSquared(toHome) <= tolerance.Raw * tolerance.Raw)
             {
                 // Doma: dosednout PŘESNĚ na stanoviště a pak ho zapomenout.
@@ -75,16 +106,10 @@ namespace Rts.Sim.Systems.Movement
                 return;
             }
 
-            if (IsAnyMoverNear(world, navigation, index, entity, reachMargin, maxRadius))
+            if (navigation.ReturnWaiting[index])
             {
                 // Čeká se na průchod, ne na trvalou překážku – limit se obnoví.
                 entity.RestoreReturnTime(MovementTuning.ReturnTimeoutTicks);
-                return;
-            }
-
-            entity.SpendReturnTime();
-            if (!entity.HasHome)
-            {
                 return;
             }
 
@@ -92,11 +117,125 @@ namespace Rts.Sim.Systems.Movement
             FixVec2 desired = Separation.RawLengthSquared(toHome) <= speed.Raw * speed.Raw
                 ? entity.Home
                 : position + toHome.Normalized() * speed;
-            FixVec2 moved = TerrainCollision.Move(world.Map, entity.MovementIndex, navigation.IsAirLayer(entity.MovementIndex), position, desired);
+            bool air = navigation.IsAirLayer(entity.MovementIndex);
+            FixVec2 moved = TerrainCollision.Move(world.Map, entity.MovementIndex, air, position, desired);
+
+            // Přímou cestu domů zastavil terén (jednotku vytlačili za roh skály):
+            // jít po cestě A* na její další dlaždici. Cesta se neukládá – počítá
+            // se jen v tomto vzácném případě, takže stav (a snapshot) se nemění.
+            // Bez toho jednotka u rohu jen pomalu klouzala podél stěny, až návrat
+            // vzdala (zjištěno ladicím výpisem: 1 dlaždici od ústí chodby).
+            if (!air && Separation.RawLengthSquared(moved - position) * MovementTuning.BlockedProgressDivisor * MovementTuning.BlockedProgressDivisor < Separation.RawLengthSquared(desired - position))
+            {
+                TileCoord start = TileCoord.FromPosition(position);
+                PathResult path = navigation.Pathfinder.FindPath(entity.MovementIndex, start, TileCoord.FromPosition(entity.Home));
+                if (path.Found && path.Waypoints.Count > 1)
+                {
+                    FixVec2 toWaypoint = path.Waypoints[1].Center - position;
+                    if (toWaypoint != FixVec2.Zero)
+                    {
+                        desired = Separation.RawLengthSquared(toWaypoint) <= speed.Raw * speed.Raw
+                            ? path.Waypoints[1].Center
+                            : position + toWaypoint.Normalized() * speed;
+                        moved = TerrainCollision.Move(world.Map, entity.MovementIndex, air, position, desired);
+                        toHome = toWaypoint;
+                    }
+                }
+            }
+
+            // Do jednotek, které jdou nebo ještě čekají na procházející, se návrat
+            // nezanoří (BlockingMode.ReturnHome) – jinak by se uhnutá jednotka
+            // vracela do souseda, který ještě uhýbá, a v plné chodbě by uhýbání
+            // a návraty šly proti sobě (sloupec spojenců se nikdy neposunul –
+            // zjištěno ladicím výpisem). (Zkoušeno i „krok domů nesmí zvětšit
+            // celkový překryv“: zablokovalo návraty v plné chodbě i ve shluku.)
+            Fix reach = entity.CollisionRadius + maxRadius + speed + reachMargin;
+            moved = UnitBlocking.Clip(world, navigation, index, position, moved, BlockingMode.ReturnHome, reach, null);
+
+            // Limit se ubírá jen v krocích, kdy se jednotka k domovu nepřiblížila
+            // aspoň o čtvrtinu rychlosti – dlouhá, ale volná cesta zpět ho nevyčerpá.
+            FixVec2 direction = toHome.Normalized();
+            if (FixVec2.Dot(moved - position, direction) * MovementTuning.BlockedProgressDivisor < speed)
+            {
+                entity.SpendReturnTime();
+                if (!entity.HasHome)
+                {
+                    return;
+                }
+            }
+
             entity.Position = moved;
             if (moved == entity.Home)
             {
                 entity.ClearHome();
+            }
+        }
+
+        /// <summary>
+        /// Pro každou jednotku se stanovištěm předem určí, zda čeká na procházející
+        /// jednotky (<see cref="NavigationRuntime.ReturnWaiting"/>). Volá se na
+        /// začátku kroku, před řízením.
+        /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS a nezávislost na pořadí: příznak se spočítá pro všechny
+        /// ze stavu na začátku kroku, ne až během řízení, kdy se jednotky
+        /// postupně posouvají. Podle něj se pak řídí tvrdost návratu ostatních
+        /// (<see cref="BlockingMode.ReturnHome"/>).
+        /// </remarks>
+        public static void ComputeWaiting(World world, NavigationRuntime navigation, Fix maxRadius)
+        {
+            IReadOnlyList<Entity> entities = world.Entities;
+            List<int> queue = navigation.WaitingQueue;
+            queue.Clear();
+
+            // 1) Semínka: uhnuté jednotky, kolem kterých prochází jdoucí jednotka.
+            for (int i = 0; i < entities.Count; i++)
+            {
+                Entity entity = entities[i];
+                bool seed = entity.HasHome && !entity.HasMoveTarget
+                    && IsAnyMoverNear(world, navigation, i, entity, Fix.Zero, maxRadius);
+                navigation.ReturnWaiting[i] = seed;
+                if (seed)
+                {
+                    queue.Add(i);
+                }
+            }
+
+            // 2) Šíření po dotecích (průchod do šířky): čeká i uhnutá jednotka,
+            // které se dotýká jiná čekající. Celý shluk vytlačených jednotek
+            // tak čeká jako celek, dokud skupina neprojde – jinak by se jeho
+            // vzdálené části vracely do jednotek, které řetěz uhýbání pořád
+            // tlačí, a uhýbání s návraty by se rušily (zjištěno ladicím výpisem).
+            // Výsledná množina je uzávěr po dotecích – nezávisí na pořadí.
+            Fix slack = MovementTuning.ArrivalContactSlack;
+            for (int q = 0; q < queue.Count; q++)
+            {
+                int current = queue[q];
+                Entity waiting = entities[current];
+                bool selfAir = navigation.IsAirLayer(waiting.MovementIndex);
+                navigation.Grid.GetCellRange(waiting.Position, waiting.CollisionRadius + maxRadius + slack, out int minX, out int minY, out int maxX, out int maxY);
+                for (int cy = minY; cy <= maxY; cy++)
+                {
+                    for (int cx = minX; cx <= maxX; cx++)
+                    {
+                        foreach (int other in navigation.Grid.GetCell(cx, cy))
+                        {
+                            Entity neighbour = entities[other];
+                            if (navigation.ReturnWaiting[other] || !neighbour.HasHome || neighbour.HasMoveTarget
+                                || navigation.IsAirLayer(neighbour.MovementIndex) != selfAir)
+                            {
+                                continue;
+                            }
+
+                            Fix contact = waiting.CollisionRadius + neighbour.CollisionRadius + slack;
+                            if (Separation.RawLengthSquared(waiting.Position - neighbour.Position) <= contact.Raw * contact.Raw)
+                            {
+                                navigation.ReturnWaiting[other] = true;
+                                queue.Add(other);
+                            }
+                        }
+                    }
+                }
             }
         }
 

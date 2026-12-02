@@ -109,6 +109,41 @@ namespace Rts.Sim.GameWorld
         public int PathIndex { get; private set; }
 
         /// <summary>
+        /// Pravidlo B (úkol 3.5): číslo DŘÍVĚJŠÍHO rozkazu, kterému tato jdoucí
+        /// jednotka dává přednost (uhýbá nebo couvá), nebo 0. Dokud je v blízkosti
+        /// jednotka toho rozkazu, nejde jednotka k cíli; pak pokračuje.
+        /// Vždy menší než <see cref="MoveOrderId"/>; nový rozkaz ho ruší.
+        /// </summary>
+        public int GivingWayTo { get; private set; }
+
+        /// <summary>
+        /// Kolik kroků po sobě se jdoucí jednotka nepřiblížila k cíli
+        /// (trpělivost příchodu, úkol 3.5). 0 u stojící jednotky.
+        /// </summary>
+        public int BlockedTicks { get; private set; }
+
+        /// <summary>
+        /// Společný cíl rozkazu pro jednotky se stejným způsobem pohybu (střed
+        /// cílových míst, pravidla 3.6–3.8). Platný jen u jdoucí jednotky;
+        /// ve fázi 1 (bez místa) je to zároveň <see cref="MoveTarget"/>.
+        /// </summary>
+        public FixVec2 ArrivalCenter { get; private set; }
+
+        /// <summary>
+        /// Index přiděleného cílového místa (pravidlo 3.7), nebo <see cref="NoSlot"/>
+        /// = fáze 1 (jde ke společnému cíli), nebo dorazila bez místa (záloha 3.9).
+        /// Dorazivší jednotka si index nechá – místo zůstává obsazené, dokud
+        /// jednotka nedostane jiný rozkaz (obsazenost se odvozuje z jednotek).
+        /// </summary>
+        public int SlotIndex { get; private set; } = NoSlot;
+
+        /// <summary>Kolik cílových míst má rozkaz (jednotek se stejným způsobem pohybu při vydání). 0 u stojící jednotky.</summary>
+        public int SlotCount { get; private set; }
+
+        /// <summary>Rozteč cílových míst rozkazu (2 × největší poloměr + mezera). 0 u stojící jednotky.</summary>
+        public Fix SlotSpacing { get; private set; }
+
+        /// <summary>
         /// True, pokud stojící jednotka uhnula procházejícímu spojenci a chce
         /// se vrátit na své stanoviště <see cref="Home"/> (úkol 3.4).
         /// Jdoucí jednotka stanoviště nikdy nemá – nový rozkaz ho ruší.
@@ -127,6 +162,15 @@ namespace Rts.Sim.GameWorld
         /// 0 bez stanoviště.
         /// </summary>
         public int ReturnTicksLeft { get; private set; }
+
+        /// <summary>
+        /// Kolik kroků už jednotka stanoviště má (včetně čekání na procházející).
+        /// Tvrdá pojistka 4.9 – viz <see cref="Systems.Movement.HomeReturn"/>. 0 bez stanoviště.
+        /// </summary>
+        public int HomeTicks { get; private set; }
+
+        /// <summary>Hodnota <see cref="SlotIndex"/> „bez cílového místa“.</summary>
+        public const int NoSlot = -1;
 
         /// <summary>Začne přímý let k cíli (způsob pohybu bez hledání cesty).</summary>
         internal void StartDirect(int orderId, FixVec2 target)
@@ -173,6 +217,28 @@ namespace Rts.Sim.GameWorld
             PathIndex = Math.Min(1, waypoints.Length);
         }
 
+        /// <summary>
+        /// Nastaví společný cíl a parametry cílových míst rozkazu (fáze 1,
+        /// pravidlo 3.6). Volá se hned po Start*.
+        /// </summary>
+        internal void SetArrival(FixVec2 center, int slotCount, Fix spacing)
+        {
+            ArrivalCenter = center;
+            SlotCount = slotCount;
+            SlotSpacing = spacing;
+            SlotIndex = NoSlot;
+        }
+
+        /// <summary>
+        /// Přidělí jednotce cílové místo (fáze 2, pravidlo 3.7): odteď míří na
+        /// něj a dorazí, když na ně dojde. Cesta se nastaví zvlášť.
+        /// </summary>
+        internal void AssignSlot(int slotIndex, FixVec2 slot)
+        {
+            SlotIndex = slotIndex;
+            MoveTarget = slot;
+        }
+
         /// <summary>Posune ukazatel na další bod cesty.</summary>
         internal void SetPathIndex(int index)
         {
@@ -183,11 +249,17 @@ namespace Rts.Sim.GameWorld
         /// Jednotka DORAZILA: zastaví, ale zapamatuje si číslo splněného
         /// rozkazu – další jednotky téhož rozkazu, které se jí dotknou, zastaví také.
         /// </summary>
-        internal void Arrive()
+        /// <param name="keepSlot">
+        /// True = jednotka stojí na svém cílovém místě a to zůstává obsazené;
+        /// false = zastavila jinde (záloha 3.9, vzdání) a místo se uvolní.
+        /// </param>
+        internal void Arrive(bool keepSlot)
         {
             int order = MoveOrderId;
+            int slot = keepSlot ? SlotIndex : NoSlot;
             ResetMovement();
             MoveOrderId = order;
+            SlotIndex = slot;
         }
 
         /// <summary>Zruší pohyb i rozkaz – jednotka zůstane stát (StopCommand, cesta neexistuje).</summary>
@@ -206,6 +278,16 @@ namespace Rts.Sim.GameWorld
             HasHome = true;
             Home = home;
             ReturnTicksLeft = returnTicks;
+            HomeTicks = 0;
+        }
+
+        /// <summary>Uplynul další krok se stanovištěm (tvrdá pojistka 4.9).</summary>
+        internal void CountHomeTick()
+        {
+            if (HomeTicks < int.MaxValue)
+            {
+                HomeTicks++;
+            }
         }
 
         /// <summary>Jednotka je doma, nebo to vzdala – stanoviště se zapomene.</summary>
@@ -214,6 +296,43 @@ namespace Rts.Sim.GameWorld
             HasHome = false;
             Home = FixVec2.Zero;
             ReturnTicksLeft = 0;
+            HomeTicks = 0;
+        }
+
+        /// <summary>
+        /// Začne dávat přednost rozkazu <paramref name="order"/> (pravidlo B).
+        /// Když už ustupuje jinému, platí ten dřívější. Stojící jednotka ani
+        /// pozdější rozkaz nic nemění.
+        /// </summary>
+        internal void GiveWayTo(int order)
+        {
+            if (!HasMoveTarget || order <= 0 || order >= MoveOrderId)
+            {
+                return;
+            }
+
+            GivingWayTo = GivingWayTo == 0 ? order : Math.Min(GivingWayTo, order);
+        }
+
+        /// <summary>Jednotka se v tomto kroku k cíli nepřiblížila.</summary>
+        internal void CountBlockedTick()
+        {
+            if (BlockedTicks < int.MaxValue)
+            {
+                BlockedTicks++;
+            }
+        }
+
+        /// <summary>Jednotka se k cíli přiblížila – počítadlo se vynuluje.</summary>
+        internal void ResetBlockedTicks()
+        {
+            BlockedTicks = 0;
+        }
+
+        /// <summary>Cesta je volná – jednotka přestane dávat přednost a pokračuje k cíli.</summary>
+        internal void StopGivingWay()
+        {
+            GivingWayTo = 0;
         }
 
         /// <summary>Obnoví limit návratu na <paramref name="returnTicks"/> kroků (kolem ještě procházejí jednotky).</summary>
@@ -242,6 +361,12 @@ namespace Rts.Sim.GameWorld
             path = Array.Empty<TileCoord>();
             pathHash = ComputePathHash(path);
             PathIndex = 0;
+            GivingWayTo = 0;
+            BlockedTicks = 0;
+            ArrivalCenter = FixVec2.Zero;
+            SlotIndex = NoSlot;
+            SlotCount = 0;
+            SlotSpacing = Fix.Zero;
             ClearHome();
         }
 
@@ -305,9 +430,16 @@ namespace Rts.Sim.GameWorld
             hasher.Add(PathIndex);
             hasher.Add(path.Length);
             hasher.Add(pathHash);
+            hasher.Add(GivingWayTo);
+            hasher.Add(BlockedTicks);
+            hasher.Add(ArrivalCenter);
+            hasher.Add(SlotIndex);
+            hasher.Add(SlotCount);
+            hasher.Add(SlotSpacing);
             hasher.Add(HasHome);
             hasher.Add(Home);
             hasher.Add(ReturnTicksLeft);
+            hasher.Add(HomeTicks);
         }
 
         /// <summary>Zapíše entitu do snapshotu (binárně, little-endian).</summary>
@@ -333,10 +465,18 @@ namespace Rts.Sim.GameWorld
                 writer.Write(tile.Y);
             }
 
+            writer.Write(GivingWayTo);
+            writer.Write(BlockedTicks);
+            writer.Write(ArrivalCenter.X.Raw);
+            writer.Write(ArrivalCenter.Y.Raw);
+            writer.Write(SlotIndex);
+            writer.Write(SlotCount);
+            writer.Write(SlotSpacing.Raw);
             writer.Write(HasHome);
             writer.Write(Home.X.Raw);
             writer.Write(Home.Y.Raw);
             writer.Write(ReturnTicksLeft);
+            writer.Write(HomeTicks);
         }
 
         /// <summary>
@@ -386,14 +526,43 @@ namespace Rts.Sim.GameWorld
                 }
             }
 
+            int givingWayTo = reader.ReadInt32();
+            if (givingWayTo < 0 || (givingWayTo > 0 && (mode == MoveMode.None || givingWayTo >= orderId)))
+            {
+                throw new InvalidDataException("Snapshot: entita " + id + " dává přednost neplatnému rozkazu.");
+            }
+
+            int blockedTicks = reader.ReadInt32();
+            if (blockedTicks < 0 || (blockedTicks > 0 && mode == MoveMode.None))
+            {
+                throw new InvalidDataException("Snapshot: entita " + id + " má neplatné počítadlo zablokování.");
+            }
+
+            var arrivalCenter = new FixVec2(Fix.FromRaw(reader.ReadInt64()), Fix.FromRaw(reader.ReadInt64()));
+            int slotIndex = reader.ReadInt32();
+            int slotCount = reader.ReadInt32();
+            Fix slotSpacing = Fix.FromRaw(reader.ReadInt64());
+
+            // Cílová místa: jdoucí jednotka má parametry rozkazu a index místa
+            // menší než jejich počet; stojící jen (případně) index místa
+            // splněného rozkazu.
+            bool slotsConsistent = mode != MoveMode.None
+                ? slotCount > 0 && slotSpacing > Fix.Zero && slotIndex >= NoSlot && slotIndex < slotCount && map.IsInside(arrivalCenter)
+                : slotCount == 0 && slotSpacing == Fix.Zero && arrivalCenter == FixVec2.Zero && slotIndex >= NoSlot && (slotIndex == NoSlot || orderId > 0);
+            if (!slotsConsistent)
+            {
+                throw new InvalidDataException("Snapshot: entita " + id + " má nesouhlasná cílová místa.");
+            }
+
             bool hasHome = reader.ReadBoolean();
             var home = new FixVec2(Fix.FromRaw(reader.ReadInt64()), Fix.FromRaw(reader.ReadInt64()));
             int returnTicks = reader.ReadInt32();
+            int homeTicks = reader.ReadInt32();
 
             // Stanoviště má jen stojící jednotka; bez stanoviště jsou pole vynulovaná.
             bool homeConsistent = hasHome
-                ? mode == MoveMode.None && returnTicks > 0 && map.IsInside(home)
-                : home == FixVec2.Zero && returnTicks == 0;
+                ? mode == MoveMode.None && returnTicks > 0 && homeTicks >= 0 && map.IsInside(home)
+                : home == FixVec2.Zero && returnTicks == 0 && homeTicks == 0;
             if (!homeConsistent)
             {
                 throw new InvalidDataException("Snapshot: entita " + id + " má nesouhlasné stanoviště.");
@@ -422,9 +591,16 @@ namespace Rts.Sim.GameWorld
                 path = waypoints,
                 pathHash = ComputePathHash(waypoints),
                 PathIndex = pathIndex,
+                GivingWayTo = givingWayTo,
+                BlockedTicks = blockedTicks,
+                ArrivalCenter = arrivalCenter,
+                SlotIndex = slotIndex,
+                SlotCount = slotCount,
+                SlotSpacing = slotSpacing,
                 HasHome = hasHome,
                 Home = home,
                 ReturnTicksLeft = returnTicks,
+                HomeTicks = homeTicks,
             };
         }
     }

@@ -346,26 +346,100 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
 - Hledání cesty: flow field pro skupinu se stejným cílem, A* na mřížce pro
   jednotlivce. Obojí deterministické.
 - Kolize jednotek: jednoduché odpuzování přes prostorovou mřížku.
-- **Stojící jednotky propouštějí spojence, nepřátele ne.** Spojenecká
-  jednotka v pohybu stojící spojence odsune nebo jimi projde; nepřátelské
-  jednotky průchod blokují (blokování tělem je taktický prvek).
-  - Spojenec = hráč ve stejném týmu (týmy jsou v nastavení zápasu,
-    `World.AreAllies`); vlastní jednotky se chovají jako spojenci.
-  - Uhnutá stojící jednotka si pamatuje **stanoviště** a po průchodu
-    spojence se na něj vrátí; nový rozkaz stanoviště ruší. Když se
-    nevrátí do limitu (PROVIZORNÍ: 10 s), zůstane, kde je.
-  - Jednotky zablokované stojícími nepřáteli rozkaz nevzdávají –
-    tlačí dál a projdou, až se cesta uvolní.
-- **Jednotky se nikdy nepřekrývají** – ani spojenci, ani při uvíznutí.
-  Překryv by šel zneužít k vytvoření nepřirozeně hustých shluků
-  (např. 200 střelců na malém prostoru).
+- **Stojící spojenci uhýbají a vracejí se (úkol 3.4, potvrzeno):**
+  stojící jednotka uhne procházejícímu spojenci šikmo stranou, zapamatuje
+  si své stanoviště a po průchodu se na něj **vrátí přesně**. Uhýbání se
+  šíří řetězem. Návrat má časový limit 10 s.
+- **Stojící nepřátelé blokují tvrdě (úkol 3.4, potvrzeno):** pohyb se
+  o nepřítele ořízne jako o terén (jen sklouznutí), stojící nepřítel se
+  nehne. Zablokované jednotky **tlačí dál** – rozkaz zůstává aktivní,
+  nevzdávají ho; projdou, jakmile nepřátelé odejdou.
+- **Kdo uhýbá – souhrn:**
+
+  | dvojice | stojící | jdoucí |
+  |---|---|---|
+  | spojenci / vlastní | uhne a vrátí se | projde |
+  | nepřátelé | nehne se (blokuje) | ořízne se o nepřítele |
+  | obě stojí / obě jdou | symetrické odpuzování | – |
+
+- **Průchod vs. příchod (4.8, potvrzeno):** odsunutá jednotka se vrací
+  na stanoviště, jen když ji odsunul spojenec, který **prochází** (jeho cíl
+  / cílové místo je dál než R od stanoviště). Odsunul-li ji spojenec,
+  který **přichází** (cíl v okruhu R), nevrací se a nové stanoviště =
+  aktuální pozice. R je v datech (`home_return.arriving_radius_tiles`,
+  zatím **1 dlaždice** ≈ rozteč cílových míst: přichází ten, kdo bude stát
+  hned vedle. Větší R ve shluku značilo skoro každé odsunutí jako příchod
+  a přicházející vyprázdnili střed shluku – měření úkolu 3.5).
+- **Limit vzdálenosti (4.8a, potvrzeno):** jednotka odsunutá o víc než
+  **30 dlaždic** od stanoviště se nevrací, nové stanoviště = aktuální
+  pozice. Hodnota je v datech.
+- **Pojistka (4.9):** po vypršení limitu návratu (10 s) se stanovištěm
+  stane aktuální pozice – nikdy se nečeká donekonečna. Limit se ubírá, když
+  je cesta domů zablokovaná; čekání na procházející ho obnovuje. Navíc platí
+  tvrdý strop 2 minuty se stanovištěm i při čekání (PROVIZORNÍ).
+- **Pohyb bez útoku (4.5a, potvrzeno):** `MoveCommand` nikdy neútočí,
+  ani když jednotky blokuje nepřítel. Útok za pohybu řeší
+  `AttackMoveCommand` (úkol 5.3).
+
+### Cílová místa a příchod skupiny (3.2 + 3.3, optimalizováno)
+Každé pravidlo má vlastní roli a vlastní fázi:
+- **3.2 Cílová místa určují, KDE jednotka skončí** (šestiúhelníková
+  mřížka kolem cíle, každá jednotka vlastní místo; základ pro formace).
+- **3.3 Pravidlo příchodu určuje, KDY se jednotka zastaví**, pokud své
+  místo nemůže dosáhnout (dotyk s dorazivším spojencem uvnitř poloměru
+  shluku, který roste s √(počet dorazivších)).
+- **3.6 Dvě fáze pohybu:** během cesty jdou jednotky jen po trase ke
+  společnému cíli (flow field / A*), **bez cílových míst**. Skupina tak
+  v úzké chodbě nezabírá oba pruhy kvůli místům u cíle.
+- **3.7 Přidělení místa až u cíle:** místo dostane jednotka, až když
+  vstoupí do okruhu příchodu (poloměr shluku + několik dlaždic, v datech).
+- **3.8 Plnit od středu:** kdo do okruhu vstoupí dřív, dostane nejbližší
+  volné místo ke středu; pozdější plní vnější kruhy, takže nikdo neprochází
+  stojícím davem. Shodu rozhoduje `EntityId`.
+  - Upřesnění (potvrzeno 12/2026): „nejbližší ke středu“ se počítá
+    **na straně, odkud jednotka přichází** – vybere se volné místo
+    s nejmenším |místo − střed| + |místo − jednotka| („elipsa“). Doslovné
+    „nejblíž středu“ posílalo pozdější jednotky přes střed na odvrácenou
+    stranu a střed se vyprázdnil (medián davu 200: 8,7 místo 5,6 dlaždice).
+- **3.9 Pravidlo 3.3 jako záloha:** když jednotka své místo nemůže
+  dosáhnout (obsazené, zablokované nepřítelem, nově nedosažitelné)
+  a dotkne se dorazivšího spojence uvnitř poloměru shluku, zastaví se;
+  místo se uvolní a novým místem je její pozice. Tolerance poloměru shluku
+  je 200 % ideálního šestiúhelníku (naměřeno ~180 % + rezerva).
+- **3.10 Jen dosažitelná místa:** místa se tvoří jen na dlaždicích
+  dosažitelných podle znalosti týmu; u zdi či vody se rozloží na
+  přístupnou stranu. Rozestup podle kolizního poloměru.
+- Vazby: obsazené místo = stanoviště jednotky; skupina obsazující místa
+  je „příchod“ (4.8 – odsunutí spojenci se nevracejí); formace (P.1)
+  později jen nahradí šestiúhelník jiným tvarem.
+
+- **Stanoviště a další systémy:** každý systém, který jednotku posílá
+  „stát na místě“, musí počítat s tím, že stanoviště může být dočasně
+  opuštěné kvůli uhnutí:
+  - pracující stavitel (těžba, stavba) po uhnutí pokračuje v práci,
+  - stanoviště, které se stane neplatným (např. na jeho místě vznikne
+    budova), se nahradí nejbližším volným místem,
+  - formace (pozdější úkol) použijí stanoviště jako místo ve formaci,
+  - režim „drž pozici“ (pozdější) může uhýbání zakázat.
+- **Žádné trvalé překrývání jednotek.** Překryv by šel zneužít
+  k nepřirozeně hustým shlukům (např. 200 střelců na malém prostoru).
+  Povolený je jen **krátký a malý přechodný překryv** (např. při návratu
+  na stanoviště v namačkaném davu), který odpuzování vyřeší během
+  několika kroků. Test hustoty hlídá, že se z toho nedá udělat shluk.
 - **Čelní střet (pravidlo B):** když se dvě pohybující se skupiny
-  (nebo jednotky) zablokují proti sobě, **přednost má dřívější rozkaz**
+  (nebo jednotky) **téhož týmu** zablokují proti sobě (nepřátelé se
+  navzájem blokují tvrdě, viz výše), **přednost má dřívější rozkaz**
   (nižší `MoveOrderId`). Jednotky s pozdějším rozkazem uhnou na volnou
   sousední dlaždici, nebo couvnou, dokud jim neuvolní cestu (couvání
   i přes celou chodbu je přijatelné). Pak pokračují ve své cestě.
   Rozkazy ze stejného kroku mají pořadí podle `MoveOrderId`, které se
   přiděluje deterministicky v pořadí zpracování Commandů.
+  - Ustupuje celá skupina: dává přednost i každá jednotka pozdějšího
+    rozkazu, která se dotýká ustupující spoluhráčky (jinak zadní jednotky
+    vykročily proti couvajícím a skupiny 20 proti 20 zamrzly).
+  - **Zástup v úzkém průchodu (potvrzeno 12/2026):** v průchodu širokém
+    nejvýš `MinPassageWidth` se jednotky téhož rozkazu nepředbíhají bokem –
+    jinak zadní jednotky obsadí pruh, kam má protijdoucí skupina uhnout.
 - **Šířka průchodů na mapách (pravidlo C):** pozemní průchody na mapách
   mají šířku nejméně **2 dlaždice** (konstanta `MinPassageWidth`
   v datech). Validace mapy užší průchod ohlásí jako **varování**

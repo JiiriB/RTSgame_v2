@@ -57,8 +57,10 @@ namespace Rts.Sim.GameWorld
         /// a skupiny pohybu s flow fieldem.
         /// Verze 4: skupina pohybu má limit ceny zkráceného flow fieldu (úkol 3.3).
         /// Verze 5: týmy hráčů a stanoviště jednotek (úkol 3.4).
+        /// Verze 6: dávání přednosti (pravidlo B) a trpělivost příchodu (úkol 3.5).
+        /// Verze 7: cílová místa přidělovaná až u cíle (3.6–3.10) a stáří stanoviště (4.9).
         /// </summary>
-        private const int SnapshotVersion = 5;
+        private const int SnapshotVersion = 7;
 
         private readonly List<Entity> entities = new List<Entity>();
         private readonly Dictionary<EntityId, Entity> byId = new Dictionary<EntityId, Entity>();

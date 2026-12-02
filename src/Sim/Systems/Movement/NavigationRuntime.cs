@@ -28,6 +28,15 @@ namespace Rts.Sim.Systems.Movement
     {
         private readonly Dictionary<int, FlowField> flowFields = new Dictionary<int, FlowField>();
 
+        /// <summary>Cache rozložení cílových míst: klíč <see cref="SlotKey"/> → rozložení.</summary>
+        private readonly Dictionary<long, FixVec2[]> slotLayouts = new Dictionary<long, FixVec2[]>();
+
+        /// <summary>Obsazenost míst v tomto kroku (spočítá se líně při prvním dotazu na klíč).</summary>
+        private readonly Dictionary<long, SlotOccupancy> occupancy = new Dictionary<long, SlotOccupancy>();
+
+        /// <summary>Pomocný seznam klíčů k smazání z cache (znovu použitý).</summary>
+        private readonly List<long> staleKeys = new List<long>();
+
         /// <summary>Pro každý způsob pohybu: true = vrstva letců (bez hledání cesty, vlastní kolize).</summary>
         private readonly bool[] airLayer;
 
@@ -75,11 +84,45 @@ namespace Rts.Sim.Systems.Movement
         /// <summary>Pro každou jednotku: v tomto kroku uhýbá spojenci (má si zapamatovat stanoviště).</summary>
         public bool[] Yielding { get; private set; } = Array.Empty<bool>();
 
+        /// <summary>Pro každou jednotku: v odpuzování uhýbá spojenci, který přichází (pravidlo 4.8).</summary>
+        public bool[] PushedByArriving { get; private set; } = Array.Empty<bool>();
+
+        /// <summary>Jednotkový směr, kterým chtěla jednotka v tomto kroku jít (před ořezem); nula = nešla.</summary>
+        public FixVec2[] Headings { get; private set; } = Array.Empty<FixVec2>();
+
+        /// <summary>Žádost o uhnutí: index jednotky s předností, která o uhnutí žádá, nebo −1.</summary>
+        public int[] YieldRequester { get; private set; } = Array.Empty<int>();
+
+        /// <summary>Stav uhýbání v tomto kroku: 0 = ještě ne, 1 = právě se řeší (ochrana proti cyklu), 2 = hotovo.</summary>
+        public byte[] YieldState { get; private set; } = Array.Empty<byte>();
+
+        /// <summary>
+        /// Pro každou jednotku: drží přednost dřívějšímu rozkazu (pravidlo B) –
+        /// buď ho má poblíž, nebo se dotýká jednotky svého rozkazu, která drží.
+        /// Spočítáno na začátku kroku (<see cref="MovePriority.ComputeHolding"/>).
+        /// </summary>
+        public bool[] Holding { get; private set; } = Array.Empty<bool>();
+
+        /// <summary>Pro každou jednotku: má stanoviště a čeká na procházející jednotky (spočítáno na začátku kroku).</summary>
+        public bool[] ReturnWaiting { get; private set; } = Array.Empty<bool>();
+
+        /// <summary>Fronta pro šíření příznaku čekání (znovu použitá).</summary>
+        public List<int> WaitingQueue { get; } = new List<int>();
+
+        /// <summary>Pomocný seznam blokujících jednotek (znovu použitý, aby se nealokovalo).</summary>
+        public List<int> Blockers { get; } = new List<int>();
+
+        /// <summary>Indexy jednotek, které v tomto kroku dostaly žádost o uhnutí (v pořadí žádostí).</summary>
+        public List<int> YieldRequests { get; } = new List<int>();
+
         /// <summary>
         /// Číslo rozkazu → kolik jeho jednotek už dorazilo (na začátku kroku).
         /// Jen pro vyhledávání, nikdy se přes něj neiteruje.
         /// </summary>
         public Dictionary<int, int> ArrivedCounts { get; } = new Dictionary<int, int>();
+
+        /// <summary>Pomocná množina klíčů cílových míst, které jdoucí jednotky používají (jen pro vyhledávání).</summary>
+        public HashSet<long> UsedSlotKeys { get; } = new HashSet<long>();
 
         /// <summary>Pomocná množina čísel skupin, které jednotky ještě používají (jen pro vyhledávání).</summary>
         public HashSet<int> UsedGroups { get; } = new HashSet<int>();
@@ -103,6 +146,116 @@ namespace Rts.Sim.Systems.Movement
             StepStartPositions = new FixVec2[capacity];
             Moving = new bool[capacity];
             Yielding = new bool[capacity];
+            PushedByArriving = new bool[capacity];
+            Headings = new FixVec2[capacity];
+            YieldRequester = new int[capacity];
+            YieldState = new byte[capacity];
+            ReturnWaiting = new bool[capacity];
+            Holding = new bool[capacity];
+        }
+
+        /// <summary>
+        /// Klíč cílových míst: rozkaz + způsob pohybu (jeden rozkaz má pro každý
+        /// způsob pohybu vlastní místa – loď nestojí na souši).
+        /// </summary>
+        public static long SlotKey(int orderId, int movementIndex)
+        {
+            return ((long)orderId << 16) | (uint)movementIndex;
+        }
+
+        /// <summary>
+        /// Pozice cílových míst rozkazu jdoucí jednotky (seřazené od středu) –
+        /// z cache, nebo spočítané z parametrů uložených u jednotky
+        /// (<see cref="Entity.ArrivalCenter"/>, <see cref="Entity.SlotCount"/>,
+        /// <see cref="Entity.SlotSpacing"/>). Odvozená data: po načtení hry se
+        /// spočítají znovu a vyjdou bit po bitu stejně.
+        /// </summary>
+        public FixVec2[] GetSlotLayout(Entity entity)
+        {
+            long key = SlotKey(entity.MoveOrderId, entity.MovementIndex);
+            if (!slotLayouts.TryGetValue(key, out FixVec2[]? layout))
+            {
+                layout = ArrivalSlots.Generate(Map, entity.MovementIndex, airLayer[entity.MovementIndex], entity.ArrivalCenter, entity.SlotCount, entity.SlotSpacing);
+                slotLayouts[key] = layout;
+            }
+
+            return layout;
+        }
+
+        /// <summary>
+        /// Obsazenost míst rozkazu jednotky v tomto kroku. Při prvním dotazu se
+        /// odvodí ze stavu všech jednotek (místo je obsazené, když ho má některá
+        /// jednotka téhož rozkazu a způsobu pohybu – jdoucí i dorazivší).
+        /// </summary>
+        /// <remarks>
+        /// Obsazenost se schválně NEUKLÁDÁ jako stav: je odvoditelná z jednotek,
+        /// takže se nemůže rozejít s jejich skutečnými místy (např. když jednotka
+        /// dostane jiný rozkaz, její místo se tím samo uvolní).
+        /// VÝKON: jeden průchod jednotkami na klíč a krok – jen pro rozkazy,
+        /// jejichž jednotka právě vstoupila do okruhu příchodu.
+        /// </remarks>
+        public SlotOccupancy GetOccupancy(IReadOnlyList<Entity> entities, Entity entity, FixVec2[] layout)
+        {
+            long key = SlotKey(entity.MoveOrderId, entity.MovementIndex);
+            if (occupancy.TryGetValue(key, out SlotOccupancy? result))
+            {
+                return result;
+            }
+
+            result = new SlotOccupancy(layout.Length);
+            foreach (Entity other in entities)
+            {
+                if (other.SlotIndex >= 0 && other.SlotIndex < layout.Length
+                    && other.MoveOrderId == entity.MoveOrderId && other.MovementIndex == entity.MovementIndex)
+                {
+                    result.Occupy(other.SlotIndex);
+                }
+            }
+
+            occupancy[key] = result;
+            return result;
+        }
+
+        /// <summary>Zapomene obsazenost z minulého kroku (volá se na začátku kroku).</summary>
+        public void ClearOccupancy()
+        {
+            occupancy.Clear();
+        }
+
+        /// <summary>
+        /// Smaže z cache rozložení míst rozkazů, které už žádná jdoucí jednotka
+        /// nepoužívá. Pořadí mazání na výsledku nezáleží (jen uvolní paměť).
+        /// </summary>
+        public void PruneSlotLayouts(IReadOnlyList<Entity> entities)
+        {
+            if (slotLayouts.Count == 0)
+            {
+                return;
+            }
+
+            HashSet<long> used = UsedSlotKeys;
+            used.Clear();
+            foreach (Entity entity in entities)
+            {
+                if (entity.HasMoveTarget)
+                {
+                    used.Add(SlotKey(entity.MoveOrderId, entity.MovementIndex));
+                }
+            }
+
+            staleKeys.Clear();
+            foreach (long key in slotLayouts.Keys)
+            {
+                if (!used.Contains(key))
+                {
+                    staleKeys.Add(key);
+                }
+            }
+
+            foreach (long key in staleKeys)
+            {
+                slotLayouts.Remove(key);
+            }
         }
 
         /// <summary>Uloží právě spočítaný flow field skupiny do cache.</summary>

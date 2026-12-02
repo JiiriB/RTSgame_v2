@@ -8,26 +8,30 @@ namespace Rts.Sim.Systems.Movement
 {
     /// <summary>
     /// Převede rozkaz „tyto jednotky jděte sem“ na stav pohybu jednotek:
-    /// rozhodne, kdo letí přímo, kdo dostane vlastní cestu z A* a kdo
-    /// půjde po společném flow fieldu.
+    /// určí společný cíl a parametry cílových míst a rozhodne, kdo letí přímo,
+    /// kdo dostane vlastní cestu z A* a kdo půjde po společném flow fieldu.
     /// </summary>
     /// <remarks>
     /// <para>
     /// Jednotky se rozdělí podle způsobu pohybu – každý vidí jiný graf
-    /// (loď nejde po souši), takže každý potřebuje vlastní hledání cesty.
-    /// V rámci jednoho způsobu pohybu:
+    /// (loď nejde po souši), takže každý potřebuje vlastní hledání cesty
+    /// i vlastní cílová místa. V rámci jednoho způsobu pohybu:
     /// <list type="bullet">
-    /// <item>bez hledání cesty (air) → přímý let;</item>
+    /// <item>všechny jednotky jdou nejdřív jen ke SPOLEČNÉMU cíli (fáze 1,
+    /// pravidlo 3.6); cílové místo (<see cref="ArrivalSlots"/>) dostane jednotka
+    /// až v okruhu příchodu (pravidlo 3.7, <see cref="MovementSystem"/>). Rozkaz
+    /// si u každé jednotky uloží jen střed, počet míst a rozteč;</item>
+    /// <item>bez hledání cesty (air) → přímý let ke společnému cíli;</item>
     /// <item>aspoň <see cref="MovementTuning.FlowFieldMinGroupSize"/> jednotek →
-    /// JEDEN flow field pro všechny (stojí jako jedno prohledání oblasti,
-    /// místo N hledání A*);</item>
-    /// <item>méně jednotek → A* pro každou zvlášť.</item>
+    /// JEDEN flow field ke společnému cíli pro všechny (stojí jako jedno
+    /// prohledání, místo N hledání A*);</item>
+    /// <item>méně jednotek → A* pro každou zvlášť ke společnému cíli.</item>
     /// </list>
     /// </para>
     /// <para>
     /// Všechny jednotky jednoho příkazu sdílejí číslo rozkazu
-    /// (<see cref="Entity.MoveOrderId"/>) – podle něj u cíle poznají
-    /// spoluhráče, který už dorazil (pravidlo příchodu v <see cref="MovementSystem"/>).
+    /// (<see cref="Entity.MoveOrderId"/>) – podle něj se řídí přednost při
+    /// čelním střetu (pravidlo B, <see cref="MovePriority"/>).
     /// </para>
     /// </remarks>
     internal static class MoveOrderPlanner
@@ -39,14 +43,16 @@ namespace Rts.Sim.Systems.Movement
         /// <param name="units">
         /// Jednotky rozkazu – každá jen jednou a seřazené podle EntityId.
         /// DETERMINISMUS: na pořadí záleží (kdo je „referenční“ jednotka flow
-        /// fieldu, pořadí hledání cest), proto ho zajišťuje volající.
+        /// fieldu, pořadí hledání cest, přiřazení míst při shodě vzdálenosti),
+        /// proto ho zajišťuje volající.
         /// </param>
         /// <param name="target">Cílový bod (uvnitř mapy).</param>
         public static void Issue(World world, IReadOnlyList<Entity> units, FixVec2 target)
         {
             int orderId = world.AllocateMoveOrderId();
             TileCoord requestedTile = TileCoord.FromPosition(target);
-            IReadOnlyList<MovementTypeDef> movementTypes = world.Map.Movement.MovementTypes;
+            Map map = world.Map;
+            IReadOnlyList<MovementTypeDef> movementTypes = map.Movement.MovementTypes;
             var sameMovement = new List<Entity>(units.Count);
 
             // DETERMINISMUS: způsoby pohybu v pořadí z dat, jednotky v pořadí ID.
@@ -66,25 +72,45 @@ namespace Rts.Sim.Systems.Movement
                     continue;
                 }
 
+                Fix spacing = SlotSpacing(sameMovement);
                 if (!movementTypes[movementIndex].UsesPathfinding)
                 {
                     foreach (Entity unit in sameMovement)
                     {
                         unit.StartDirect(orderId, target);
+                        unit.SetArrival(target, sameMovement.Count, spacing);
                     }
 
                     continue;
                 }
 
-                if (sameMovement.Count >= MovementTuning.FlowFieldMinGroupSize
-                    && TryIssueFlowField(world, sameMovement, movementIndex, orderId, target, requestedTile))
+                // Společný cíl: zadaný bod, nebo nejbližší dosažitelné místo
+                // v oblasti referenční jednotky (první podle ID).
+                int region = map.Regions.GetRegion(movementIndex, TileCoord.FromPosition(sameMovement[0].Position));
+                FixVec2 center = target;
+                if (region != ReachabilityRegions.NoRegion
+                    && GoalResolver.TryResolve(map, movementIndex, region, requestedTile, out TileCoord resolved))
                 {
-                    continue;
+                    center = FinalPoint(target, requestedTile, resolved);
                 }
 
+                if (sameMovement.Count < MovementTuning.FlowFieldMinGroupSize
+                    || !TryIssueFlowField(world, sameMovement, center, movementIndex, orderId, requestedTile))
+                {
+                    foreach (Entity unit in sameMovement)
+                    {
+                        IssuePath(world, unit, orderId, center);
+                    }
+                }
+
+                // Parametry cílových míst – jen jednotkám, které opravdu jdou
+                // (jednotka bez cesty zastavila).
                 foreach (Entity unit in sameMovement)
                 {
-                    IssuePath(world, unit, orderId, target, requestedTile);
+                    if (unit.HasMoveTarget)
+                    {
+                        unit.SetArrival(center, sameMovement.Count, spacing);
+                    }
                 }
             }
         }
@@ -96,6 +122,18 @@ namespace Rts.Sim.Systems.Movement
         internal static FixVec2 FinalPoint(FixVec2 target, TileCoord requestedTile, TileCoord resolvedGoal)
         {
             return resolvedGoal == requestedTile ? target : resolvedGoal.Center;
+        }
+
+        /// <summary>Rozteč cílových míst: 2 × největší poloměr ve skupině + mezera.</summary>
+        private static Fix SlotSpacing(List<Entity> units)
+        {
+            Fix maxRadius = Fix.Zero;
+            foreach (Entity unit in units)
+            {
+                maxRadius = Fix.Max(maxRadius, unit.CollisionRadius);
+            }
+
+            return (maxRadius * 2) + MovementTuning.SlotGap;
         }
 
         /// <summary>
@@ -110,9 +148,10 @@ namespace Rts.Sim.Systems.Movement
         /// (vytlačení), přejde na záložní A* v <see cref="MovementSystem"/>.
         /// </remarks>
         /// <returns>False, když pole nejde spočítat (referenční jednotka na neprůchozí dlaždici).</returns>
-        private static bool TryIssueFlowField(World world, List<Entity> units, int movementIndex, int orderId, FixVec2 target, TileCoord requestedTile)
+        private static bool TryIssueFlowField(World world, List<Entity> units, FixVec2 center, int movementIndex, int orderId, TileCoord requestedTile)
         {
             Pathfinder pathfinder = world.Navigation.Pathfinder;
+
             // DETERMINISMUS: dlaždice v pořadí EntityId – první je referenční.
             // (Na pořadí ostatních výsledek nezávisí, limit je maximum cen.)
             var unitTiles = new TileCoord[units.Count];
@@ -128,35 +167,38 @@ namespace Rts.Sim.Systems.Movement
             }
 
             MoveGroup group = world.AddMoveGroup(movementIndex, requestedTile, field);
-            FixVec2 finalPoint = FinalPoint(target, requestedTile, field.Goal);
-
-            foreach (Entity unit in units)
+            for (int i = 0; i < units.Count; i++)
             {
+                Entity unit = units[i];
                 if (field.HasRoute(TileCoord.FromPosition(unit.Position)))
                 {
-                    unit.StartFlowField(orderId, finalPoint, group.Id);
+                    unit.StartFlowField(orderId, center, group.Id);
                 }
                 else
                 {
-                    IssuePath(world, unit, orderId, target, requestedTile);
+                    IssuePath(world, unit, orderId, center);
                 }
             }
 
             return true;
         }
 
-        /// <summary>Najde jednotce vlastní cestu A*; když žádná neexistuje, jednotka zastaví.</summary>
-        private static void IssuePath(World world, Entity unit, int orderId, FixVec2 target, TileCoord requestedTile)
+        /// <summary>
+        /// Najde jednotce vlastní cestu A* na bod <paramref name="point"/>
+        /// (společný cíl); když žádná neexistuje, jednotka zastaví.
+        /// </summary>
+        private static void IssuePath(World world, Entity unit, int orderId, FixVec2 point)
         {
             TileCoord start = TileCoord.FromPosition(unit.Position);
-            PathResult result = world.Navigation.Pathfinder.FindPath(unit.MovementIndex, start, requestedTile);
+            TileCoord pointTile = TileCoord.FromPosition(point);
+            PathResult result = world.Navigation.Pathfinder.FindPath(unit.MovementIndex, start, pointTile);
             if (!result.Found)
             {
                 unit.Stop();
                 return;
             }
 
-            unit.StartPath(orderId, FinalPoint(target, requestedTile, result.Goal), ToArray(result.Waypoints));
+            unit.StartPath(orderId, FinalPoint(point, pointTile, result.Goal), ToArray(result.Waypoints));
         }
 
         /// <summary>Zkopíruje body cesty do pole, které si jednotka uloží jako svůj stav.</summary>

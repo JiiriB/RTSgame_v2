@@ -13,7 +13,7 @@ namespace Rts.Tools.Benchmark
     /// <remarks>
     /// Spuštění z kořene repozitáře:
     /// <code>dotnet run -c Release --project tools/Benchmark</code>
-    /// Nepovinný argument <c>flow</c> nebo <c>hash</c> spustí jen jednu část.
+    /// Nepovinný argument <c>flow</c>, <c>hash</c> nebo <c>arrival</c> spustí jen jednu část.
     /// </remarks>
     internal static class Program
     {
@@ -40,6 +40,11 @@ namespace Rts.Tools.Benchmark
             if (part == "all" || part == "hash")
             {
                 HashBenchmark.Run(map);
+            }
+
+            if (part == "all" || part == "arrival")
+            {
+                ArrivalBenchmark.Run(data, Path.Combine(dataDirectory, "maps"));
             }
 
             return 0;

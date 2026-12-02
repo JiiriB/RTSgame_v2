@@ -15,6 +15,9 @@ namespace Rts.Tools.MapGenerator
         /// <summary>Soubor, podle kterého se pozná kořen repozitáře.</summary>
         private const string RootMarkerFile = "project.godot";
 
+        /// <summary>Návratový kód, když vygenerovaná mapa nesplňuje pravidla (varování validace).</summary>
+        private const int ExitMapWarnings = 1;
+
         private static int Main()
         {
             string root = FindRoot();
@@ -23,24 +26,29 @@ namespace Rts.Tools.MapGenerator
             GameData data = GameDataLoader.Load(dataDirectory);
             SurfaceCatalog surfaces = SurfaceCatalog.Load(dataDirectory);
 
-            Generate(
+            int warnings = 0;
+            warnings += Generate(
                 TwoPlayerMap.Build(),
                 Path.Combine(mapsDirectory, "test_2p_256" + MapLoader.MapExtension),
                 "Brody (test, 2 hráči)",
                 data,
                 surfaces);
 
-            Generate(
+            warnings += Generate(
                 EightPlayerMap.Build(),
                 Path.Combine(mapsDirectory, "test_8p_512" + MapLoader.MapExtension),
                 "Kruh (test, 8 hráčů)",
                 data,
                 surfaces);
 
-            return 0;
+            // Testovací mapy musí splňovat pravidla mapy (CLAUDE.md, pravidlo C) –
+            // varování u nich je chyba generátoru.
+            return warnings == 0 ? 0 : ExitMapWarnings;
         }
 
-        private static void Generate(MapCanvas canvas, string path, string name, GameData data, SurfaceCatalog surfaces)
+        /// <summary>Zapíše mapu, načte ji zpět a vypíše souhrn i varování.</summary>
+        /// <returns>Počet varování validace.</returns>
+        private static int Generate(MapCanvas canvas, string path, string name, GameData data, SurfaceCatalog surfaces)
         {
             canvas.Write(path, name, new[]
             {
@@ -61,6 +69,13 @@ namespace Rts.Tools.MapGenerator
                     Console.WriteLine("  oblasti " + data.Movement.MovementTypes[m].Id + ": " + map.Regions.GetRegionCount(m));
                 }
             }
+
+            foreach (MapWarning warning in map.Warnings)
+            {
+                Console.WriteLine("  VAROVÁNÍ: " + warning.Message);
+            }
+
+            return map.Warnings.Count;
         }
 
         private static string FindRoot()

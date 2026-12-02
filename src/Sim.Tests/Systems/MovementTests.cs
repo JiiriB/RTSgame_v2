@@ -23,12 +23,16 @@ namespace Rts.Sim.Tests.Systems
 
         /// <summary>
         /// Jak daleko od cíle smí skončit jednotka davu (v dlaždicích). 200 jednotek
-        /// o poloměru 0,4 zabere nejhustěji kruh o poloměru ~6 dlaždic; naměřené
-        /// maximum je ~11 (shluk není dokonalý kruh, viz MovementTuning.ArrivalSpreadPercent).
-        /// Start je od cíle přes 200 dlaždic, takže i tahle rezerva bezpečně
-        /// odliší „došel“ od „uvízl cestou“.
+        /// o poloměru ½ zabere nejhustěji kruh o poloměru ~7,9 dlaždice (s mezerou
+        /// mezi místy). Test měří v okamžiku, kdy už nikdo nemá rozkaz – odsunuté
+        /// jednotky se v tu chvíli ještě mohou vracet na stanoviště. Naměřené
+        /// maximum (12/2026, cílová místa až u cíle – pravidla 3.6–3.10): 15,6 na
+        /// mapě 2p a 16,3 za mezerou široké 3; tolerance = maximum + rezerva.
+        /// (Po dokončení návratů je maximum jen ~8,9 – tools/Benchmark arrival.)
+        /// Start je od cíle přes 200 dlaždic (u mezery 70), takže tolerance
+        /// bezpečně odliší „došel“ od „uvízl cestou“.
         /// </summary>
-        private const int CrowdArrivalRadiusTiles = 14;
+        private const int CrowdArrivalRadiusTiles = 18;
 
         private static readonly IReadOnlyList<Command> NoCommands = Array.Empty<Command>();
 
@@ -533,12 +537,19 @@ namespace Rts.Sim.Tests.Systems
         private static void AssertAllNear(World world, FixVec2 target, int radiusTiles)
         {
             Fix radius = Fix.FromInt(radiusTiles);
+            Fix farthest = Fix.Zero;
+            EntityId farthestId = EntityId.None;
             foreach (Entity unit in world.Entities)
             {
-                Assert.True(
-                    FixVec2.Distance(unit.Position, target) <= radius,
-                    $"Jednotka {unit.Id} skončila daleko od cíle: {unit.Position} (cíl {target}).");
+                Fix distance = FixVec2.Distance(unit.Position, target);
+                if (distance > farthest)
+                {
+                    farthest = distance;
+                    farthestId = unit.Id;
+                }
             }
+
+            Assert.True(farthest <= radius, $"Jednotka {farthestId} skončila {farthest} dlaždice od cíle {target} (povoleno {radiusTiles}).");
         }
 
         private static EntityId[] Ids(List<Entity> units)

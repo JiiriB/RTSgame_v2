@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Rts.Sim.Core;
 
 namespace Rts.Sim.Data
 {
@@ -44,11 +45,22 @@ namespace Rts.Sim.Data
         /// <summary>Znak (ASCII) → index terénu, nebo <see cref="NoTerrain"/>.</summary>
         private readonly int[] terrainBySymbol;
 
-        private MovementRules(IReadOnlyList<TerrainTypeDef> terrainTypes, IReadOnlyList<MovementTypeDef> movementTypes, int[] speedPercent)
+        /// <summary>Nejširší povolený požadavek na průchod (v dlaždicích) – pojistka proti nesmyslu v datech.</summary>
+        private const int MaxPassageWidthTiles = 16;
+
+        /// <summary>Horní mez vzdáleností skupinového pohybu v datech (dlaždice) – pojistka proti nesmyslu.</summary>
+        private const int MaxGroupDistanceTiles = 256;
+
+        private MovementRules(IReadOnlyList<TerrainTypeDef> terrainTypes, IReadOnlyList<MovementTypeDef> movementTypes, int[] speedPercent, int passageMovementIndex, int minPassageWidth, GroupDistances group)
         {
             TerrainTypes = terrainTypes;
             MovementTypes = movementTypes;
             this.speedPercent = speedPercent;
+            PassageMovementIndex = passageMovementIndex;
+            MinPassageWidth = minPassageWidth;
+            ArrivalRingExtra = Fix.FromInt(group.RingExtraTiles);
+            ArrivingRadius = Fix.FromInt(group.ArrivingRadiusTiles);
+            MaxReturnDistance = Fix.FromInt(group.MaxReturnDistanceTiles);
 
             terrainBySymbol = new int[AsciiTableSize];
             Array.Fill(terrainBySymbol, NoTerrain);
@@ -67,6 +79,38 @@ namespace Rts.Sim.Data
 
         /// <summary>Způsoby pohybu v pořadí ze souboru.</summary>
         public IReadOnlyList<MovementTypeDef> MovementTypes { get; }
+
+        /// <summary>
+        /// Způsob pohybu, pro který se kontroluje šířka průchodů na mapách
+        /// (pravidlo C, CLAUDE.md sekce Pohyb) – „pozemní průchod“ = <c>ground</c>.
+        /// </summary>
+        public int PassageMovementIndex { get; }
+
+        /// <summary>
+        /// Nejmenší šířka průchodu v dlaždicích (<c>MinPassageWidth</c>, 2).
+        /// Užší průchod validace mapy ohlásí jako varování.
+        /// </summary>
+        public int MinPassageWidth { get; }
+
+        /// <summary>
+        /// Rezerva okruhu příchodu (pravidlo 3.7, <c>arrival.ring_extra_tiles</c>):
+        /// jednotka dostane cílové místo, když je od společného cíle blíž než
+        /// poloměr shluku + tato rezerva.
+        /// </summary>
+        public Fix ArrivalRingExtra { get; }
+
+        /// <summary>
+        /// R z pravidla 4.8 (<c>home_return.arriving_radius_tiles</c>): spojenec,
+        /// jehož cíl je od stanoviště odsunuté jednotky blíž než R, „přichází“ –
+        /// odsunutá jednotka se nevrací. Dál = „prochází“ – vrátí se.
+        /// </summary>
+        public Fix ArrivingRadius { get; }
+
+        /// <summary>
+        /// Limit vzdálenosti návratu (pravidlo 4.8a, <c>home_return.max_return_distance_tiles</c>):
+        /// jednotka odsunutá dál od stanoviště se nevrací.
+        /// </summary>
+        public Fix MaxReturnDistance { get; }
 
         /// <summary>
         /// Násobitel rychlosti v procentech pro způsob pohybu a terén
@@ -187,8 +231,65 @@ namespace Rts.Sim.Data
             }
 
             int[] table = ParseSpeedTable(reader, terrainTypes, movementTypes);
+
+            // Pravidlo C: šířka průchodů – pro který způsob pohybu a kolik dlaždic.
+            int passageMovement = 0;
+            int passageWidth = 1;
+            JsonObjectReader? passage = reader.ReadObject("min_passage_width");
+            if (passage != null)
+            {
+                string movementId = passage.ReadId("movement");
+                passageWidth = passage.ReadInt("tiles", 1, MaxPassageWidthTiles);
+                passageMovement = IndexOf(movementTypes, movementId);
+                if (passageMovement < 0)
+                {
+                    passage.AddError("movement", "způsob pohybu \"" + movementId + "\" není mezi movement_types.");
+                    passageMovement = 0;
+                }
+                else if (!movementTypes[passageMovement].UsesPathfinding)
+                {
+                    passage.AddError("movement", "způsob pohybu \"" + movementId + "\" terén neomezuje – šířka průchodu pro něj nemá smysl.");
+                }
+
+                passage.EnsureNoUnknownKeys();
+            }
+
+            GroupDistances group = ParseGroupDistances(reader);
             reader.EnsureNoUnknownKeys();
-            return new MovementRules(terrainTypes, movementTypes, table);
+            return new MovementRules(terrainTypes, movementTypes, table, passageMovement, passageWidth, group);
+        }
+
+        /// <summary>
+        /// Přečte vzdálenosti skupinového pohybu: okruh příchodu (3.7) a pravidla
+        /// návratu na stanoviště (4.8, 4.8a). Obě sekce jsou povinné.
+        /// </summary>
+        private static GroupDistances ParseGroupDistances(JsonObjectReader reader)
+        {
+            var result = new GroupDistances { RingExtraTiles = 1, ArrivingRadiusTiles = 1, MaxReturnDistanceTiles = 1 };
+            JsonObjectReader? arrival = reader.ReadObject("arrival");
+            if (arrival != null)
+            {
+                result.RingExtraTiles = arrival.ReadInt("ring_extra_tiles", 1, MaxGroupDistanceTiles);
+                arrival.EnsureNoUnknownKeys();
+            }
+
+            JsonObjectReader? homeReturn = reader.ReadObject("home_return");
+            if (homeReturn != null)
+            {
+                result.ArrivingRadiusTiles = homeReturn.ReadInt("arriving_radius_tiles", 0, MaxGroupDistanceTiles);
+                result.MaxReturnDistanceTiles = homeReturn.ReadInt("max_return_distance_tiles", 1, MaxGroupDistanceTiles);
+                homeReturn.EnsureNoUnknownKeys();
+            }
+
+            return result;
+        }
+
+        /// <summary>Vzdálenosti skupinového pohybu v dlaždicích (jen pro předání z načítání do konstruktoru).</summary>
+        private struct GroupDistances
+        {
+            public int RingExtraTiles;
+            public int ArrivingRadiusTiles;
+            public int MaxReturnDistanceTiles;
         }
 
         /// <summary>

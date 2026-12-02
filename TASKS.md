@@ -121,11 +121,16 @@ skupina neprojde chodbou zablokovanou stojícími nepřáteli; determinismus.*
 
 **3.5 Čelní střet a šířka průchodů (pravidla B + C)**
 Zadání: *Podle CLAUDE.md (sekce Pohyb) implementuj:*
-- *Pravidlo B – čelní střet: když se dvě pohybující se skupiny
-  zablokují proti sobě, přednost má dřívější rozkaz (nižší
+- *Pravidlo B – čelní střet: když se dvě pohybující se skupiny téhož
+  týmu zablokují proti sobě, přednost má dřívější rozkaz (nižší
   `MoveOrderId`). Jednotky s pozdějším rozkazem uhnou na volnou
   sousední dlaždici, nebo couvnou, dokud cestu neuvolní, a pak pokračují.
-  Jednotky se nikdy nepřekrývají.*
+  Navaž na kód z úkolu 3.4 (uhýbání, stanoviště, tvrdé blokování
+  nepřáteli) – nepřátelské skupiny se dál blokují tvrdě.*
+- *Překrývání: odstraň omezení z 3.4, kdy se jdoucí jednotka na krok
+  či dva překryje se spojencem, který nestihl uhnout (jdoucí jednotka
+  zpomalí). Povolený zůstává jen krátký malý překryv při návratu
+  na stanoviště podle CLAUDE.md.*
 - *Pravidlo C – šířka průchodů: validace mapy ohlásí varování pro
   pozemní průchod užší než `MinPassageWidth` (2 dlaždice, v datech),
   s pozicí místa. Uprav generátor testovacích map, aby pravidlo splňoval.*
@@ -141,7 +146,24 @@ Zadání: *Podle CLAUDE.md (sekce Pohyb) implementuj:*
 - *Test hustoty (ochrana proti zneužití): 200 střelců dostává
   200 náhodných rozkazů do malého prostoru (včetně rozkazů proti sobě)
   a v žádném kroku na žádné dlaždici není víc jednotek, než odpovídá
-  jejich kolizním poloměrům.*
+  jejich kolizním poloměrům (s tolerancí pro krátký přechodný překryv;
+  test zároveň ověří, že žádný překryv netrvá déle než N kroků).*
+- *Kombinace s 3.4: skupina s pozdějším rozkazem musí ustoupit i přes
+  stojící spojence (ti uhnou a vrátí se); dvě nepřátelské skupiny proti
+  sobě se zablokují a tlačí dál.*
+
+*Návrat na stanoviště: implementuj pravidla 4.8 (průchod vs. příchod,
+R navrhni a zdůvodni), 4.8a (limit 30 dlaždic) a 4.9 (pojistka po 10 s)
+podle CLAUDE.md. Test plné chodby z 3.4 musí projít beze změny.*
+
+*Optimalizace cílových míst: implementuj „Cílová místa a příchod skupiny“
+z CLAUDE.md (pravidla 3.6–3.10: dvě fáze, místo až u cíle, plnění od
+středu, 3.3 jako záloha, jen dosažitelná místa). Porovnej stávající
+a nové chování na testu davu 200 jednotek, v chodbě široké 2 dlaždice
+(skupiny 20 proti 20) a v testu hustoty. Vypiš tabulku: doba do ustálení,
+medián a maximum vzdálenosti od cíle, počet kroků, kdy jednotky stály
+zablokované. Toleranci shluku u cíle nastav na naměřenou hodnotu
++ rezervu.*
 
 **3.6 Mlha války a znalost týmu**
 Zadání: *Podle CLAUDE.md („Mlha války a znalost týmu“, „Ložiska surovin“)
@@ -176,14 +198,21 @@ podle `on_depleted` v CLAUDE.md: `remove` (strom zmizí a uvolní cestu),
 `remain` (naleziště 3×3 zůstane a dál blokuje, těžit z něj nejde).
 Testy: vykácením řady stromů se otevře nová cesta (tým těžícího ji zná
 hned, nepřítel až když místo uvidí); vyčerpané naleziště dál blokuje
-a stavitel z něj nic nezíská a najde si jiné ložisko stejné suroviny.*
+a stavitel z něj nic nezíská a najde si jiné ložisko stejné suroviny.
+Těžící stavitel se chová jako stojící jednotka z úkolu 3.4: procházejícímu
+spojenci uhne a pak pokračuje v těžbě (test: armáda projde řadou těžících
+stavitelů a těžba pokračuje).*
 
 **4.2 Stavba budov**
 Zadání: *Implementuj stavbu kasáren stavitelem: kontrola místa, odečtení
 surovin, průběh stavby v čase. Budova je dynamická překážka podle
 „Mlha války a znalost týmu“: vlastní tým ji zná hned, nepřítel až
 když ji uvidí (test: nepřátelská jednotka změní trasu až v dohledu
-budovy; zničená budova v mlze zůstává ve znalosti nepřítele).*
+budovy; zničená budova v mlze zůstává ve znalosti nepřítele).
+Stavba na místě, kde stojí vlastní nebo spojenecké jednotky: jednotky
+z plochy budovy uhnou a jejich stanoviště se nahradí nejbližším volným
+místem (nevracejí se do budovy). Nepřátelská jednotka na ploše stavbu
+blokuje (stavba nejde zahájit).*
 
 **4.3 Výroba jednotek**
 Zadání: *Implementuj frontu výroby: hlavní budova vyrábí stavitele,
@@ -208,6 +237,29 @@ Zadání: *Implementuj systém schopností podle CLAUDE.md: aktivní, pasivní
 a aury složené z obecných efektů, cooldown a cena, `UseAbilityCommand`.
 Přidej jednu ukázkovou schopnost pro každou rasu (PROVIZORNÍ) a testy.
 Než začneš, zeptej se mě, jaké ukázkové schopnosti chci.*
+
+**5.3 Útok za pohybu (`AttackMoveCommand`)**
+Kontext: `MoveCommand` nikdy neútočí, ani když jednotky blokuje nepřítel
+(pravidlo 4.5a v „Pravidlech pohybu“). Útok za pohybu řeší samostatný příkaz.
+Zadání: *Implementuj `AttackMoveCommand`: skupina jde k cílovému bodu,
+a jakmile se v dosahu vyhledávání (PROVIZORNÍ: `sight_range`) objeví
+nepřítel, na kterého může útočit podle pravidla „Cíle útoku“ (CLAUDE.md),
+zaútočí na něj. Po zničení cíle nebo jeho ztrátě z dohledu pokračuje
+k původnímu cíli. Pravidla:*
+- *jednotka zablokovaná nepřáteli (pravidlo 4.4) na ně zaútočí,*
+- *pronásledování má limit vzdálenosti od trasy (PROVIZORNÍ), aby skupina
+  nenechala hlavní cíl a nehnala se za každým nepřítelem přes mapu,*
+- *výběr cíle (PROVIZORNÍ): nejdřív nepřátelé, kteří útočí na jednotku
+  nebo spojence, pak nejbližší jednotky, budovy až nakonec; shodu
+  rozhoduje `EntityId`,*
+- *cíle se vybírají jen ze znalosti týmu (co tým vidí), ne ze skutečnosti,*
+- *v HUD klávesová zkratka a kurzor pro útok za pohybu (navázat na 6.2).*
+
+*Testy: skupina narazí na nepřátele, porazí je a dojde do cíle; bojovník
+zblízka při útoku za pohybu ignoruje létající jednotky; limit
+pronásledování; zablokovaná skupina zaútočí na blokující nepřátele;
+`MoveCommand` ve stejné situaci neútočí; determinismus a uložení
+uprostřed boje.*
 
 ---
 
