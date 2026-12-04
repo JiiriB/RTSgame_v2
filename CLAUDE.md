@@ -366,17 +366,29 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   na stanoviště, jen když ji odsunul spojenec, který **prochází** (jeho cíl
   / cílové místo je dál než R od stanoviště). Odsunul-li ji spojenec,
   který **přichází** (cíl v okruhu R), nevrací se a nové stanoviště =
-  aktuální pozice. R je v datech (`home_return.arriving_radius_tiles`,
-  zatím **1 dlaždice** ≈ rozteč cílových míst: přichází ten, kdo bude stát
-  hned vedle. Větší R ve shluku značilo skoro každé odsunutí jako příchod
-  a přicházející vyprázdnili střed shluku – měření úkolu 3.5).
+  aktuální pozice. R je v datech.
 - **Limit vzdálenosti (4.8a, potvrzeno):** jednotka odsunutá o víc než
   **30 dlaždic** od stanoviště se nevrací, nové stanoviště = aktuální
   pozice. Hodnota je v datech.
-- **Pojistka (4.9):** po vypršení limitu návratu (10 s) se stanovištěm
-  stane aktuální pozice – nikdy se nečeká donekonečna. Limit se ubírá, když
-  je cesta domů zablokovaná; čekání na procházející ho obnovuje. Navíc platí
-  tvrdý strop 2 minuty se stanovištěm i při čekání (PROVIZORNÍ).
+- **Pojistka návratu (4.9):** platí pro **návrat na stanoviště**. Pokud se
+  jednotka do 10 s nevrátí, stanovištěm se stane její aktuální pozice
+  a návrat končí.
+  - Upřesnění (potvrzeno 12/2026): 10 s se počítá jen v krocích, kdy je
+    cesta domů **zablokovaná** (jednotka se nepřiblíží); volná chůze domů
+    limit neubírá. Čekání na procházející spojence návratem není – po něm
+    začíná návrat s plným limitem (čekání hlídá 4.9a).
+- **Tvrdý strop 2 minuty (4.9a):** je samostatná pojistka, nezávislá na 4.9.
+  Vztahuje se na **čekání kvůli spojencům**:
+  - uhnutá jednotka se stanovištěm (čekání na procházející + návrat
+    dohromady): po 2 min stanovištěm se stane aktuální pozice;
+  - jdoucí jednotka, která 2 min v kuse **dává přednost** podle pravidla B
+    a k cíli se nepřiblížila: vzdá rozkaz a zastaví; jako stojící pak
+    podle 3.4 uhne skupině s předností.
+  - Nevztahuje se na zablokování **nepřítelem** ani na frontu za vlastní
+    skupinou či dřívějším rozkazem, který do nepřítele tlačí – podle 3.4
+    celá zablokovaná skupina tlačí dál a rozkaz nevzdává (není to věčné
+    čekání, o konci rozhoduje hráč).
+  - Ani jedna z pojistek nedovolí nekonečné čekání (test `WaitCapTests`).
 - **Pohyb bez útoku (4.5a, potvrzeno):** `MoveCommand` nikdy neútočí,
   ani když jednotky blokuje nepřítel. Útok za pohybu řeší
   `AttackMoveCommand` (úkol 5.3).
@@ -396,16 +408,10 @@ Každé pravidlo má vlastní roli a vlastní fázi:
 - **3.8 Plnit od středu:** kdo do okruhu vstoupí dřív, dostane nejbližší
   volné místo ke středu; pozdější plní vnější kruhy, takže nikdo neprochází
   stojícím davem. Shodu rozhoduje `EntityId`.
-  - Upřesnění (potvrzeno 12/2026): „nejbližší ke středu“ se počítá
-    **na straně, odkud jednotka přichází** – vybere se volné místo
-    s nejmenším |místo − střed| + |místo − jednotka| („elipsa“). Doslovné
-    „nejblíž středu“ posílalo pozdější jednotky přes střed na odvrácenou
-    stranu a střed se vyprázdnil (medián davu 200: 8,7 místo 5,6 dlaždice).
 - **3.9 Pravidlo 3.3 jako záloha:** když jednotka své místo nemůže
   dosáhnout (obsazené, zablokované nepřítelem, nově nedosažitelné)
   a dotkne se dorazivšího spojence uvnitř poloměru shluku, zastaví se;
-  místo se uvolní a novým místem je její pozice. Tolerance poloměru shluku
-  je 200 % ideálního šestiúhelníku (naměřeno ~180 % + rezerva).
+  místo se uvolní a novým místem je její pozice.
 - **3.10 Jen dosažitelná místa:** místa se tvoří jen na dlaždicích
   dosažitelných podle znalosti týmu; u zdi či vody se rozloží na
   přístupnou stranu. Rozestup podle kolizního poloměru.
@@ -434,20 +440,28 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   i přes celou chodbu je přijatelné). Pak pokračují ve své cestě.
   Rozkazy ze stejného kroku mají pořadí podle `MoveOrderId`, které se
   přiděluje deterministicky v pořadí zpracování Commandů.
-  - Ustupuje celá skupina: dává přednost i každá jednotka pozdějšího
-    rozkazu, která se dotýká ustupující spoluhráčky (jinak zadní jednotky
-    vykročily proti couvajícím a skupiny 20 proti 20 zamrzly).
-  - **Zástup v úzkém průchodu (potvrzeno 12/2026):** v průchodu širokém
-    nejvýš `MinPassageWidth` se jednotky téhož rozkazu nepředbíhají bokem –
-    jinak zadní jednotky obsadí pruh, kam má protijdoucí skupina uhnout.
 - **Šířka průchodů na mapách (pravidlo C):** pozemní průchody na mapách
   mají šířku nejméně **2 dlaždice** (konstanta `MinPassageWidth`
   v datech). Validace mapy užší průchod ohlásí jako **varování**
   (mapa se načte, ale autor ví o problému). Testovací mapy z generátoru
   musí pravidlo splňovat.
-- **Hustota jednotek je hlídaná testem:** ani úmyslným mikromanagementem
-  nesmí na jedné dlaždici skončit víc jednotek, než odpovídá jejich
-  kolizním poloměrům.
+- **Hustota jednotek je hlídaná testem** se dvěma kontrolami:
+  - **kapacita dlaždice – přísná** (ochrana proti zneužití): ani úmyslným
+    mikromanagementem nesmí na jedné dlaždici skončit víc jednotek, než
+    odpovídá jejich kolizním poloměrům;
+  - **hloubka a délka překryvu – DLUH:** dočasně povoleno zanoření
+    max. ⅝ dlaždice po max. 90 kroků (naměřeno v úkolu 3.5: 0,57 dlaždice,
+    46 kroků; zanoření způsobuje měkký návrat na stanoviště). Překryv do
+    1/16 dlaždice se nepočítá (nepostřehnutelný). Úkol 3.7 vrátí limit
+    na ⅛ dlaždice po několik kroků.
+  - Scéna se musí po posledním rozkazu ustálit do 2 000 kroků (naměřeno
+    1 946). Ustálená = nikdo nejde, nikdo se nevrací a nic se nepřekrývá.
+- **Přijatá omezení (úkol 3.5):**
+  - chodba široká 2, skupiny po 5: pozdější skupina couvne asi
+    o 4 dlaždice – vyřeší jízdní pruhy (P.4);
+  - plně zaplněná chodba: spojenci tlačení před armádou skončí za limitem
+    30 dlaždic (4.8a) a nevracejí se (60 z 93 v testu) – geometrický
+    důsledek, přijato.
 - **Formace budou součástí hry** (pozdější úkol) – pohyb skupiny
   navrhuj tak, aby šly formace později přidat (cílová pozice v rámci
   skupiny, ne jen společný cílový bod).

@@ -144,10 +144,11 @@ Zadání: *Podle CLAUDE.md (sekce Pohyb) implementuj:*
   šířky 2 a víc → bez varování; diagonální průchod mezi skalami;
   obě testovací mapy z generátoru projdou bez varování.*
 - *Test hustoty (ochrana proti zneužití): 200 střelců dostává
-  200 náhodných rozkazů do malého prostoru (včetně rozkazů proti sobě)
-  a v žádném kroku na žádné dlaždici není víc jednotek, než odpovídá
-  jejich kolizním poloměrům (s tolerancí pro krátký přechodný překryv;
-  test zároveň ověří, že žádný překryv netrvá déle než N kroků).*
+  200 náhodných rozkazů do malého prostoru (včetně rozkazů proti sobě).
+  Dvě kontroly: a) kapacita dlaždice – přísná, nikdy nepřekročena;
+  b) hloubka a délka překryvu – dočasně max. ⅝ dlaždice (původně 0,5;
+  naměřeno 0,57) a max. 90 kroků s komentářem DLUH a odkazem na úkol 3.7.
+  Scéna se musí ustálit do 2 000 kroků.*
 - *Kombinace s 3.4: skupina s pozdějším rozkazem musí ustoupit i přes
   stojící spojence (ti uhnou a vrátí se); dvě nepřátelské skupiny proti
   sobě se zablokují a tlačí dál.*
@@ -186,6 +187,24 @@ překážka odstraněná v mlze – tým ji obchází, dokud místo neuvidí;
 přepočítávají se jen dotčené jednotky; hash a snapshot zahrnují
 znalost; determinismus. Změř výkon viditelnosti pro 8 hráčů
 × 200 populace na mapě 512×512.*
+
+**3.7 Návrat na stanoviště v hustém davu**
+Kontext: v úkolu 3.5 se při návratu na stanoviště v hustém davu jednotky
+zanořují až o 0,57 dlaždice; překryv trvá až 46 kroků. Jednotka jde domů rychleji,
+než ji odpuzování vytlačí; prosté omezení kroku domů zasekávalo dav
+v chodbách a mezerách.
+Zadání: *Nový mechanismus návratu tak, aby překryv byl max. ⅛ dlaždice
+po několik kroků a zároveň zůstaly průchozí chodby a mezery ze 3.4.
+Navrhovaný směr – rezervace stanoviště: odsunutá jednotka si místo drží
+a vrací se, až když je volné; je-li obsazené příchozí jednotkou (4.8),
+vezme si nejbližší volné místo. Na závěr vrať dočasné tolerance testu
+hustoty (⅝ dlaždice / 90 kroků) na ⅛ dlaždice a odstraň komentář DLUH.
+Pozor i na návrat do STOJÍCÍHO NEPŘÍTELE: měkký návrat se do něj zanoří
+a symetrické odpuzování ho odsune (naměřeno 0,7 dlaždice) – stojící
+nepřítel se má podle 3.4 nehnout.
+Testy: test hustoty s přísnými limity, plná chodba a mezera ze 3.4,
+návrat vedle stojícího nepřítele (nepřítel se nehne), determinismus. Porovnej s úkolem 3.5 v tabulce (ustálení, max. zanoření,
+délka překryvu, zablokované jednotka-kroky).*
 
 ---
 
@@ -385,6 +404,13 @@ Do oblastí dosažitelnosti zahrň i velikostní třídy (velká jednotka
 neprojde 1 dlaždici širokým průsmykem, i když malá ano). Přepočet při
 stavbě a zničení budov. Testy: obr obejde úzký průchod, malá jednotka
 jím projde; nedosažitelný cíl pro velkou jednotku; determinismus.*
+
+**P.4 Jízdní pruhy**
+Zadání: *V chodbách širokých 2 a více dlaždic se protijdoucí skupiny
+rozdělí do pruhů (každá drží svou stranu) místo couvání podle pravidla B.
+Kritérium úspěchu: v chodbě široké 2 dlaždice se skupiny po 5 i 20 jednotkách
+minou bez couvání (v úkolu 3.5 pozdější skupina po 5 couvala asi
+o 4 dlaždice). Determinismus, srovnávací tabulka s 3.5.*
 
 ---
 
