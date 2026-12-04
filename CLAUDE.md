@@ -235,6 +235,10 @@ Prototyp (PROVIZORNÍ, upřesní se):
     nic získat (např. **naleziště dračího skla** 3×3).
 - Odstranění ložiska je změna dynamické vrstvy mapy – týmy se o ní
   dozvědí až ve chvíli, kdy místo uvidí (viz „Mlha války a znalost týmu“).
+- Typy ložisek jsou v `/data/deposits.json` (PROVIZORNÍ: strom, keř
+  s bobulemi, zlatý důl, lom, důl na ocel, žilka dračího skla).
+  Řádek mapy `typ x y` = levý horní roh, zásoba podle typu (úkol 3.6).
+- Ložiska se nepřekrývají a nesmí zakrýt startovní dlaždici (validace mapy).
 
 ### Rasy v prototypu: elfové a nemrtví
 Obě rasy mají stejnou strukturu, liší se daty:
@@ -341,6 +345,22 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   stejnou znalostí – nepodvádějí.
 - VÝKON: viditelnost se přepočítává jen v okolí jednotek a budov,
   které se pohnuly nebo vznikly / zanikly.
+- **Rozhodnutí úkolu 3.6 (potvrzeno):**
+  - Dohled je kruh o poloměru `sight_range`: dlaždice je vidět, když
+    její střed leží v kruhu. Bez přímé viditelnosti (line of sight).
+  - Objekt přes víc dlaždic tým „vidí“, když vidí aspoň jednu jeho
+    dlaždici – pak zná celý jeho tvar.
+  - Počáteční ložiska mapy znají všechny týmy od začátku.
+  - `sight_range` musí být větší než `collision_radius` (validace dat).
+  - Testovací blokující objekt (než budou budovy) = ložisko vytvořené
+    za běhu (`World.CreateDeposit`, `World.RemoveDeposit`).
+  - PROVIZORNÍ: stanoviště pod nově vzniklým ložiskem se zapomene
+    (jednotka zůstane, kde je); budovy (4.2) ho nahradí nejbližším
+    volným místem.
+- Naměřeno (úkol 3.6, `tools/Benchmark vision`, 8 × 200 jednotek,
+  mapa 512 × 512, dohled 9): viditelnost stojí ~0,5 ms za krok při
+  pochodu pěchoty a ~1,4 ms, když všechny jednotky každý krok mění
+  dlaždici; razítkování všech kruhů po načtení hry ~2 ms.
 
 ### Pohyb
 - Hledání cesty: flow field pro skupinu se stejným cílem, A* na mřížce pro
