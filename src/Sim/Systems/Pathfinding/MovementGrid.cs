@@ -20,16 +20,31 @@ namespace Rts.Sim.Systems.Pathfinding
     /// dosažitelnosti počítané přes 4 sousedy by přestaly platit).
     /// Pravidlo je symetrické – krok A→B je povolený právě když B→A.
     /// </para>
+    /// <para>
+    /// Překryv překážek (úkol 3.6): hledání cesty plánuje podle ZNALOSTI týmu
+    /// (CLAUDE.md, „Mlha války a znalost týmu“) – pole <c>blocked</c> má na
+    /// každé dlaždici ID objektu, o kterém tým ví (0 = nic). Dlaždice se známým
+    /// objektem je pro graf neprůchozí. <c>null</c> = bez překážek (jen terén).
+    /// Výjimka: dlaždice, ZE které se vychází (<see cref="TryStep"/>), má cenu
+    /// jen podle terénu – jednotka, která stojí na místě se zapamatovanou
+    /// překážkou (znalost se ještě neaktualizovala), z něj tak může odejít.
+    /// </para>
     /// </remarks>
     internal readonly struct MovementGrid
     {
         private readonly byte[] terrain;
         private readonly PathCostTable costs;
+        private readonly int[]? blocked;
 
         /// <summary>Vytvoří pohled na mapu pro způsob pohybu <paramref name="movementIndex"/>.</summary>
-        public MovementGrid(Map map, PathCostTable costs, int movementIndex)
+        /// <param name="map">Mapa.</param>
+        /// <param name="costs">Ceny terénu.</param>
+        /// <param name="movementIndex">Způsob pohybu.</param>
+        /// <param name="blocked">Známé překážky týmu (ID objektu na dlaždici), nebo null.</param>
+        public MovementGrid(Map map, PathCostTable costs, int movementIndex, int[]? blocked)
         {
             terrain = map.TerrainArray;
+            this.blocked = blocked;
             this.costs = costs;
             MovementIndex = movementIndex;
             Width = map.Width;
@@ -45,8 +60,19 @@ namespace Rts.Sim.Systems.Pathfinding
         /// <summary>Výška mapy.</summary>
         public int Height { get; }
 
-        /// <summary>Cena dlaždice s indexem <paramref name="tile"/> (0 = neprůchozí).</summary>
-        public int TileCost(int tile) => costs.GetTileCost(MovementIndex, terrain[tile]);
+        /// <summary>Cena dlaždice s indexem <paramref name="tile"/> (0 = neprůchozí terén nebo známá překážka).</summary>
+        public int TileCost(int tile)
+        {
+            return blocked != null && blocked[tile] != ObstacleLayer.Empty
+                ? PathCostTable.Impassable
+                : costs.GetTileCost(MovementIndex, terrain[tile]);
+        }
+
+        /// <summary>Cena dlaždice jen podle terénu (bez překážek) – pro dlaždici, ze které se vychází.</summary>
+        public int TerrainCost(int tile) => costs.GetTileCost(MovementIndex, terrain[tile]);
+
+        /// <summary>Je dlaždice pro graf průchozí (terén i známé překážky)?</summary>
+        public bool IsOpen(int tile) => TileCost(tile) != PathCostTable.Impassable;
 
         /// <summary>Index dlaždice po řádcích.</summary>
         public int IndexOf(TileCoord tile) => tile.Y * Width + tile.X;
@@ -94,7 +120,7 @@ namespace Rts.Sim.Systems.Pathfinding
             }
 
             neighbour = candidate;
-            edgeCost = PathCostTable.EdgeCost(TileCost(tile), neighbourCost, diagonal);
+            edgeCost = PathCostTable.EdgeCost(TerrainCost(tile), neighbourCost, diagonal);
             return true;
         }
     }

@@ -1,0 +1,10 @@
+{
+  "deposit_types": [
+    { "id": "berry_bush", "name": "Keř s bobulemi", "resource": "food", "size": { "width": 1, "height": 1 }, "amount": 150, "on_depleted": "remove" },
+    { "id": "dragonglass_vein", "name": "Naleziště dračího skla", "resource": "dragonglass", "size": { "width": 3, "height": 3 }, "amount": 3000, "on_depleted": "remain" },
+    { "id": "gold_mine", "name": "Zlatý důl", "resource": "wealth", "size": { "width": 2, "height": 2 }, "amount": 2500, "on_depleted": "remain" },
+    { "id": "steel_mine", "name": "Železný důl", "resource": "steel", "size": { "width": 2, "height": 2 }, "amount": 1500, "on_depleted": "remain" },
+    { "id": "stone_quarry", "name": "Lom", "resource": "stone", "size": { "width": 2, "height": 2 }, "amount": 1500, "on_depleted": "remain" },
+    { "id": "tree", "name": "Strom", "resource": "wood", "size": { "width": 1, "height": 1 }, "amount": 100, "on_depleted": "remove" }
+  ]
+}

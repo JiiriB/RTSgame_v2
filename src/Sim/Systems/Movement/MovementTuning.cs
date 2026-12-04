@@ -82,6 +82,13 @@ namespace Rts.Sim.Systems.Movement
         public static readonly Fix GiveUpRadius = Fix.FromInt(4);
 
         /// <summary>
+        /// Zástup v úzkém průchodu: po kolika krocích, kdy dvě jednotky stejného
+        /// rozkazu stojí a každá má tu druhou „před sebou“, se vzájemné čekání
+        /// rozsekne podle EntityId (10 s – stejně jako pojistka návratu 4.9).
+        /// </summary>
+        public const int MutualQueueBreakTicks = 100;
+
+        /// <summary>
         /// Jednotka je u cíle „zablokovaná“, když se k němu za krok přiblížila
         /// o méně než 1/4 své rychlosti (pravidlo příchodu u okraje shluku).
         /// </summary>

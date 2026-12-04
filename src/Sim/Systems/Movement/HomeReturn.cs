@@ -122,7 +122,7 @@ namespace Rts.Sim.Systems.Movement
                 ? entity.Home
                 : position + toHome.Normalized() * speed;
             bool air = navigation.IsAirLayer(entity.MovementIndex);
-            FixVec2 moved = TerrainCollision.Move(world.Map, entity.MovementIndex, air, position, desired);
+            FixVec2 moved = TerrainCollision.Move(world.Map, world.Obstacles.Tiles, entity.MovementIndex, air, position, desired);
 
             // Přímou cestu domů zastavil terén (jednotku vytlačili za roh skály):
             // jít po cestě A* na její další dlaždici. Cesta se neukládá – počítá
@@ -132,7 +132,7 @@ namespace Rts.Sim.Systems.Movement
             if (!air && Separation.RawLengthSquared(moved - position) * MovementTuning.BlockedProgressDivisor * MovementTuning.BlockedProgressDivisor < Separation.RawLengthSquared(desired - position))
             {
                 TileCoord start = TileCoord.FromPosition(position);
-                PathResult path = navigation.Pathfinder.FindPath(entity.MovementIndex, start, TileCoord.FromPosition(entity.Home));
+                PathResult path = navigation.Pathfinder.FindPath(entity.MovementIndex, start, TileCoord.FromPosition(entity.Home), world.KnownObstacles(world.TeamOf(entity.OwnerId)));
                 if (path.Found && path.Waypoints.Count > 1)
                 {
                     FixVec2 toWaypoint = path.Waypoints[1].Center - position;
@@ -141,7 +141,7 @@ namespace Rts.Sim.Systems.Movement
                         desired = Separation.RawLengthSquared(toWaypoint) <= speed.Raw * speed.Raw
                             ? path.Waypoints[1].Center
                             : position + toWaypoint.Normalized() * speed;
-                        moved = TerrainCollision.Move(world.Map, entity.MovementIndex, air, position, desired);
+                        moved = TerrainCollision.Move(world.Map, world.Obstacles.Tiles, entity.MovementIndex, air, position, desired);
                         toHome = toWaypoint;
                     }
                 }

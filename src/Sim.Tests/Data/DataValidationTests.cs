@@ -43,6 +43,19 @@ namespace Rts.Sim.Tests.Data
             data.AssertError(ElfArcher, "move_speed", "zlomek");
         }
 
+        /// <summary>
+        /// Dohled musí být větší než kolizní poloměr (CLAUDE.md, „Mlha války“):
+        /// jinak by jednotka mohla narazit do překážky, kterou její tým ještě
+        /// nevidí, a hledání cesty by o ní nevědělo.
+        /// </summary>
+        [Fact]
+        public void SightRangeNotAboveCollisionRadius_IsRejected()
+        {
+            using var data = new DataFixture();
+            data.Edit(ElfArcher, unit => unit["sight_range"] = "1/4");
+            data.AssertError(ElfArcher, "sight_range", "collision_radius");
+        }
+
         /// <summary>Desetinné číslo je chyba i v celočíselném poli.</summary>
         [Fact]
         public void DecimalNumberInIntegerField_IsRejected()

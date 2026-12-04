@@ -85,11 +85,13 @@ namespace Rts.Sim.Systems.Movement
                 }
 
                 // Společný cíl: zadaný bod, nebo nejbližší dosažitelné místo
-                // v oblasti referenční jednotky (první podle ID).
+                // v oblasti referenční jednotky (první podle ID) – podle znalosti
+                // týmu (cíl na známé překážce se posune vedle ní).
+                int[] known = world.KnownObstacles(world.TeamOf(sameMovement[0].OwnerId));
                 int region = map.Regions.GetRegion(movementIndex, TileCoord.FromPosition(sameMovement[0].Position));
                 FixVec2 center = target;
                 if (region != ReachabilityRegions.NoRegion
-                    && GoalResolver.TryResolve(map, movementIndex, region, requestedTile, out TileCoord resolved))
+                    && GoalResolver.TryResolve(map, known, movementIndex, region, requestedTile, out TileCoord resolved))
                 {
                     center = FinalPoint(target, requestedTile, resolved);
                 }
@@ -160,13 +162,15 @@ namespace Rts.Sim.Systems.Movement
                 unitTiles[i] = TileCoord.FromPosition(units[i].Position);
             }
 
-            FlowField? field = pathfinder.BuildFlowField(movementIndex, requestedTile, unitTiles);
+            // Pole podle znalosti týmu – pathfinder neví víc než hráč.
+            int team = world.TeamOf(units[0].OwnerId);
+            FlowField? field = pathfinder.BuildFlowField(movementIndex, requestedTile, unitTiles, world.KnownObstacles(team));
             if (field == null)
             {
                 return false;
             }
 
-            MoveGroup group = world.AddMoveGroup(movementIndex, requestedTile, field);
+            MoveGroup group = world.AddMoveGroup(movementIndex, team, requestedTile, field);
             for (int i = 0; i < units.Count; i++)
             {
                 Entity unit = units[i];
@@ -191,7 +195,7 @@ namespace Rts.Sim.Systems.Movement
         {
             TileCoord start = TileCoord.FromPosition(unit.Position);
             TileCoord pointTile = TileCoord.FromPosition(point);
-            PathResult result = world.Navigation.Pathfinder.FindPath(unit.MovementIndex, start, pointTile);
+            PathResult result = world.Navigation.Pathfinder.FindPath(unit.MovementIndex, start, pointTile, world.KnownObstacles(world.TeamOf(unit.OwnerId)));
             if (!result.Found)
             {
                 unit.Stop();

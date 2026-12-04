@@ -58,7 +58,8 @@ namespace Rts.Sim.GameWorld
             byte[] terrain,
             IReadOnlyList<TileCoord> startPositions,
             IReadOnlyList<MapDeposit> deposits,
-            MovementRules movement)
+            MovementRules movement,
+            IReadOnlyList<DepositTypeDef> depositTypes)
         {
             if (!IsValidSide(width) || !IsValidSide(height))
             {
@@ -77,6 +78,7 @@ namespace Rts.Sim.GameWorld
             StartPositions = startPositions;
             Deposits = deposits;
             Movement = movement;
+            DepositTypes = depositTypes;
 
             // Odvozená data: spočítají se vždy znovu ze stejného vstupu,
             // proto se nikam neukládají (CLAUDE.md, sekce 2).
@@ -109,6 +111,26 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>Počáteční ložiska v pořadí ze souboru mapy.</summary>
         public IReadOnlyList<MapDeposit> Deposits { get; }
+
+        /// <summary>
+        /// Typy ložisek z herních dat (seřazené podle id). Mapa je nese kvůli
+        /// snapshotu: ložisko se ukládá jen s id typu a při načtení se typ najde tady.
+        /// </summary>
+        public IReadOnlyList<DepositTypeDef> DepositTypes { get; }
+
+        /// <summary>Najde typ ložiska podle id, nebo null.</summary>
+        public DepositTypeDef? FindDepositType(string id)
+        {
+            foreach (DepositTypeDef type in DepositTypes)
+            {
+                if (string.Equals(type.Id, id, StringComparison.Ordinal))
+                {
+                    return type;
+                }
+            }
+
+            return null;
+        }
 
         /// <summary>Pravidla pohybu, podle kterých se terén vykládá.</summary>
         public MovementRules Movement { get; }
@@ -221,9 +243,9 @@ namespace Rts.Sim.GameWorld
             hasher.Add(Deposits.Count);
             foreach (MapDeposit deposit in Deposits)
             {
-                hasher.Add(deposit.ResourceId);
-                hasher.Add(deposit.Tile.X);
-                hasher.Add(deposit.Tile.Y);
+                hasher.Add(deposit.Type.Id);
+                hasher.Add(deposit.Origin.X);
+                hasher.Add(deposit.Origin.Y);
                 hasher.Add(deposit.Amount);
             }
 

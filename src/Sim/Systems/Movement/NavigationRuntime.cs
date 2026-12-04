@@ -109,6 +109,15 @@ namespace Rts.Sim.Systems.Movement
         /// <summary>Fronta pro šíření příznaku čekání (znovu použitá).</summary>
         public List<int> WaitingQueue { get; } = new List<int>();
 
+        /// <summary>Dlaždice, na kterých se v posledním sladění změnila znalost týmu (znovu použitý seznam).</summary>
+        public List<int> ChangedTiles { get; } = new List<int>();
+
+        /// <summary>
+        /// Značky „dlaždice se změnila“ pro rychlý dotaz při přeplánování
+        /// (velikost mapy; po použití se vždy vynulují jen nastavené položky).
+        /// </summary>
+        public bool[] ChangedMarks { get; private set; } = Array.Empty<bool>();
+
         /// <summary>Pomocný seznam blokujících jednotek (znovu použitý, aby se nealokovalo).</summary>
         public List<int> Blockers { get; } = new List<int>();
 
@@ -265,17 +274,39 @@ namespace Rts.Sim.Systems.Movement
         }
 
         /// <summary>
-        /// Flow field skupiny – z cache, nebo (po načtení hry) znovu spočítaný.
+        /// Flow field skupiny – z cache, nebo (po načtení hry) znovu spočítaný
+        /// podle znalosti týmu skupiny <paramref name="knownObstacles"/>.
         /// </summary>
-        public FlowField GetFlowField(MoveGroup group)
+        /// <remarks>
+        /// DETERMINISMUS: pole v cache je vždy shodné s polem spočítaným znovu
+        /// z aktuálního stavu (skupina + znalost týmu) – změna znalosti
+        /// v dosahu pole ho hned přepočítá (<see cref="KnowledgeReplanner"/>),
+        /// změna mimo dosah výsledek ovlivnit nemůže.
+        /// </remarks>
+        public FlowField GetFlowField(MoveGroup group, int[] knownObstacles)
         {
             if (!flowFields.TryGetValue(group.Id, out FlowField? field))
             {
-                field = Pathfinder.RebuildFlowField(group.MovementIndex, group.RequestedGoal, group.Goal, group.CostLimit);
+                field = Pathfinder.RebuildFlowField(group.MovementIndex, group.RequestedGoal, group.Goal, group.CostLimit, knownObstacles);
                 flowFields[group.Id] = field;
             }
 
             return field;
+        }
+
+        /// <summary>Je flow field skupiny v cache?</summary>
+        public bool HasFlowField(int groupId) => flowFields.ContainsKey(groupId);
+
+        /// <summary>Připraví značky změněných dlaždic pro mapu.</summary>
+        public bool[] EnsureChangedMarks()
+        {
+            int tiles = Map.Width * Map.Height;
+            if (ChangedMarks.Length != tiles)
+            {
+                ChangedMarks = new bool[tiles];
+            }
+
+            return ChangedMarks;
         }
 
         /// <summary>Zapomene flow field zrušené skupiny (uvolní paměť).</summary>

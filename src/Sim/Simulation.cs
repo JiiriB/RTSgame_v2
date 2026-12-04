@@ -137,8 +137,10 @@ namespace Rts.Sim
 
             ExecuteCommands(SortByPlayer(commands));
 
-            // DETERMINISMUS: systémy běží vždy ve stejném pořadí.
+            // DETERMINISMUS: systémy běží vždy ve stejném pořadí. Viditelnost
+            // až po pohybu: tým vidí z nových pozic a přeplánuje v tomtéž kroku.
             MovementSystem.Step(World);
+            VisionSystem.Step(World);
 
             World.CurrentTick = checked(tick + 1);
         }

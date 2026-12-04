@@ -59,8 +59,10 @@ namespace Rts.Sim.GameWorld
         /// Verze 5: týmy hráčů a stanoviště jednotek (úkol 3.4).
         /// Verze 6: dávání přednosti (pravidlo B) a trpělivost příchodu (úkol 3.5).
         /// Verze 7: cílová místa přidělovaná až u cíle (3.6–3.10) a stáří stanoviště (4.9).
+        /// Verze 8: typy a velikost ložisek, dohled jednotek, tým skupiny pohybu,
+        /// mlha války – prozkoumané dlaždice a znalost týmů (úkol 3.6).
         /// </summary>
-        private const int SnapshotVersion = 7;
+        private const int SnapshotVersion = 8;
 
         private readonly List<Entity> entities = new List<Entity>();
         private readonly Dictionary<EntityId, Entity> byId = new Dictionary<EntityId, Entity>();
@@ -74,6 +76,12 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>Číslo, které dostane příští rozkaz k pohybu nebo skupina pohybu.</summary>
         private int nextMoveOrderId = 1;
+
+        /// <summary>Skutečné překážky na dlaždicích (odvozené z ložisek).</summary>
+        private readonly ObstacleLayer obstacles;
+
+        /// <summary>Mlha války a znalost týmů.</summary>
+        private readonly FogOfWar fog;
 
         /// <summary>Odvozená data pohybu – vytvoří se až při prvním použití (viz <see cref="Navigation"/>).</summary>
         private NavigationRuntime? navigation;
@@ -133,9 +141,17 @@ namespace Rts.Sim.GameWorld
                 teams[player] = playerTeams[player];
             }
 
-            foreach (MapDeposit deposit in map.Deposits)
+            foreach (MapDeposit mapDeposit in map.Deposits)
             {
-                AddDeposit(new ResourceDeposit(AllocateId(), deposit.ResourceId, deposit.Tile, deposit.Amount));
+                var deposit = new ResourceDeposit(AllocateId(), mapDeposit.Type, mapDeposit.Origin, mapDeposit.Amount);
+                AddDeposit(deposit);
+
+                // Počáteční stav mapy znají všechny týmy (rozhodnutí úkolu 3.6) –
+                // v mlze je neznámá jen ZMĚNA, ne to, co na mapě bylo od začátku.
+                for (int team = 0; team < FogOfWar.TeamCount; team++)
+                {
+                    fog.GetKnowledge(team).AddInitial(deposit);
+                }
             }
         }
 
@@ -143,6 +159,8 @@ namespace Rts.Sim.GameWorld
         {
             Random = random;
             Map = map ?? throw new ArgumentNullException(nameof(map));
+            obstacles = new ObstacleLayer(map.Width, map.Height);
+            fog = new FogOfWar(map, obstacles);
         }
 
         /// <summary>
@@ -168,6 +186,28 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>Ložiska surovin seřazená vzestupně podle <see cref="EntityId"/>.</summary>
         public IReadOnlyList<ResourceDeposit> Deposits => deposits;
+
+        /// <summary>
+        /// Skutečné překážky na dlaždicích (ložiska, později budovy). Řídí se jimi
+        /// skutečné kolize; hledání cesty plánuje podle znalosti týmu (<see cref="Fog"/>).
+        /// </summary>
+        public ObstacleLayer Obstacles => obstacles;
+
+        /// <summary>Mlha války: viditelnost a znalost dynamické vrstvy po týmech.</summary>
+        public FogOfWar Fog => fog;
+
+        /// <summary>
+        /// Kolikrát se kvůli změně znalosti týmu přeplánovala cesta jednotky nebo
+        /// přepočítal flow field skupiny. Diagnostika pro testy a měření – není
+        /// to stav hry (není v hashi ani ve snapshotu).
+        /// </summary>
+        public int KnowledgeReplanCount { get; internal set; }
+
+        /// <summary>
+        /// Známé překážky týmu jako pole „ID objektu na dlaždici“ – vstup pro
+        /// hledání cesty (pathfinder neví víc než hráč).
+        /// </summary>
+        internal int[] KnownObstacles(int team) => fog.GetKnowledge(team).KnownAt;
 
         /// <summary>True pro platné číslo hráče (i týmu): 0 až <see cref="GameWorld.Map.MaxPlayers"/> − 1.</summary>
         public static bool IsValidPlayer(int playerId) => playerId >= 0 && playerId < GameWorld.Map.MaxPlayers;
@@ -211,6 +251,27 @@ namespace Rts.Sim.GameWorld
         /// </exception>
         public Entity CreateEntity(int ownerId, FixVec2 position, Fix moveSpeed, int movementIndex, Fix collisionRadius)
         {
+            return CreateEntity(ownerId, position, moveSpeed, movementIndex, collisionRadius, Fix.Zero);
+        }
+
+        /// <summary>
+        /// Vytvoří novou entitu s dohledem <paramref name="sightRange"/> (mlha války).
+        /// </summary>
+        /// <param name="ownerId">Hráč, kterému entita patří.</param>
+        /// <param name="position">Počáteční pozice v dlaždicích.</param>
+        /// <param name="moveSpeed">Rychlost v dlaždicích za krok.</param>
+        /// <param name="movementIndex">Způsob pohybu.</param>
+        /// <param name="collisionRadius">Poloměr kolize v dlaždicích.</param>
+        /// <param name="sightRange">Dohled v dlaždicích (0 = vidí jen svou dlaždici).</param>
+        /// <returns>Nově vytvořená entita.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">Pro neplatné hodnoty nebo pozici na neprůchozí dlaždici či překážce.</exception>
+        public Entity CreateEntity(int ownerId, FixVec2 position, Fix moveSpeed, int movementIndex, Fix collisionRadius, Fix sightRange)
+        {
+            if (sightRange < Fix.Zero || sightRange > DataLimits.MaxDistance)
+            {
+                throw new ArgumentOutOfRangeException(nameof(sightRange), "Dohled je mimo povolený rozsah.");
+            }
+
             if (!IsValidPlayer(ownerId))
             {
                 throw new ArgumentOutOfRangeException(nameof(ownerId), "Neplatné číslo hráče " + ownerId + ".");
@@ -242,7 +303,12 @@ namespace Rts.Sim.GameWorld
                 throw new ArgumentOutOfRangeException(nameof(position), "Dlaždice " + tile + " je pro tento způsob pohybu neprůchozí.");
             }
 
-            var entity = new Entity(AllocateId(), ownerId, position, moveSpeed, movementIndex, collisionRadius);
+            if (Map.Movement.MovementTypes[movementIndex].UsesPathfinding && obstacles.IsBlocked(tile))
+            {
+                throw new ArgumentOutOfRangeException(nameof(position), "Na dlaždici " + tile + " stojí překážka.");
+            }
+
+            var entity = new Entity(AllocateId(), ownerId, position, moveSpeed, movementIndex, collisionRadius, sightRange);
             Add(entity);
             return entity;
         }
@@ -268,7 +334,84 @@ namespace Rts.Sim.GameWorld
                 throw new ArgumentException("Způsob pohybu \"" + unit.MovementType + "\" jednotky " + unit.Id + " neexistuje.", nameof(unit));
             }
 
-            return CreateEntity(ownerId, position, unit.MoveSpeed, movementIndex, unit.CollisionRadius);
+            return CreateEntity(ownerId, position, unit.MoveSpeed, movementIndex, unit.CollisionRadius, unit.SightRange);
+        }
+
+        /// <summary>
+        /// Vytvoří ložisko typu <paramref name="type"/> s levým horním rohem
+        /// <paramref name="origin"/> a plnou zásobou z typu. Je to změna dynamické
+        /// vrstvy: týmy, které místo právě vidí, ji poznají hned, ostatní až ve
+        /// chvíli, kdy místo uvidí (CLAUDE.md, „Mlha války a znalost týmu“).
+        /// </summary>
+        /// <remarks>
+        /// Slouží i jako „testovací blokující objekt“ (úkol 3.6), dokud nejsou
+        /// budovy. Jako <see cref="CreateEntity(int, FixVec2, Fix, int, Fix)"/> ho
+        /// volají systémy simulace, příprava zápasu a testy – ne prezentace.
+        /// Stanoviště jednotek, která by skončila pod ložiskem, se zapomenou
+        /// (jednotka zůstane stát, kde je) – PROVIZORNÍ, budovy (4.2) je mají
+        /// nahradit nejbližším volným místem.
+        /// </remarks>
+        /// <returns>Nové ložisko.</returns>
+        /// <exception cref="ArgumentException">
+        /// Když ložisko přesahuje mapu, překrývá se s jiným objektem nebo by
+        /// zakrylo pozemní, vodní či hybridní jednotku (ta by v něm uvízla).
+        /// </exception>
+        public ResourceDeposit CreateDeposit(DepositTypeDef type, TileCoord origin)
+        {
+            if (type == null)
+            {
+                throw new ArgumentNullException(nameof(type));
+            }
+
+            if (Map.FindDepositType(type.Id) != type)
+            {
+                throw new ArgumentException("Typ ložiska \"" + type.Id + "\" nepatří k datům mapy.", nameof(type));
+            }
+
+            if (!obstacles.IsFree(origin, type.Width, type.Height))
+            {
+                throw new ArgumentException("Ložisko na " + origin + " přesahuje mapu nebo se překrývá s jiným objektem.", nameof(origin));
+            }
+
+            var deposit = new ResourceDeposit(AllocateId(), type, origin, type.Amount);
+            foreach (Entity entity in entities)
+            {
+                if (Map.Movement.MovementTypes[entity.MovementIndex].UsesPathfinding && deposit.Covers(TileCoord.FromPosition(entity.Position)))
+                {
+                    throw new ArgumentException("Ložisko na " + origin + " by zakrylo jednotku " + entity.Id + ".", nameof(origin));
+                }
+            }
+
+            foreach (Entity entity in entities)
+            {
+                if (entity.HasHome && deposit.Covers(TileCoord.FromPosition(entity.Home)))
+                {
+                    entity.ClearHome();
+                }
+            }
+
+            AddDeposit(deposit);
+            Systems.VisionSystem.OnRealityChanged(this, deposit.Origin, deposit.Width, deposit.Height);
+            return deposit;
+        }
+
+        /// <summary>
+        /// Odstraní ložisko z mapy a uvolní jeho dlaždice (vytěžený strom
+        /// s <c>on_depleted: remove</c>, testovací objekt). Týmy, které místo
+        /// nevidí, si ložisko pamatují dál a obcházejí ho, dokud místo neuvidí.
+        /// </summary>
+        /// <exception cref="ArgumentException">Když ložisko neexistuje.</exception>
+        public void RemoveDeposit(EntityId id)
+        {
+            if (!depositsById.TryGetValue(id, out ResourceDeposit? deposit))
+            {
+                throw new ArgumentException("Ložisko " + id + " neexistuje.", nameof(id));
+            }
+
+            deposits.Remove(deposit);
+            depositsById.Remove(id);
+            obstacles.Clear(deposit.Origin, deposit.Width, deposit.Height);
+            Systems.VisionSystem.OnRealityChanged(this, deposit.Origin, deposit.Width, deposit.Height);
         }
 
         /// <summary>Skupiny pohybu se společným flow fieldem, seřazené vzestupně podle čísla.</summary>
@@ -304,9 +447,9 @@ namespace Rts.Sim.GameWorld
         /// <summary>
         /// Vytvoří skupinu pohybu s už spočítaným flow fieldem (ten jde do cache).
         /// </summary>
-        internal MoveGroup AddMoveGroup(int movementIndex, TileCoord requestedGoal, FlowField field)
+        internal MoveGroup AddMoveGroup(int movementIndex, int team, TileCoord requestedGoal, FlowField field)
         {
-            var group = new MoveGroup(AllocateMoveOrderId(), movementIndex, requestedGoal, field.Goal, field.CostLimit);
+            var group = new MoveGroup(AllocateMoveOrderId(), movementIndex, team, requestedGoal, field.Goal, field.CostLimit);
             AddMoveGroupToStores(group);
             Navigation.StoreFlowField(group.Id, field);
             return group;
@@ -434,6 +577,8 @@ namespace Rts.Sim.GameWorld
                 deposit.AddToHash(ref hasher);
             }
 
+            // Mlha války: prozkoumané dlaždice a znalost týmů (úkol 3.6).
+            fog.AddToHash(ref hasher);
             return hasher.Value;
         }
 
@@ -483,6 +628,8 @@ namespace Rts.Sim.GameWorld
             {
                 deposit.WriteTo(writer);
             }
+
+            fog.WriteTo(writer);
         }
 
         /// <summary>
@@ -610,10 +757,16 @@ namespace Rts.Sim.GameWorld
                     throw new InvalidDataException("Snapshot má ložiska v neplatném pořadí.");
                 }
 
+                if (!world.obstacles.IsFree(deposit.Origin, deposit.Width, deposit.Height))
+                {
+                    throw new InvalidDataException("Snapshot má překrývající se ložiska.");
+                }
+
                 world.AddDeposit(deposit);
                 previous = deposit.Id;
             }
 
+            world.fog.ReadFrom(reader, map);
             return world;
         }
 
@@ -660,11 +813,16 @@ namespace Rts.Sim.GameWorld
             moveGroupsById.Add(group.Id, group);
         }
 
-        /// <summary>Přidá ložisko do obou úložišť (seznam i slovník).</summary>
+        /// <summary>
+        /// Přidá ložisko do obou úložišť (seznam i slovník) a zapíše jeho dlaždice
+        /// do vrstvy skutečných překážek. Nové ID je vždy nejvyšší, takže
+        /// přidání na konec zachová seřazení.
+        /// </summary>
         private void AddDeposit(ResourceDeposit deposit)
         {
             deposits.Add(deposit);
             depositsById.Add(deposit.Id, deposit);
+            obstacles.Place(deposit.Id.Value, deposit.Origin, deposit.Width, deposit.Height);
         }
     }
 }

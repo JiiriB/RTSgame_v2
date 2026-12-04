@@ -6,7 +6,7 @@ namespace Rts.Sim.Systems.Pathfinding
 {
     /// <summary>
     /// Vstupní bod hledání cesty pro jednu mapu: A* pro jednotlivce
-    /// (<see cref="FindPath"/>), flow field pro skupinu se stejným cílem
+    /// (<see cref="FindPath(int, TileCoord, TileCoord)"/>), flow field pro skupinu se stejným cílem
     /// (<see cref="BuildFlowField(int, TileCoord, IReadOnlyList{TileCoord})"/>). Rozhoduje podle způsobu pohybu:
     /// ground / naval / hybrid hledají cestu, air letí přímo.
     /// </summary>
@@ -29,7 +29,13 @@ namespace Rts.Sim.Systems.Pathfinding
     /// každém počítači. Patří světu (jedna instance v odvozených datech pohybu
     /// <c>NavigationRuntime</c>); NESDÍLET
     /// mezi vlákny ani mezi souběžně běžícími simulacemi (pomocná pole A* a flow fieldu).
-    /// Budovy (úkol 4.2) zatím neblokují.
+    /// </para>
+    /// <para>
+    /// Dynamické překážky (ložiska, budovy): hra volá interní přetížení se
+    /// ZNALOSTÍ týmu (<c>blocked</c>) – pathfinder neví víc než hráč
+    /// (CLAUDE.md, „Mlha války a znalost týmu“), takže tvar trasy neprozradí
+    /// nic, co tým neviděl. Veřejná přetížení bez znalosti plánují jen podle
+    /// terénu (testy, nástroje).
     /// </para>
     /// </remarks>
     public sealed class Pathfinder
@@ -67,6 +73,20 @@ namespace Rts.Sim.Systems.Pathfinding
         /// <exception cref="ArgumentOutOfRangeException">Pro start nebo cíl mimo mapu.</exception>
         public PathResult FindPath(int movementIndex, TileCoord start, TileCoord goal)
         {
+            return FindPath(movementIndex, start, goal, null);
+        }
+
+        /// <summary>
+        /// Najde cestu podle znalosti týmu: známé překážky jsou neprůchozí; cíl
+        /// na překážce nebo odříznutý překážkami se nahradí nejbližším
+        /// dosažitelným místem.
+        /// </summary>
+        /// <param name="movementIndex">Index způsobu pohybu.</param>
+        /// <param name="start">Dlaždice, na které jednotka stojí.</param>
+        /// <param name="goal">Požadovaný cíl.</param>
+        /// <param name="blocked">Známé překážky týmu (ID objektu na dlaždici), nebo null.</param>
+        internal PathResult FindPath(int movementIndex, TileCoord start, TileCoord goal, int[]? blocked)
+        {
             EnsureInside(start, nameof(start));
             EnsureInside(goal, nameof(goal));
 
@@ -78,21 +98,22 @@ namespace Rts.Sim.Systems.Pathfinding
 
             int region = map.Regions.GetRegion(movementIndex, start);
             if (region == ReachabilityRegions.NoRegion
-                || !GoalResolver.TryResolve(map, movementIndex, region, goal, out TileCoord resolved))
+                || !GoalResolver.TryResolve(map, blocked, movementIndex, region, goal, out TileCoord resolved))
             {
                 return PathResult.NotFound(goal);
             }
 
-            TileCoord[]? waypoints = search.Find(movementIndex, start, resolved, out long cost);
+            TileCoord[]? waypoints = search.Find(movementIndex, start, resolved, blocked, out long cost, out TileCoord reached);
 
-            // Start i cíl jsou ve stejné oblasti, takže cesta existovat MUSÍ.
+            // Start i cíl jsou ve stejné oblasti, takže bez překážek cesta existovat
+            // MUSÍ (s překážkami A* vrátí nejbližší dosažitelné místo).
             // Kdyby ne, je chyba v oblastech nebo v grafu – nahlas, ne potichu.
             if (waypoints == null)
             {
                 throw new InvalidOperationException("A* nenašel cestu " + start + " → " + resolved + " uvnitř jedné oblasti.");
             }
 
-            return PathResult.GridPath(goal, resolved, waypoints, cost);
+            return PathResult.GridPath(goal, reached, waypoints, cost);
         }
 
         /// <summary>
@@ -111,6 +132,18 @@ namespace Rts.Sim.Systems.Pathfinding
         /// <exception cref="InvalidOperationException">Pro způsob pohybu bez hledání cesty (air).</exception>
         public FlowField? BuildFlowField(int movementIndex, TileCoord goal, IReadOnlyList<TileCoord> unitTiles)
         {
+            return BuildFlowField(movementIndex, goal, unitTiles, null);
+        }
+
+        /// <summary>
+        /// Flow field pro skupinu podle znalosti týmu (známé překážky neprůchozí).
+        /// </summary>
+        /// <param name="movementIndex">Způsob pohybu skupiny.</param>
+        /// <param name="goal">Požadovaný cíl.</param>
+        /// <param name="unitTiles">Dlaždice jednotek skupiny, první je referenční.</param>
+        /// <param name="blocked">Známé překážky týmu, nebo null.</param>
+        internal FlowField? BuildFlowField(int movementIndex, TileCoord goal, IReadOnlyList<TileCoord> unitTiles, int[]? blocked)
+        {
             if (unitTiles == null || unitTiles.Count == 0)
             {
                 throw new ArgumentException("Skupina musí mít aspoň jednu jednotku.", nameof(unitTiles));
@@ -121,7 +154,7 @@ namespace Rts.Sim.Systems.Pathfinding
                 EnsureInside(tile, nameof(unitTiles));
             }
 
-            return Build(movementIndex, goal, unitTiles[0], unitTiles);
+            return Build(movementIndex, goal, unitTiles[0], unitTiles, blocked);
         }
 
         /// <summary>
@@ -137,7 +170,7 @@ namespace Rts.Sim.Systems.Pathfinding
         public FlowField? BuildFlowField(int movementIndex, TileCoord goal, TileCoord referenceStart)
         {
             EnsureInside(referenceStart, nameof(referenceStart));
-            return Build(movementIndex, goal, referenceStart, Array.Empty<TileCoord>());
+            return Build(movementIndex, goal, referenceStart, Array.Empty<TileCoord>(), null);
         }
 
         /// <summary>
@@ -150,13 +183,18 @@ namespace Rts.Sim.Systems.Pathfinding
         /// <param name="requestedGoal">Cíl zadaný hráčem.</param>
         /// <param name="goal">Skutečný (dosažitelný, průchozí) cíl pole.</param>
         /// <param name="costLimit">Limit ceny z <see cref="FlowField.CostLimit"/>.</param>
-        internal FlowField RebuildFlowField(int movementIndex, TileCoord requestedGoal, TileCoord goal, long costLimit)
+        /// <param name="blocked">
+        /// Známé překážky týmu skupiny – AKTUÁLNÍ znalost. Pole se proto musí
+        /// přepočítat hned, jak se znalost v jeho okolí změní (viz
+        /// <c>KnowledgeReplanner</c>); jinak by po načtení hry vyšlo jinak.
+        /// </param>
+        internal FlowField RebuildFlowField(int movementIndex, TileCoord requestedGoal, TileCoord goal, long costLimit, int[]? blocked)
         {
-            return flowFields.Build(movementIndex, requestedGoal, goal, Array.Empty<TileCoord>(), costLimit);
+            return flowFields.Build(movementIndex, requestedGoal, goal, Array.Empty<TileCoord>(), costLimit, blocked);
         }
 
         /// <summary>Společná část obou variant: kontrola, vyřešení cíle, výpočet.</summary>
-        private FlowField? Build(int movementIndex, TileCoord goal, TileCoord referenceStart, IReadOnlyList<TileCoord> unitTiles)
+        private FlowField? Build(int movementIndex, TileCoord goal, TileCoord referenceStart, IReadOnlyList<TileCoord> unitTiles, int[]? blocked)
         {
             EnsureInside(goal, nameof(goal));
 
@@ -167,12 +205,12 @@ namespace Rts.Sim.Systems.Pathfinding
 
             int region = map.Regions.GetRegion(movementIndex, referenceStart);
             if (region == ReachabilityRegions.NoRegion
-                || !GoalResolver.TryResolve(map, movementIndex, region, goal, out TileCoord resolved))
+                || !GoalResolver.TryResolve(map, blocked, movementIndex, region, goal, out TileCoord resolved))
             {
                 return null;
             }
 
-            return flowFields.Build(movementIndex, goal, resolved, unitTiles, FlowField.NoLimit);
+            return flowFields.Build(movementIndex, goal, resolved, unitTiles, FlowField.NoLimit, blocked);
         }
 
         private void EnsureInside(TileCoord tile, string paramName)

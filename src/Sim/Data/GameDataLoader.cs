@@ -42,6 +42,9 @@ namespace Rts.Sim.Data
         /// <summary>Soubor s pravidly pohybu (typy terénu, způsoby pohybu, násobitele rychlosti).</summary>
         public const string MovementFile = "movement.json";
 
+        /// <summary>Soubor s typy ložisek surovin.</summary>
+        public const string DepositsFile = "deposits.json";
+
         /// <summary>Složka se schopnostmi.</summary>
         public const string AbilitiesDirectory = "abilities";
 
@@ -80,6 +83,8 @@ namespace Rts.Sim.Data
                 ?? new List<ResourceDef>();
             CombatRules? combat = ReadFile(dataDirectory, CombatFile, errors, CombatRules.Parse);
             MovementRules? movement = ReadFile(dataDirectory, MovementFile, errors, MovementRules.Parse);
+            List<DepositTypeDef> depositTypes = ReadFile(dataDirectory, DepositsFile, errors, ParseDepositTypes)
+                ?? new List<DepositTypeDef>();
 
             var abilities = new List<AbilityDef>();
             string abilitiesPath = Path.Combine(dataDirectory, AbilitiesDirectory);
@@ -104,10 +109,10 @@ namespace Rts.Sim.Data
             errors.ThrowIfAny();
 
             // --- Fáze 2: odkazy mezi soubory ---
-            GameDataValidator.Validate(resources, combat!, movement!, races, units, buildings, abilities, errors);
+            GameDataValidator.Validate(resources, combat!, movement!, depositTypes, races, units, buildings, abilities, errors);
             errors.ThrowIfAny();
 
-            return new GameData(resources, combat!, movement!, races, units, buildings, abilities);
+            return new GameData(resources, combat!, movement!, depositTypes, races, units, buildings, abilities);
         }
 
         private static void ReadRaces(
@@ -179,6 +184,18 @@ namespace Rts.Sim.Data
 
             reader.EnsureNoUnknownKeys();
             return resources;
+        }
+
+        private static List<DepositTypeDef> ParseDepositTypes(JsonObjectReader reader)
+        {
+            var types = new List<DepositTypeDef>();
+            foreach (JsonObjectReader item in reader.ReadObjectList("deposit_types"))
+            {
+                types.Add(DepositTypeDef.Parse(item));
+            }
+
+            reader.EnsureNoUnknownKeys();
+            return types;
         }
 
         /// <summary>

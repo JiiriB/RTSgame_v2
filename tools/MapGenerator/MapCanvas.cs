@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using Rts.Sim.Data;
 
 namespace Rts.Tools.MapGenerator
 {
@@ -164,23 +165,29 @@ namespace Rts.Tools.MapGenerator
         }
 
         /// <summary>
-        /// Přidá ložisko. Kontroluje, že leží na souši a že na dlaždici
-        /// ještě žádné není – chyba generátoru se tak ukáže hned.
+        /// Přidá ložisko typu <paramref name="type"/> s levým horním rohem (x, y).
+        /// Kontroluje, že CELÉ leží na souši a nepřekrývá jiné ložisko ani
+        /// start – chyba generátoru se tak ukáže hned.
         /// </summary>
-        public void AddDeposit(string resource, int x, int y, int amount)
+        public void AddDeposit(DepositTypeDef type, int x, int y)
         {
-            if (x < 0 || y < 0 || x >= Width || y >= Height || Get(x, y) != Land)
+            for (int ty = y; ty < y + type.Height; ty++)
             {
-                throw new InvalidOperationException("Ložisko " + resource + " na [" + x + ", " + y + "] neleží na souši.");
+                for (int tx = x; tx < x + type.Width; tx++)
+                {
+                    if (tx < 0 || ty < 0 || tx >= Width || ty >= Height || Get(tx, ty) != Land)
+                    {
+                        throw new InvalidOperationException("Ložisko " + type.Id + " na [" + x + ", " + y + "] neleží celé na souši.");
+                    }
+
+                    if (starts.ContainsValue((tx, ty)) || !depositTiles.Add((tx, ty)))
+                    {
+                        throw new InvalidOperationException("Ložisko " + type.Id + " na [" + x + ", " + y + "] se překrývá se startem nebo jiným ložiskem.");
+                    }
+                }
             }
 
-            if (!depositTiles.Add((x, y)))
-            {
-                throw new InvalidOperationException("Na [" + x + ", " + y + "] už ložisko je.");
-            }
-
-            depositLines.Add(resource + " " + x.ToString(CultureInfo.InvariantCulture) + " " + y.ToString(CultureInfo.InvariantCulture)
-                + " " + amount.ToString(CultureInfo.InvariantCulture));
+            depositLines.Add(type.Id + " " + x.ToString(CultureInfo.InvariantCulture) + " " + y.ToString(CultureInfo.InvariantCulture));
         }
 
         /// <summary>
@@ -210,7 +217,7 @@ namespace Rts.Tools.MapGenerator
                     .Append(start.Value.Y.ToString(CultureInfo.InvariantCulture)).Append('\n');
             }
 
-            text.Append("\n[deposits]\n# surovina x y množství\n");
+            text.Append("\n[deposits]\n# typ x y (levý horní roh; typy a množství v data/deposits.json)\n");
             foreach (string line in depositLines)
             {
                 text.Append(line).Append('\n');

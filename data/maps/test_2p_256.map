@@ -13,35 +13,79 @@ players = 2
 1 215 207
 
 [deposits]
-# surovina x y množství
-wealth 52 40 2500
-wealth 203 215 2500
-wealth 28 62 2500
-wealth 227 193 2500
-wood 58 56 1500
-wood 197 199 1500
-wood 24 36 1500
-wood 231 219 1500
-wood 46 68 1500
-wood 209 187 1500
-stone 62 36 1500
-stone 193 219 1500
-stone 32 26 1500
-stone 223 229 1500
-steel 20 52 1200
-steel 235 203 1200
-dragonglass 50 24 800
-dragonglass 205 231 800
-food 36 64 1200
-food 219 191 1200
-food 60 48 1200
-food 195 207 1200
-wealth 100 60 4000
-wealth 155 195 4000
-steel 104 72 2000
-steel 151 183 2000
-dragonglass 125 125 3000
-dragonglass 130 130 3000
+# typ x y (levý horní roh; typy a množství v data/deposits.json)
+gold_mine 52 40
+gold_mine 202 214
+gold_mine 28 62
+gold_mine 226 192
+tree 58 56
+tree 197 199
+tree 59 56
+tree 196 199
+tree 60 56
+tree 195 199
+tree 58 57
+tree 197 198
+tree 59 57
+tree 196 198
+tree 60 57
+tree 195 198
+tree 59 58
+tree 196 197
+tree 24 36
+tree 231 219
+tree 25 36
+tree 230 219
+tree 26 36
+tree 229 219
+tree 24 37
+tree 231 218
+tree 25 37
+tree 230 218
+tree 26 37
+tree 229 218
+tree 25 38
+tree 230 217
+tree 46 68
+tree 209 187
+tree 47 68
+tree 208 187
+tree 48 68
+tree 207 187
+tree 46 69
+tree 209 186
+tree 47 69
+tree 208 186
+tree 48 69
+tree 207 186
+tree 47 70
+tree 208 185
+stone_quarry 62 36
+stone_quarry 192 218
+stone_quarry 32 26
+stone_quarry 222 228
+steel_mine 20 52
+steel_mine 234 202
+dragonglass_vein 50 24
+dragonglass_vein 203 229
+berry_bush 36 64
+berry_bush 219 191
+berry_bush 38 64
+berry_bush 217 191
+berry_bush 37 66
+berry_bush 218 189
+berry_bush 60 48
+berry_bush 195 207
+berry_bush 62 48
+berry_bush 193 207
+berry_bush 61 50
+berry_bush 194 205
+gold_mine 100 60
+gold_mine 154 194
+steel_mine 104 72
+steel_mine 150 182
+dragonglass_vein 124 124
+dragonglass_vein 129 129
 
 [terrain]
 ......................................................................................................................................~~WWWWWW~~................................................................................................................

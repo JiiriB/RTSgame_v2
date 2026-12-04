@@ -19,105 +19,281 @@ players = 8
 7 397 114
 
 [deposits]
-# surovina x y množství
-wealth 442 262 2500
-wealth 446 244 2500
-wood 464 270 1500
-wood 466 246 1500
-wood 456 274 1500
-stone 438 254 1500
-stone 472 262 1500
-steel 460 238 1200
-dragonglass 452 236 800
-food 436 270 1200
-food 474 252 1200
-wealth 343 292 4000
-wealth 383 391 2500
-wealth 398 381 2500
-wood 393 413 1500
-wood 411 397 1500
-wood 384 410 1500
-stone 386 383 1500
-stone 404 413 1500
-steel 413 387 1200
-dragonglass 408 380 800
-food 373 393 1200
-food 413 407 1200
-wealth 292 343 4000
-wealth 250 442 2500
-wealth 268 446 2500
-wood 242 464 1500
-wood 266 466 1500
-wood 238 456 1500
-stone 258 438 1500
-stone 250 472 1500
-steel 274 460 1200
-dragonglass 276 452 800
-food 242 436 1200
-food 260 474 1200
-wealth 219 343 4000
-wealth 120 383 2500
-wealth 130 398 2500
-wood 98 393 1500
-wood 114 411 1500
-wood 101 384 1500
-stone 128 386 1500
-stone 98 404 1500
-steel 124 413 1200
-dragonglass 131 408 800
-food 118 373 1200
-food 104 413 1200
-wealth 168 292 4000
-wealth 70 250 2500
-wealth 66 268 2500
-wood 48 242 1500
-wood 46 266 1500
-wood 56 238 1500
-stone 74 258 1500
-stone 40 250 1500
-steel 52 274 1200
-dragonglass 60 276 800
-food 76 242 1200
-food 38 260 1200
-wealth 168 219 4000
-wealth 128 120 2500
-wealth 113 130 2500
-wood 118 98 1500
-wood 100 114 1500
-wood 127 101 1500
-stone 125 128 1500
-stone 107 98 1500
-steel 98 124 1200
-dragonglass 103 131 800
-food 138 118 1200
-food 98 104 1200
-wealth 219 168 4000
-wealth 261 70 2500
-wealth 243 66 2500
-wood 269 48 1500
-wood 245 46 1500
-wood 273 56 1500
-stone 253 74 1500
-stone 261 40 1500
-steel 237 52 1200
-dragonglass 235 60 800
-food 269 76 1200
-food 251 38 1200
-wealth 292 168 4000
-wealth 391 128 2500
-wealth 381 113 2500
-wood 413 118 1500
-wood 397 100 1500
-wood 410 127 1500
-stone 383 125 1500
-stone 413 107 1500
-steel 387 98 1200
-dragonglass 380 103 800
-food 393 138 1200
-food 407 98 1200
-wealth 343 219 4000
-dragonglass 252 252 3000
-dragonglass 259 259 3000
+# typ x y (levý horní roh; typy a množství v data/deposits.json)
+gold_mine 442 262
+gold_mine 446 244
+tree 464 270
+tree 465 270
+tree 466 270
+tree 464 271
+tree 465 271
+tree 466 271
+tree 465 272
+tree 466 246
+tree 467 246
+tree 468 246
+tree 466 247
+tree 467 247
+tree 468 247
+tree 467 248
+tree 456 274
+tree 457 274
+tree 458 274
+tree 456 275
+tree 457 275
+tree 458 275
+tree 457 276
+stone_quarry 438 254
+stone_quarry 472 262
+steel_mine 460 238
+dragonglass_vein 452 236
+berry_bush 436 270
+berry_bush 438 270
+berry_bush 437 272
+berry_bush 474 252
+berry_bush 476 252
+berry_bush 475 254
+gold_mine 343 292
+gold_mine 383 391
+gold_mine 398 381
+tree 393 413
+tree 394 413
+tree 395 413
+tree 393 414
+tree 394 414
+tree 395 414
+tree 394 415
+tree 411 397
+tree 412 397
+tree 413 397
+tree 411 398
+tree 412 398
+tree 413 398
+tree 412 399
+tree 384 410
+tree 385 410
+tree 386 410
+tree 384 411
+tree 385 411
+tree 386 411
+tree 385 412
+stone_quarry 386 383
+stone_quarry 404 413
+steel_mine 413 387
+dragonglass_vein 408 380
+berry_bush 373 393
+berry_bush 375 393
+berry_bush 374 395
+berry_bush 413 407
+berry_bush 415 407
+berry_bush 414 409
+gold_mine 292 343
+gold_mine 250 442
+gold_mine 268 446
+tree 242 464
+tree 243 464
+tree 244 464
+tree 242 465
+tree 243 465
+tree 244 465
+tree 243 466
+tree 266 466
+tree 267 466
+tree 268 466
+tree 266 467
+tree 267 467
+tree 268 467
+tree 267 468
+tree 238 456
+tree 239 456
+tree 240 456
+tree 238 457
+tree 239 457
+tree 240 457
+tree 239 458
+stone_quarry 258 438
+stone_quarry 250 472
+steel_mine 274 460
+dragonglass_vein 276 452
+berry_bush 242 436
+berry_bush 244 436
+berry_bush 243 438
+berry_bush 260 474
+berry_bush 262 474
+berry_bush 261 476
+gold_mine 219 343
+gold_mine 120 383
+gold_mine 130 398
+tree 98 393
+tree 99 393
+tree 100 393
+tree 98 394
+tree 99 394
+tree 100 394
+tree 99 395
+tree 114 411
+tree 115 411
+tree 116 411
+tree 114 412
+tree 115 412
+tree 116 412
+tree 115 413
+tree 101 384
+tree 102 384
+tree 103 384
+tree 101 385
+tree 102 385
+tree 103 385
+tree 102 386
+stone_quarry 128 386
+stone_quarry 98 404
+steel_mine 124 413
+dragonglass_vein 131 408
+berry_bush 118 373
+berry_bush 120 373
+berry_bush 119 375
+berry_bush 104 413
+berry_bush 106 413
+berry_bush 105 415
+gold_mine 168 292
+gold_mine 70 250
+gold_mine 66 268
+tree 48 242
+tree 49 242
+tree 50 242
+tree 48 243
+tree 49 243
+tree 50 243
+tree 49 244
+tree 46 266
+tree 47 266
+tree 48 266
+tree 46 267
+tree 47 267
+tree 48 267
+tree 47 268
+tree 56 238
+tree 57 238
+tree 58 238
+tree 56 239
+tree 57 239
+tree 58 239
+tree 57 240
+stone_quarry 74 258
+stone_quarry 40 250
+steel_mine 52 274
+dragonglass_vein 60 276
+berry_bush 76 242
+berry_bush 78 242
+berry_bush 77 244
+berry_bush 38 260
+berry_bush 40 260
+berry_bush 39 262
+gold_mine 168 219
+gold_mine 128 120
+gold_mine 113 130
+tree 118 98
+tree 119 98
+tree 120 98
+tree 118 99
+tree 119 99
+tree 120 99
+tree 119 100
+tree 100 114
+tree 101 114
+tree 102 114
+tree 100 115
+tree 101 115
+tree 102 115
+tree 101 116
+tree 127 101
+tree 128 101
+tree 129 101
+tree 127 102
+tree 128 102
+tree 129 102
+tree 128 103
+stone_quarry 125 128
+stone_quarry 107 98
+steel_mine 98 124
+dragonglass_vein 103 131
+berry_bush 138 118
+berry_bush 140 118
+berry_bush 139 120
+berry_bush 98 104
+berry_bush 100 104
+berry_bush 99 106
+gold_mine 219 168
+gold_mine 261 70
+gold_mine 243 66
+tree 269 48
+tree 270 48
+tree 271 48
+tree 269 49
+tree 270 49
+tree 271 49
+tree 270 50
+tree 245 46
+tree 246 46
+tree 247 46
+tree 245 47
+tree 246 47
+tree 247 47
+tree 246 48
+tree 273 56
+tree 274 56
+tree 275 56
+tree 273 57
+tree 274 57
+tree 275 57
+tree 274 58
+stone_quarry 253 74
+stone_quarry 261 40
+steel_mine 237 52
+dragonglass_vein 235 60
+berry_bush 269 76
+berry_bush 271 76
+berry_bush 270 78
+berry_bush 251 38
+berry_bush 253 38
+berry_bush 252 40
+gold_mine 292 168
+gold_mine 391 128
+gold_mine 381 113
+tree 413 118
+tree 414 118
+tree 415 118
+tree 413 119
+tree 414 119
+tree 415 119
+tree 414 120
+tree 397 100
+tree 398 100
+tree 399 100
+tree 397 101
+tree 398 101
+tree 399 101
+tree 398 102
+tree 410 127
+tree 411 127
+tree 412 127
+tree 410 128
+tree 411 128
+tree 412 128
+tree 411 129
+stone_quarry 383 125
+stone_quarry 413 107
+steel_mine 387 98
+dragonglass_vein 380 103
+berry_bush 393 138
+berry_bush 395 138
+berry_bush 394 140
+berry_bush 407 98
+berry_bush 409 98
+berry_bush 408 100
+gold_mine 343 219
+dragonglass_vein 251 251
+dragonglass_vein 259 259
 
 [terrain]
 ................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................

@@ -1,4 +1,5 @@
 using System;
+using Rts.Sim.Data;
 
 namespace Rts.Tools.MapGenerator
 {
@@ -45,26 +46,28 @@ namespace Rts.Tools.MapGenerator
         private const double ContestedRadius = 95;
 
         /// <summary>
-        /// Ložiska kolem základny jako (surovina, posun ven od středu, posun do boku, množství).
-        /// Posuny se pro každého hráče otočí podle jeho směru – všichni mají stejné rozložení.
+        /// Naleziště kolem základny jako (surovina, posun ven od středu, posun do boku).
+        /// Posuny se pro každého hráče otočí podle jeho směru – všichni mají stejné
+        /// rozložení. Typy ložisek a zásoby určuje <see cref="ResourceSites"/> a data.
         /// </summary>
-        private static readonly (string Resource, int Out, int Side, int Amount)[] BaseDeposits =
+        private static readonly (string Resource, int Out, int Side)[] BaseDeposits =
         {
-            ("wealth", -14, 6, 2500),
-            ("wealth", -10, -12, 2500),
-            ("wood", 8, 14, 1500),
-            ("wood", 10, -10, 1500),
-            ("wood", 0, 18, 1500),
-            ("stone", -18, -2, 1500),
-            ("stone", 16, 6, 1500),
-            ("steel", 4, -18, 1200),
-            ("dragonglass", -4, -20, 800),
-            ("food", -20, 14, 1200),
-            ("food", 18, -4, 1200),
+            ("wealth", -14, 6),
+            ("wealth", -10, -12),
+            ("wood", 8, 14),
+            ("wood", 10, -10),
+            ("wood", 0, 18),
+            ("stone", -18, -2),
+            ("stone", 16, 6),
+            ("steel", 4, -18),
+            ("dragonglass", -4, -20),
+            ("food", -20, 14),
+            ("food", 18, -4),
         };
 
         /// <summary>Vygeneruje mapu na plátno.</summary>
-        public static MapCanvas Build()
+        /// <param name="data">Herní data (typy ložisek).</param>
+        public static MapCanvas Build(GameData data)
         {
             var canvas = new MapCanvas(Size, Size);
 
@@ -121,21 +124,30 @@ namespace Rts.Tools.MapGenerator
 
                 double ox = Math.Cos(angle);
                 double oy = Math.Sin(angle);
-                foreach ((string resource, int outward, int side, int amount) in BaseDeposits)
+                foreach ((string resource, int outward, int side) in BaseDeposits)
                 {
                     // Posun v místní soustavě hráče: „ven“ = (ox, oy), „do boku“ = (−oy, ox).
                     int x = sx + (int)Math.Round(outward * ox - side * oy);
                     int y = sy + (int)Math.Round(outward * oy + side * ox);
-                    canvas.AddDeposit(resource, x, y, amount);
+                    AddSite(canvas, data, resource, x, y);
                 }
 
                 (int cx, int cy) = Polar(angle + Math.PI / Players, ContestedRadius);
-                canvas.AddDeposit("wealth", cx, cy, 4000);
+                AddSite(canvas, data, "wealth", cx, cy);
             }
 
-            canvas.AddDeposit("dragonglass", (int)Center - 4, (int)Center - 4, 3000);
-            canvas.AddDeposit("dragonglass", (int)Center + 3, (int)Center + 3, 3000);
+            AddSite(canvas, data, "dragonglass", (int)Center - 5, (int)Center - 5);
+            AddSite(canvas, data, "dragonglass", (int)Center + 3, (int)Center + 3);
             return canvas;
+        }
+
+        /// <summary>Přidá všechna ložiska naleziště suroviny s kotvou (x, y).</summary>
+        private static void AddSite(MapCanvas canvas, GameData data, string resource, int x, int y)
+        {
+            foreach ((DepositTypeDef type, int px, int py) in ResourceSites.For(data, resource, x, y))
+            {
+                canvas.AddDeposit(type, px, py);
+            }
         }
 
         /// <summary>

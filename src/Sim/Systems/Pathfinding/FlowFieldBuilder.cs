@@ -124,9 +124,15 @@ namespace Rts.Sim.Systems.Pathfinding
         /// <see cref="FlowField.NoLimit"/> = limit určí jednotky, resp. úplné pole,
         /// když žádné jednotky nejsou zadány.
         /// </param>
-        public FlowField Build(int movementIndex, TileCoord requestedGoal, TileCoord goal, IReadOnlyList<TileCoord> unitTiles, long knownLimit)
+        /// <param name="blocked">
+        /// Známé překážky týmu, nebo null. Dlaždice jednotky se známou překážkou
+        /// se ignoruje stejně jako neprůchozí terén (pole by se k ní nedostalo
+        /// a výpočet by zbytečně prošel celou oblast); taková jednotka dostane
+        /// záložní A*, který z překážky umí vyjít.
+        /// </param>
+        public FlowField Build(int movementIndex, TileCoord requestedGoal, TileCoord goal, IReadOnlyList<TileCoord> unitTiles, long knownLimit, int[]? blocked)
         {
-            var grid = new MovementGrid(map, costs, movementIndex);
+            var grid = new MovementGrid(map, costs, movementIndex, blocked);
             settled.Clear();
             open.Clear();
 
@@ -135,7 +141,7 @@ namespace Rts.Sim.Systems.Pathfinding
             int remaining = 0;
             foreach (TileCoord tile in unitTiles)
             {
-                if (!map.IsInside(tile) || !map.IsPassable(movementIndex, tile.X, tile.Y)
+                if (!map.IsInside(tile) || !grid.IsOpen(grid.IndexOf(tile))
                     || !map.Regions.AreConnected(movementIndex, tile, goal))
                 {
                     continue;

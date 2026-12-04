@@ -5,7 +5,8 @@ namespace Rts.Sim.Systems.Pathfinding
 {
     /// <summary>
     /// Náhrada nedosažitelného cíle: najde dlaždici v dané oblasti
-    /// dosažitelnosti, která je požadovanému cíli NEJBLÍŽ (vzdušnou čarou).
+    /// dosažitelnosti, která je požadovanému cíli NEJBLÍŽ (vzdušnou čarou)
+    /// a není na ní překážka, o které tým ví.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -22,6 +23,13 @@ namespace Rts.Sim.Systems.Pathfinding
     /// prstence r je dál než dlaždice na hraně prstence r+1.)
     /// </para>
     /// <para>
+    /// Oblasti dosažitelnosti jsou jen pro STATICKÝ terén (CLAUDE.md). Známé
+    /// překážky (ložiska, budovy) se tu jen přeskakují – „klik na strom“ tak
+    /// skončí na nejbližší volné dlaždici vedle něj. Zda je volná dlaždice
+    /// opravdu dosažitelná (není obklíčená budovami), řeší až A* svým
+    /// nejbližším dosažitelným místem (<see cref="AStarSearch"/>).
+    /// </para>
+    /// <para>
     /// VÝKON: závisí na velikosti mapy jen nepřímo – cena je úměrná ploše
     /// kolem cíle (≈ (2r)² dlaždic, r = vzdálenost k nejbližšímu dosažitelnému
     /// místu), typicky pár desítek dlaždic (cíl kousek za pobřežím).
@@ -33,11 +41,17 @@ namespace Rts.Sim.Systems.Pathfinding
         /// Najde nejbližší dlaždici k <paramref name="goal"/>, která patří do oblasti
         /// <paramref name="region"/> pro daný způsob pohybu.
         /// </summary>
-        /// <returns>True a nalezenou dlaždici; false, když oblast nemá žádnou dlaždici (nemělo by nastat).</returns>
-        public static bool TryResolve(Map map, int movementIndex, int region, TileCoord goal, out TileCoord resolved)
+        /// <param name="map">Mapa.</param>
+        /// <param name="blocked">Známé překážky týmu (ID objektu na dlaždici), nebo null.</param>
+        /// <param name="movementIndex">Způsob pohybu.</param>
+        /// <param name="region">Oblast dosažitelnosti jednotky.</param>
+        /// <param name="goal">Požadovaný cíl.</param>
+        /// <param name="resolved">Nalezená dlaždice.</param>
+        /// <returns>True a nalezenou dlaždici; false, když oblast nemá žádnou volnou dlaždici.</returns>
+        public static bool TryResolve(Map map, int[]? blocked, int movementIndex, int region, TileCoord goal, out TileCoord resolved)
         {
             ReachabilityRegions regions = map.Regions;
-            if (regions.GetRegion(movementIndex, goal) == region)
+            if (regions.GetRegion(movementIndex, goal) == region && !IsBlocked(map, blocked, goal.X, goal.Y))
             {
                 resolved = goal;
                 return true;
@@ -65,7 +79,7 @@ namespace Rts.Sim.Systems.Pathfinding
                     {
                         int x = goal.X + dx;
                         int y = goal.Y + dy;
-                        if (!map.IsInside(x, y) || regions.GetRegion(movementIndex, x, y) != region)
+                        if (!map.IsInside(x, y) || regions.GetRegion(movementIndex, x, y) != region || IsBlocked(map, blocked, x, y))
                         {
                             continue;
                         }
@@ -90,6 +104,12 @@ namespace Rts.Sim.Systems.Pathfinding
 
             resolved = new TileCoord(bestIndex % map.Width, bestIndex / map.Width);
             return true;
+        }
+
+        /// <summary>Stojí na dlaždici (uvnitř mapy) známá překážka?</summary>
+        private static bool IsBlocked(Map map, int[]? blocked, int x, int y)
+        {
+            return blocked != null && blocked[(y * map.Width) + x] != ObstacleLayer.Empty;
         }
     }
 }

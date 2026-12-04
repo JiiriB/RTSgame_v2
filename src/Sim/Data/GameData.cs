@@ -28,12 +28,14 @@ namespace Rts.Sim.Data
         private readonly Dictionary<string, UnitDef> unitsById;
         private readonly Dictionary<string, BuildingDef> buildingsById;
         private readonly Dictionary<string, AbilityDef> abilitiesById;
+        private readonly Dictionary<string, DepositTypeDef> depositTypesById;
 
         /// <summary>Sestaví data. Předpokládá, že validace prošla (id jsou jedinečná).</summary>
         internal GameData(
             IReadOnlyList<ResourceDef> resources,
             CombatRules combat,
             MovementRules movement,
+            List<DepositTypeDef> depositTypes,
             List<RaceDef> races,
             List<UnitDef> units,
             List<BuildingDef> buildings,
@@ -43,6 +45,9 @@ namespace Rts.Sim.Data
             units.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
             buildings.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
             abilities.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            depositTypes.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            DepositTypes = depositTypes;
+            depositTypesById = Index(depositTypes, d => d.Id);
 
             Resources = resources;
             Combat = combat;
@@ -68,6 +73,9 @@ namespace Rts.Sim.Data
         /// <summary>Pravidla pohybu (typy terénu, způsoby pohybu, násobitele rychlosti).</summary>
         public MovementRules Movement { get; }
 
+        /// <summary>Typy ložisek surovin seřazené podle id.</summary>
+        public IReadOnlyList<DepositTypeDef> DepositTypes { get; }
+
         /// <summary>Rasy seřazené podle id.</summary>
         public IReadOnlyList<RaceDef> Races { get; }
 
@@ -83,6 +91,10 @@ namespace Rts.Sim.Data
         /// <summary>Vrátí surovinu podle id.</summary>
         /// <exception cref="KeyNotFoundException">Když neexistuje.</exception>
         public ResourceDef GetResource(string id) => Get(resourcesById, id, "Surovina");
+
+        /// <summary>Vrátí typ ložiska podle id.</summary>
+        /// <exception cref="KeyNotFoundException">Když neexistuje.</exception>
+        public DepositTypeDef GetDepositType(string id) => Get(depositTypesById, id, "Typ ložiska");
 
         /// <summary>Vrátí rasu podle id.</summary>
         /// <exception cref="KeyNotFoundException">Když neexistuje.</exception>

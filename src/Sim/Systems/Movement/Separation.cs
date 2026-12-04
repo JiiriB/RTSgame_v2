@@ -114,6 +114,7 @@ namespace Rts.Sim.Systems.Movement
                 FixVec2 from = entity.Position;
                 FixVec2 to = TerrainCollision.Move(
                     world.Map,
+                    world.Obstacles.Tiles,
                     entity.MovementIndex,
                     navigation.IsAirLayer(entity.MovementIndex),
                     from,

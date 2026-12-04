@@ -34,8 +34,9 @@ players = 2          # 1 až 8 = počet řádků v [starts]
 1 215 207
 
 [deposits]
-# surovina x y množství
-wood 58 56 1500
+# typ x y            (typ z data/deposits.json, x y = levý horní roh)
+tree 58 56
+gold_mine 70 40
 
 [terrain]
 ................##~~WW~~...    ← height řádků po width znacích
@@ -54,6 +55,11 @@ gggggggggggggggrrsssmmss...    ← stejné rozměry
   Znaky povrchů jsou v `data/surfaces.json`:
   `g` tráva, `s` poušť, `d` hlína, `n` sníh, `r` kamení, `m` bahno.
   Další grafické sekce (např. `[visual.decorations]`) jde přidat bez změny simulace.
+- **Ložiska:** typ (`data/deposits.json`) určuje surovinu, velikost
+  v dlaždicích (strom 1×1, důl 2×2, žilka dračího skla 3×3), počáteční
+  zásobu a chování po vyčerpání. Ložisko blokuje všechny své dlaždice
+  pro pozemní, vodní i hybridní jednotky. Počáteční ložiska mapy znají
+  všechny týmy od začátku (úkol 3.6).
 - V mřížkách **nejsou komentáře** (`#` je tam skála); prázdné řádky se ignorují.
 - Konce řádků LF i CRLF, kódování UTF-8.
 
@@ -61,5 +67,5 @@ gggggggggggggggrrsssmmss...    ← stejné rozměry
 
 Chyba zastaví načtení a hláška má tvar `soubor:řádek: popis`:
 velikost mimo 128–1024, špatná délka či počet řádků mřížky, neznámý znak
-terénu, neznámá surovina, ložisko nebo start mimo mapu, dvě ložiska na jedné
-dlaždici, chybějící / duplicitní / neznámá sekce, překlep v klíči hlavičky.
+terénu, neznámý typ ložiska, ložisko nebo start mimo mapu, ložisko
+přesahující mapu, překrývající se ložiska, ložisko na startovní dlaždici, chybějící / duplicitní / neznámá sekce, překlep v klíči hlavičky.

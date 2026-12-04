@@ -135,6 +135,25 @@ namespace Rts.Sim.Systems.Pathfinding
             return true;
         }
 
+        /// <summary>
+        /// Leží dlaždice v obdélníku spočítaných dlaždic pole, rozšířeném
+        /// o <paramref name="margin"/> na každou stranu?
+        /// </summary>
+        /// <remarks>
+        /// Používá se při změně znalosti týmu (úkol 3.6): změna průchodnosti
+        /// dlaždice může pole ovlivnit, jen když dlaždice je spočítaná nebo
+        /// s některou spočítanou sousedí (nová hrana nebo roh šikmého kroku –
+        /// rohové dlaždice šikmého kroku sousedí s oběma jeho konci). Dlaždice
+        /// dál od spočítaných má cenu nad limitem a cesty v poli nezmění.
+        /// Obdélník je hrubší než přesná množina, ale přepočítat zbytečně je
+        /// jen pomalejší, nikdy chybné.
+        /// </remarks>
+        public bool IsNearBox(TileCoord tile, int margin)
+        {
+            return tile.X >= originX - margin && tile.X < originX + boxWidth + margin
+                && tile.Y >= originY - margin && tile.Y < originY + boxHeight + margin;
+        }
+
         /// <summary>Index dlaždice v uloženém obdélníku; false mimo něj.</summary>
         private bool TryGetBoxIndex(TileCoord tile, out int index)
         {

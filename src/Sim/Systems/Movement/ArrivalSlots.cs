@@ -167,8 +167,20 @@ namespace Rts.Sim.Systems.Movement
         /// (pravidlo 3.8, výběr „elipsou“ – viz poznámka u třídy): nejmenší
         /// |místo − střed| + |místo − jednotka|, při shodě nižší index (blíž středu).
         /// </summary>
+        /// <remarks>
+        /// Místo na dlaždici se známou překážkou týmu (<paramref name="knownObstacles"/>)
+        /// se přeskočí – pravidlo 3.10 „jen dosažitelná místa podle znalosti týmu“.
+        /// Rozložení míst samo je statické (cache podle rozkazu), znalost se
+        /// uplatní až při výběru, takže se cache nemusí při změně znalosti mazat.
+        /// </remarks>
+        /// <param name="slots">Rozložení míst.</param>
+        /// <param name="occupied">Obsazená místa.</param>
+        /// <param name="unitPosition">Pozice jednotky.</param>
+        /// <param name="center">Střed rozkazu.</param>
+        /// <param name="knownObstacles">Známé překážky týmu, nebo null (letci).</param>
+        /// <param name="mapWidth">Šířka mapy (index dlaždice v <paramref name="knownObstacles"/>).</param>
         /// <returns>Index místa, nebo <see cref="Entity.NoSlot"/>, když je vše obsazené.</returns>
-        public static int Choose(FixVec2[] slots, bool[] occupied, FixVec2 unitPosition, FixVec2 center)
+        public static int Choose(FixVec2[] slots, bool[] occupied, FixVec2 unitPosition, FixVec2 center, int[]? knownObstacles, int mapWidth)
         {
             int best = Entity.NoSlot;
             long bestCost = long.MaxValue;
@@ -177,6 +189,15 @@ namespace Rts.Sim.Systems.Movement
                 if (occupied[i])
                 {
                     continue;
+                }
+
+                if (knownObstacles != null)
+                {
+                    TileCoord tile = TileCoord.FromPosition(slots[i]);
+                    if (knownObstacles[(tile.Y * mapWidth) + tile.X] != ObstacleLayer.Empty)
+                    {
+                        continue;
+                    }
                 }
 
                 long cost = FixVec2.Distance(slots[i], center).Raw + FixVec2.Distance(slots[i], unitPosition).Raw;

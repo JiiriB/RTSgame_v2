@@ -54,8 +54,8 @@ namespace Rts.Sim.Data
         /// <summary>Počet slov na řádku [starts]: hráč x y.</summary>
         private const int StartWords = 3;
 
-        /// <summary>Počet slov na řádku [deposits]: surovina x y množství.</summary>
-        private const int DepositWords = 4;
+        /// <summary>Počet slov na řádku [deposits]: typ x y.</summary>
+        private const int DepositWords = 3;
 
         /// <summary>
         /// Načte mapu ze souboru. V chybových hláškách je jen název souboru.
@@ -113,10 +113,10 @@ namespace Rts.Sim.Data
 
             byte[]? terrainData = terrain == null ? null : ReadTerrain(terrain, width, height, data.Movement, source, errors);
             List<TileCoord> startPositions = starts == null ? new List<TileCoord>() : ReadStarts(starts, width, height, players, source, errors);
-            List<MapDeposit> depositList = deposits == null ? new List<MapDeposit>() : ReadDeposits(deposits, width, height, data, source, errors);
+            List<MapDeposit> depositList = deposits == null ? new List<MapDeposit>() : ReadDeposits(deposits, width, height, startPositions, data, source, errors);
 
             errors.ThrowIfAny();
-            return new Map(name, width, height, terrainData!, startPositions, depositList, data.Movement);
+            return new Map(name, width, height, terrainData!, startPositions, depositList, data.Movement, data.DepositTypes);
         }
 
         /// <summary>Najde povinnou sekci; když chybí, zapíše chybu.</summary>
@@ -294,19 +294,21 @@ namespace Rts.Sim.Data
         }
 
         /// <summary>
-        /// Přečte [deposits]: řádky „surovina x y množství“. Surovina musí
-        /// existovat v <c>resources.json</c>, na jedné dlaždici nejvýš jedno ložisko.
+        /// Přečte [deposits]: řádky „typ x y“ (x y = levý horní roh). Typ musí
+        /// existovat v <c>deposits.json</c>, celé ložisko musí ležet na mapě,
+        /// ložiska se nesmí překrývat a nesmí zakrýt startovní dlaždici hráče.
         /// </summary>
-        private static List<MapDeposit> ReadDeposits(MapTextSection section, int width, int height, GameData data, string source, DataErrorList errors)
+        private static List<MapDeposit> ReadDeposits(MapTextSection section, int width, int height, List<TileCoord> starts, GameData data, string source, DataErrorList errors)
         {
             var result = new List<MapDeposit>();
 
-            // HashSet jen pro test „už tu ložisko je?“ – neiteruje se přes něj.
+            // HashSet jen pro test „už tu něco je?“ – neiteruje se přes něj.
             var occupied = new HashSet<TileCoord>();
-            var resourceIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (ResourceDef resource in data.Resources)
+            var startTiles = new HashSet<TileCoord>(starts);
+            var typesById = new Dictionary<string, DepositTypeDef>(StringComparer.Ordinal);
+            foreach (DepositTypeDef type in data.DepositTypes)
             {
-                resourceIds.Add(resource.Id);
+                typesById[type.Id] = type;
             }
 
             foreach (KeyValuePair<int, string> line in section.Lines)
@@ -320,37 +322,66 @@ namespace Rts.Sim.Data
                 string location = MapTextReader.Location(source, line.Key);
                 if (words.Length != DepositWords
                     || !MapTextReader.TryParseInt(words[1], out int x)
-                    || !MapTextReader.TryParseInt(words[2], out int y)
-                    || !MapTextReader.TryParseInt(words[3], out int amount))
+                    || !MapTextReader.TryParseInt(words[2], out int y))
                 {
-                    errors.Add(location, "[deposits]: očekáváno \"surovina x y množství\".");
+                    errors.Add(location, "[deposits]: očekáváno \"typ x y\".");
                     continue;
                 }
 
-                var tile = new TileCoord(x, y);
-                if (!resourceIds.Contains(words[0]))
+                var origin = new TileCoord(x, y);
+                if (!typesById.TryGetValue(words[0], out DepositTypeDef? type))
                 {
-                    errors.Add(location, "[deposits]: neznámá surovina \"" + words[0] + "\" (viz " + GameDataLoader.ResourcesFile + ").");
+                    errors.Add(location, "[deposits]: neznámý typ ložiska \"" + words[0] + "\" (viz " + GameDataLoader.DepositsFile + ").");
                 }
-                else if (x < 0 || y < 0 || x >= width || y >= height)
+                else if (x < 0 || y < 0 || x + type.Width > width || y + type.Height > height)
                 {
-                    errors.Add(location, "[deposits]: pozice " + tile + " je mimo mapu.");
+                    errors.Add(location, "[deposits]: ložisko " + type.Id + " na " + origin + " přesahuje mapu.");
                 }
-                else if (amount < 1 || amount > DataLimits.MaxResourceAmount)
+                else if (TryFindConflict(origin, type, occupied, startTiles, out string conflict))
                 {
-                    errors.Add(location, "[deposits]: množství " + amount + " je mimo rozsah 1 až " + DataLimits.MaxResourceAmount + ".");
-                }
-                else if (!occupied.Add(tile))
-                {
-                    errors.Add(location, "[deposits]: na dlaždici " + tile + " už ložisko je.");
+                    errors.Add(location, "[deposits]: ložisko " + type.Id + " na " + origin + " " + conflict + ".");
                 }
                 else
                 {
-                    result.Add(new MapDeposit(words[0], tile, amount));
+                    for (int dy = 0; dy < type.Height; dy++)
+                    {
+                        for (int dx = 0; dx < type.Width; dx++)
+                        {
+                            occupied.Add(new TileCoord(x + dx, y + dy));
+                        }
+                    }
+
+                    result.Add(new MapDeposit(type, origin));
                 }
             }
 
             return result;
+        }
+
+        /// <summary>Zabírá ložisko dlaždici jiného ložiska nebo startovní dlaždici?</summary>
+        private static bool TryFindConflict(TileCoord origin, DepositTypeDef type, HashSet<TileCoord> occupied, HashSet<TileCoord> starts, out string conflict)
+        {
+            for (int dy = 0; dy < type.Height; dy++)
+            {
+                for (int dx = 0; dx < type.Width; dx++)
+                {
+                    var tile = new TileCoord(origin.X + dx, origin.Y + dy);
+                    if (occupied.Contains(tile))
+                    {
+                        conflict = "se překrývá s jiným ložiskem na " + tile;
+                        return true;
+                    }
+
+                    if (starts.Contains(tile))
+                    {
+                        conflict = "zakrývá startovní dlaždici " + tile;
+                        return true;
+                    }
+                }
+            }
+
+            conflict = string.Empty;
+            return false;
         }
     }
 }

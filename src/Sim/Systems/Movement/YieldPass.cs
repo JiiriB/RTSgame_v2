@@ -278,7 +278,7 @@ namespace Rts.Sim.Systems.Movement
         private static FixVec2 BackOff(World world, NavigationRuntime navigation, int index, int origin, int priority, FixVec2 from, FixVec2 heading, Fix step, int depth, Fix reach, Fix maxRadius, Fix maxSpeed)
         {
             Entity self = world.Entities[index];
-            FixVec2 back = TerrainCollision.Move(world.Map, self.MovementIndex, navigation.IsAirLayer(self.MovementIndex), from, from + (heading * step));
+            FixVec2 back = TerrainCollision.Move(world.Map, world.Obstacles.Tiles, self.MovementIndex, navigation.IsAirLayer(self.MovementIndex), from, from + (heading * step));
             var blockers = new List<int>();
             UnitBlocking.Clip(world, navigation, index, from, back, BlockingMode.AllUnitsCurrent, reach, blockers);
             foreach (int blocker in blockers)
@@ -303,7 +303,7 @@ namespace Rts.Sim.Systems.Movement
         private static bool CanStandAt(World world, NavigationRuntime navigation, int index, FixVec2 from, FixVec2 target, Fix reach)
         {
             Entity self = world.Entities[index];
-            FixVec2 reached = TerrainCollision.Move(world.Map, self.MovementIndex, navigation.IsAirLayer(self.MovementIndex), from, target);
+            FixVec2 reached = TerrainCollision.Move(world.Map, world.Obstacles.Tiles, self.MovementIndex, navigation.IsAirLayer(self.MovementIndex), from, target);
             return reached == target
                 && UnitBlocking.Clip(world, navigation, index, from, target, BlockingMode.AllUnitsCurrent, reach + Fix.One, null) == target;
         }
@@ -326,7 +326,7 @@ namespace Rts.Sim.Systems.Movement
             bool air = navigation.IsAirLayer(self.MovementIndex);
             for (int divisor = 1; divisor <= MovementTuning.PartialMoveMaxDivisor; divisor *= 2)
             {
-                FixVec2 target = TerrainCollision.Move(world.Map, self.MovementIndex, air, from, from + (offset / Fix.FromInt(divisor)));
+                FixVec2 target = TerrainCollision.Move(world.Map, world.Obstacles.Tiles, self.MovementIndex, air, from, from + (offset / Fix.FromInt(divisor)));
                 FixVec2 moved = UnitBlocking.Clip(world, navigation, index, from, target, BlockingMode.AllUnitsCurrent, reach, null);
                 if (moved != from)
                 {

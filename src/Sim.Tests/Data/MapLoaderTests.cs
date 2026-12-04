@@ -36,8 +36,8 @@ namespace Rts.Sim.Tests.Data
                 Terrain = (x, y) => x == 5 && y == 7 ? '#' : (y == 199 ? 'W' : '.'),
             };
             builder.Starts.Add("1 120 190");
-            builder.Deposits.Add("wood 10 20 500");
-            builder.Deposits.Add("dragonglass 127 0 50");
+            builder.Deposits.Add("tree 10 20");
+            builder.Deposits.Add("dragonglass_vein 125 0");
 
             Map map = TestMaps.Parse(builder.Build());
 
@@ -49,8 +49,10 @@ namespace Rts.Sim.Tests.Data
             Assert.Equal(new TileCoord(120, 190), map.StartPositions[1]);
             Assert.Equal(2, map.Deposits.Count);
             Assert.Equal("wood", map.Deposits[0].ResourceId);
-            Assert.Equal(new TileCoord(10, 20), map.Deposits[0].Tile);
-            Assert.Equal(500, map.Deposits[0].Amount);
+            Assert.Equal(new TileCoord(10, 20), map.Deposits[0].Origin);
+            Assert.Equal(TestMaps.Data.GetDepositType("tree").Amount, map.Deposits[0].Amount);
+            Assert.Equal(3, map.Deposits[1].Type.Width);
+            Assert.Equal(new TileCoord(125, 0), map.Deposits[1].Origin);
             Assert.Equal("blocked", map.GetTerrainType(5, 7).Id);
             Assert.Equal("land", map.GetTerrainType(7, 5).Id);   // prohozené souřadnice = jiná dlaždice
             Assert.Equal("deep_water", map.GetTerrainType(0, 199).Id);
@@ -189,14 +191,19 @@ namespace Rts.Sim.Tests.Data
             AssertMapError(outside.Build(), "[starts]: pozice [128, 5] je mimo mapu");
         }
 
-        /// <summary>Ložiska: známá surovina, uvnitř mapy, kladné množství, jedno na dlaždici.</summary>
+        /// <summary>
+        /// Ložiska: známý typ z <c>deposits.json</c>, celé uvnitř mapy (i vícedlaždicové),
+        /// řádek „typ x y“ (množství je v typu, ne v mapě).
+        /// </summary>
         [Theory]
-        [InlineData("gold 5 5 100", "neznámá surovina \"gold\"")]
-        [InlineData("wood -1 5 100", "mimo mapu")]
-        [InlineData("wood 5 128 100", "mimo mapu")]
-        [InlineData("wood 5 5 0", "množství 0")]
-        [InlineData("wood 5 5", "očekáváno \"surovina x y množství\"")]
-        [InlineData("wood 5 5 1.5", "očekáváno \"surovina x y množství\"")]
+        [InlineData("gold 5 5", "neznámý typ ložiska \"gold\"")]
+        [InlineData("wood 5 5", "neznámý typ ložiska \"wood\"")]
+        [InlineData("tree -1 5", "přesahuje mapu")]
+        [InlineData("tree 5 128", "přesahuje mapu")]
+        [InlineData("dragonglass_vein 126 5", "přesahuje mapu")]
+        [InlineData("tree 5", "očekáváno \"typ x y\"")]
+        [InlineData("tree 5 5 100", "očekáváno \"typ x y\"")]
+        [InlineData("tree 5 1.5", "očekáváno \"typ x y\"")]
         public void InvalidDeposit_IsRejected(string line, string expected)
         {
             var builder = new MapTextBuilder(Small, Small);
@@ -204,14 +211,29 @@ namespace Rts.Sim.Tests.Data
             AssertMapError(builder.Build(), "[deposits]", expected);
         }
 
-        /// <summary>Dvě ložiska na jedné dlaždici jsou chyba.</summary>
+        /// <summary>
+        /// Překrývající se ložiska jsou chyba – i když se jen dotknou jednou
+        /// dlaždicí (lom 2 × 2 na [5, 5] zabírá i [6, 6]).
+        /// </summary>
         [Fact]
-        public void TwoDepositsOnOneTile_AreRejected()
+        public void OverlappingDeposits_AreRejected()
         {
             var builder = new MapTextBuilder(Small, Small);
-            builder.Deposits.Add("wood 5 5 100");
-            builder.Deposits.Add("stone 5 5 100");
-            AssertMapError(builder.Build(), "na dlaždici [5, 5] už ložisko je");
+            builder.Deposits.Add("stone_quarry 5 5");
+            builder.Deposits.Add("tree 6 6");
+            AssertMapError(builder.Build(), "se překrývá s jiným ložiskem na [6, 6]");
+        }
+
+        /// <summary>
+        /// Ložisko nesmí zakrýt startovní dlaždici hráče – blokuje pohyb,
+        /// hráč by začínal „ve skále“.
+        /// </summary>
+        [Fact]
+        public void DepositOnStart_IsRejected()
+        {
+            var builder = new MapTextBuilder(Small, Small);
+            builder.Deposits.Add("gold_mine 0 0");
+            AssertMapError(builder.Build(), "zakrývá startovní dlaždici [1, 1]");
         }
 
         /// <summary>Před první sekcí smí být jen komentáře a prázdné řádky.</summary>
@@ -229,7 +251,7 @@ namespace Rts.Sim.Tests.Data
         public void WindowsLineEndings_GiveSameMap()
         {
             var builder = new MapTextBuilder(Small, Small) { Terrain = (x, y) => (x + y) % 7 == 0 ? '~' : '.' };
-            builder.Deposits.Add("food 9 9 100");
+            builder.Deposits.Add("berry_bush 9 9");
             string unix = builder.Build();
             string windows = unix.Replace("\n", "\r\n", StringComparison.Ordinal);
 

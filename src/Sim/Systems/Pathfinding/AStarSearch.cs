@@ -81,10 +81,35 @@ namespace Rts.Sim.Systems.Pathfinding
         /// Obě dlaždice musí být ve stejné oblasti dosažitelnosti – to zajistí volající
         /// (<see cref="Pathfinder"/>); jinak by A* zbytečně prohledal celou oblast.
         /// </summary>
-        /// <returns>Body trasy a cena, nebo null, když cesta neexistuje.</returns>
-        public TileCoord[]? Find(int movementIndex, TileCoord start, TileCoord goal, out long pathCost)
+        /// <remarks>
+        /// <para>
+        /// <b>Nejbližší dosažitelné místo</b> (úkol 3.6, <paramref name="blocked"/> ≠ null):
+        /// oblasti dosažitelnosti znají jen statický terén, takže cíl ve stejné
+        /// oblasti může být odříznutý známými překážkami (budovy, ložiska).
+        /// A* pak frontu vyčerpá, aniž by cíl rozvinul. Během hledání si proto
+        /// pamatuje rozvinutou dlaždici s nejmenším odhadem h (nejblíž cíli)
+        /// a v takovém případě vrátí cestu k ní – jednotka dojde co nejblíž.
+        /// </para>
+        /// <para>
+        /// VÝKON: závisí na velikosti mapy – u odříznutého cíle se rozvine celá
+        /// dosažitelná část oblasti (u 512 × 512 až ~260 000 dlaždic). Je to
+        /// vzácný případ (cíl uzavřený překážkami); běžné hledání skončí u cíle.
+        /// </para>
+        /// <para>
+        /// DETERMINISMUS: nejbližší dlaždice se vybírá ostrou nerovností
+        /// v pořadí rozvíjení, které je samo deterministické.
+        /// </para>
+        /// </remarks>
+        /// <param name="movementIndex">Způsob pohybu.</param>
+        /// <param name="start">Výchozí dlaždice.</param>
+        /// <param name="goal">Cílová dlaždice.</param>
+        /// <param name="blocked">Známé překážky týmu, nebo null (jen terén – cesta pak existovat MUSÍ).</param>
+        /// <param name="pathCost">Cena nalezené cesty.</param>
+        /// <param name="reached">Konec cesty: <paramref name="goal"/>, nebo nejbližší dosažitelná dlaždice.</param>
+        /// <returns>Body trasy, nebo null, když cesta neexistuje (jen bez překážek).</returns>
+        public TileCoord[]? Find(int movementIndex, TileCoord start, TileCoord goal, int[]? blocked, out long pathCost, out TileCoord reached)
         {
-            var grid = new MovementGrid(map, costs, movementIndex);
+            var grid = new MovementGrid(map, costs, movementIndex, blocked);
             int startIndex = grid.IndexOf(start);
             int goalIndex = grid.IndexOf(goal);
             NextGeneration();
@@ -96,6 +121,8 @@ namespace Rts.Sim.Systems.Pathfinding
             seenStamp[startIndex] = generation;
             long startH = Heuristic(movementIndex, startIndex, goal);
             open.Push(startH, startH, startIndex);
+            int closest = startIndex;
+            long closestH = startH;
 
             while (open.TryPop(out _, out int current))
             {
@@ -111,7 +138,15 @@ namespace Rts.Sim.Systems.Pathfinding
                 if (current == goalIndex)
                 {
                     pathCost = bestCost[current];
+                    reached = goal;
                     return Reconstruct(grid, goalIndex);
+                }
+
+                long currentH = Heuristic(movementIndex, current, goal);
+                if (currentH < closestH)
+                {
+                    closest = current;
+                    closestH = currentH;
                 }
 
                 long currentCost = bestCost[current];
@@ -141,7 +176,16 @@ namespace Rts.Sim.Systems.Pathfinding
                 }
             }
 
+            if (blocked != null)
+            {
+                // Cíl je odříznutý známými překážkami → nejbližší dosažitelné místo.
+                pathCost = bestCost[closest];
+                reached = grid.CoordOf(closest);
+                return Reconstruct(grid, closest);
+            }
+
             pathCost = 0;
+            reached = start;
             return null;
         }
 

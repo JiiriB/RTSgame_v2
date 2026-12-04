@@ -123,7 +123,7 @@ namespace Rts.Sim.Systems.Movement
                 movement = (positive ? tangent : -tangent) * wanted.Length();
             }
 
-            FixVec2 slid = TerrainCollision.Move(world.Map, self.MovementIndex, navigation.IsAirLayer(self.MovementIndex), from, from + movement);
+            FixVec2 slid = TerrainCollision.Move(world.Map, world.Obstacles.Tiles, self.MovementIndex, navigation.IsAirLayer(self.MovementIndex), from, from + movement);
             if (slid != from && IsAllowed(world, navigation, index, from, slid, mode, reach, null, out _, out _))
             {
                 return slid;
@@ -144,7 +144,7 @@ namespace Rts.Sim.Systems.Movement
             {
                 foreach (int sign in preferPositive ? PositiveFirst : NegativeFirst)
                 {
-                    FixVec2 probe = TerrainCollision.Move(world.Map, self.MovementIndex, navigation.IsAirLayer(self.MovementIndex), from, from + Rotate(wanted, sign * step * ProbeAngle));
+                    FixVec2 probe = TerrainCollision.Move(world.Map, world.Obstacles.Tiles, self.MovementIndex, navigation.IsAirLayer(self.MovementIndex), from, from + Rotate(wanted, sign * step * ProbeAngle));
                     if (probe != from && IsAllowed(world, navigation, index, from, probe, mode, reach, null, out _, out _))
                     {
                         return probe;

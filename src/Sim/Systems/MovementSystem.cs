@@ -203,7 +203,7 @@ namespace Rts.Sim.Systems
                 navigation.Headings[index] = toAim.Normalized();
             }
 
-            FixVec2 moved = TerrainCollision.Move(map, entity.MovementIndex, navigation.IsAirLayer(entity.MovementIndex), entity.Position, desired);
+            FixVec2 moved = TerrainCollision.Move(map, world.Obstacles.Tiles, entity.MovementIndex, navigation.IsAirLayer(entity.MovementIndex), entity.Position, desired);
 
             // Tvrdé kolize (úkol 3.5): do žádné jednotky se nevkročí – jednotka
             // nanejvýš zpomalí nebo sklouzne. Nepřátelé blokují průchod (rozkaz
@@ -353,7 +353,10 @@ namespace Rts.Sim.Systems
                 return;
             }
 
-            int slot = ArrivalSlots.Choose(layout, occupancy.Occupied, entity.Position, entity.ArrivalCenter);
+            // Pravidlo 3.10: jen místa, která tým nezná jako zakrytá objektem
+            // (rozložení míst je statické, znalost se filtruje až tady).
+            int[] known = world.KnownObstacles(world.TeamOf(entity.OwnerId));
+            int slot = ArrivalSlots.Choose(layout, occupancy.Occupied, entity.Position, entity.ArrivalCenter, navigation.IsAirLayer(entity.MovementIndex) ? null : known, world.Map.Width);
             if (slot == Entity.NoSlot)
             {
                 // Vše obsazené – jít dál ke středu, zastaví ji záloha 3.9 u shluku.
@@ -370,7 +373,7 @@ namespace Rts.Sim.Systems
             }
 
             TileCoord slotTile = TileCoord.FromPosition(point);
-            PathResult result = navigation.Pathfinder.FindPath(entity.MovementIndex, tile, slotTile);
+            PathResult result = navigation.Pathfinder.FindPath(entity.MovementIndex, tile, slotTile, known);
             if (result.Found)
             {
                 entity.ReplacePath(MoveOrderPlanner.ToArray(result.Waypoints));
@@ -410,6 +413,22 @@ namespace Rts.Sim.Systems
         /// a protijdoucí skupina neměla kam uhnout – musela couvat (pravidlo B:
         /// v chodbě široké 2 se má uhnout BEZ couvání; zjištěno ladicím výpisem).
         /// Čekání v zástupu je navíc přirozené: v úzkém průchodu se nepředbíhá.
+        /// <para>
+        /// Vzájemné čekání: dvě jednotky vedle sebe, které míří úhlopříčně na
+        /// sousední dlaždice, mají každá tu druhou „před sebou“ (kladný skalární
+        /// součin se směrem chůze) a čekaly na sebe navždy (zjištěno ladicím
+        /// výpisem v úkolu 3.6: dav 200 jednotek u ústí řeky). Proto se zjistí,
+        /// jestli je vztah VZÁJEMNÝ (podle přibližného směru spoluhráče,
+        /// <see cref="ApproximateWanted"/>) a obě jednotky stojí zablokované
+        /// aspoň <see cref="MovementTuning.MutualQueueBreakTicks"/> kroků; pak čeká
+        /// jen jednotka s vyšším EntityId a zablokování se rozsekne. Krátké
+        /// vzájemné čekání se nechává – v chodbě je žádoucí (dvojice počká, než
+        /// protijdoucí skupina couvne; bez prodlevy se skupiny zaklínily, test
+        /// čelního střetu se stojícími spojenci).
+        /// (Zkoušeno a zamítnuto: „před“ = blíž cíli – couvající jednotky
+        /// podle pravidla B jdou od cíle a ve frontě by se předbíhaly; „před“ =
+        /// kužel ±60° – rozbilo průchod skupiny chodbou plnou spojenců.)
+        /// </para>
         /// VÝKON: dvě sondy terénem, jen když je jednotka zablokovaná spoluhráčem.
         /// </remarks>
         private static bool IsQueuedInNarrowPassage(World world, NavigationRuntime navigation, int index, Entity entity, FixVec2 wanted, List<int> blockers)
@@ -424,8 +443,21 @@ namespace Rts.Sim.Systems
             foreach (int blocker in blockers)
             {
                 Entity other = entities[blocker];
-                if (other.HasMoveTarget && other.MoveOrderId == entity.MoveOrderId
-                    && FixVec2.Dot(other.Position - entity.Position, wanted) > Fix.Zero)
+                FixVec2 toOther = other.Position - entity.Position;
+                if (!other.HasMoveTarget || other.MoveOrderId != entity.MoveOrderId
+                    || FixVec2.Dot(toOther, wanted) <= Fix.Zero)
+                {
+                    continue;
+                }
+
+                // Zablokování: obě jednotky už dlouho stojí a i spoluhráč má tuto
+                // jednotku „před sebou“ – čeká jen ta s vyšším ID (DETERMINISMUS:
+                // pevné pravidlo). Krátké vzájemné čekání je v pořádku (např. než
+                // protijdoucí skupina couvne), proto až po MutualQueueBreakTicks.
+                bool deadlock = entity.BlockedTicks >= MovementTuning.MutualQueueBreakTicks
+                    && other.BlockedTicks >= MovementTuning.MutualQueueBreakTicks
+                    && FixVec2.Dot(-toOther, ApproximateWanted(world, navigation, other)) > Fix.Zero;
+                if (!deadlock || other.Id.Value < entity.Id.Value)
                 {
                     queued = true;
                     break;
@@ -445,9 +477,34 @@ namespace Rts.Sim.Systems
             Fix narrow = Fix.FromInt(map.Movement.MinPassageWidth) + Fix.FromFraction(1, 2);
             FixVec2 side = new FixVec2(-wanted.Y, wanted.X).Normalized();
             FixVec2 from = entity.Position;
-            Fix left = FixVec2.Distance(from, TerrainCollision.Move(map, entity.MovementIndex, false, from, from + (side * narrow)));
-            Fix right = FixVec2.Distance(from, TerrainCollision.Move(map, entity.MovementIndex, false, from, from - (side * narrow)));
+            Fix left = FixVec2.Distance(from, TerrainCollision.Move(map, world.Obstacles.Tiles, entity.MovementIndex, false, from, from + (side * narrow)));
+            Fix right = FixVec2.Distance(from, TerrainCollision.Move(map, world.Obstacles.Tiles, entity.MovementIndex, false, from, from - (side * narrow)));
             return left + right < narrow;
+        }
+
+        /// <summary>
+        /// Přibližný směr, kterým jdoucí jednotka chce jít – jen ČTENÍ stavu
+        /// (na rozdíl od <see cref="TryGetAim"/> nic nemění): směr na další
+        /// dlaždici flow fieldu, na další bod cesty, nebo na cíl.
+        /// </summary>
+        private static FixVec2 ApproximateWanted(World world, NavigationRuntime navigation, Entity entity)
+        {
+            TileCoord tile = TileCoord.FromPosition(entity.Position);
+            FixVec2 aim = entity.MoveTarget;
+            if (entity.MoveMode == MoveMode.FlowField && world.TryGetMoveGroup(entity.MoveGroupId, out MoveGroup? group))
+            {
+                FlowField field = navigation.GetFlowField(group, world.KnownObstacles(group.Team));
+                if (tile != field.Goal && field.TryGetNextTile(tile, out TileCoord next))
+                {
+                    aim = next.Center;
+                }
+            }
+            else if (entity.MoveMode == MoveMode.Path && entity.PathIndex < entity.Path.Count - 1)
+            {
+                aim = entity.Path[entity.PathIndex].Center;
+            }
+
+            return aim - entity.Position;
         }
 
         /// <summary>Je mezi jednotkami, které zablokovaly krok, nepřítel?</summary>
@@ -487,7 +544,7 @@ namespace Rts.Sim.Systems
                     return TryGetFlowFieldAim(world, navigation, entity, tile, out aim, out isFinal);
 
                 default:
-                    return TryGetPathAim(world.Map, navigation, entity, tile, out aim, out isFinal);
+                    return TryGetPathAim(world, navigation, entity, tile, out aim, out isFinal);
             }
         }
 
@@ -504,7 +561,8 @@ namespace Rts.Sim.Systems
                 throw new System.InvalidOperationException("Jednotka " + entity.Id + " odkazuje na neexistující skupinu " + entity.MoveGroupId + ".");
             }
 
-            FlowField field = navigation.GetFlowField(group);
+            int[] known = world.KnownObstacles(group.Team);
+            FlowField field = navigation.GetFlowField(group, known);
             isFinal = false;
 
             // Fáze 1 (pravidlo 3.6): po poli ke společnému cíli. Cílové místo
@@ -517,7 +575,8 @@ namespace Rts.Sim.Systems
 
             // Záložní A* ke společnému cíli, když dlaždice nemá v poli cestu
             // (jednotku sem někdo vytlačil).
-            PathResult result = navigation.Pathfinder.FindPath(entity.MovementIndex, tile, TileCoord.FromPosition(entity.MoveTarget));
+            TileCoord targetTile = TileCoord.FromPosition(entity.MoveTarget);
+            PathResult result = navigation.Pathfinder.FindPath(entity.MovementIndex, tile, targetTile, known);
             if (!result.Found)
             {
                 aim = entity.Position;
@@ -525,7 +584,13 @@ namespace Rts.Sim.Systems
             }
 
             entity.ReplacePath(MoveOrderPlanner.ToArray(result.Waypoints));
-            return TryGetPathAim(world.Map, navigation, entity, tile, out aim, out isFinal);
+            if (result.Goal != targetTile)
+            {
+                // Cíl mezitím zakryl objekt, o kterém tým ví – náhradní cíl.
+                entity.SetMoveTarget(result.Goal.Center);
+            }
+
+            return TryGetPathAim(world, navigation, entity, tile, out aim, out isFinal);
         }
 
         /// <summary>
@@ -540,9 +605,15 @@ namespace Rts.Sim.Systems
         /// 3) Není-li současná dlaždice s cílovým bodem krokově sousední (jednotku
         ///    někdo odstrčil), cesta se přepočítá z místa, kde jednotka je.
         ///    Přímka k nesousední dlaždici by mohla vést přes skálu.
+        /// Krokovou sousednost posuzuje podle ZNALOSTI týmu, stejně jako
+        /// plánování: o překážce, kterou tým nezná, jednotka neví – zastaví ji
+        /// až skutečná kolize, a než k ní dojde, překážku uvidí (dohled je
+        /// větší než kolizní poloměr) a cestu přeplánuje.
         /// </remarks>
-        private static bool TryGetPathAim(Map map, NavigationRuntime navigation, Entity entity, TileCoord tile, out FixVec2 aim, out bool isFinal)
+        private static bool TryGetPathAim(World world, NavigationRuntime navigation, Entity entity, TileCoord tile, out FixVec2 aim, out bool isFinal)
         {
+            Map map = world.Map;
+            int[] known = world.KnownObstacles(world.TeamOf(entity.OwnerId));
             IReadOnlyList<TileCoord> path = entity.Path;
             int index = entity.PathIndex;
             int lookaheadEnd = System.Math.Min(path.Count, index + MovementTuning.PathLookahead);
@@ -561,7 +632,7 @@ namespace Rts.Sim.Systems
             // dlaždic na střed téže dlaždice a zaklínily se o sebe napořád
             // (zjištěno ladicím výpisem, test záložního A* u flow fieldu).
             if (index + 1 < path.Count && path[index] != tile
-                && TerrainCollision.CanStep(map, entity.MovementIndex, tile, path[index + 1]))
+                && TerrainCollision.CanStep(map, known, entity.MovementIndex, tile, path[index + 1]))
             {
                 index++;
             }
@@ -570,12 +641,12 @@ namespace Rts.Sim.Systems
             TileCoord goalTile = path[path.Count - 1];
             TileCoord aimTile = index < path.Count ? path[index] : goalTile;
 
-            if (aimTile != tile && !TerrainCollision.CanStep(map, entity.MovementIndex, tile, aimTile))
+            if (aimTile != tile && !TerrainCollision.CanStep(map, known, entity.MovementIndex, tile, aimTile))
             {
                 // Vytlačení z cesty → nová cesta ze současné dlaždice. Jednotka
                 // je pořád ve stejné oblasti dosažitelnosti (kolize s terénem ji
                 // nepustí přes roh ani do skály), takže cesta k cíli existuje.
-                PathResult result = navigation.Pathfinder.FindPath(entity.MovementIndex, tile, goalTile);
+                PathResult result = navigation.Pathfinder.FindPath(entity.MovementIndex, tile, goalTile, known);
                 if (!result.Found)
                 {
                     aim = entity.Position;

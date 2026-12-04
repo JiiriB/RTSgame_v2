@@ -92,11 +92,11 @@ namespace Rts.Sim.Tests.Data
                     bool found = false;
                     foreach (MapDeposit deposit in map.Deposits)
                     {
-                        int dx = deposit.Tile.X - start.X;
-                        int dy = deposit.Tile.Y - start.Y;
+                        int dx = deposit.Origin.X - start.X;
+                        int dy = deposit.Origin.Y - start.Y;
                         found |= deposit.ResourceId == resource.Id
                             && dx * dx + dy * dy <= BaseRadius * BaseRadius
-                            && map.Regions.AreConnected(ground, start, deposit.Tile);
+                            && map.Regions.AreConnected(ground, start, deposit.Origin);
                     }
 
                     Assert.True(found, "Hráč na " + start + " nemá poblíž dosažitelné " + resource.Id + ".");
@@ -121,7 +121,7 @@ namespace Rts.Sim.Tests.Data
             var islandDeposits = new List<MapDeposit>();
             foreach (MapDeposit deposit in map.Deposits)
             {
-                if (!map.Regions.AreConnected(ground, start, deposit.Tile))
+                if (!map.Regions.AreConnected(ground, start, deposit.Origin))
                 {
                     islandDeposits.Add(deposit);
                 }
@@ -130,7 +130,7 @@ namespace Rts.Sim.Tests.Data
             Assert.NotEmpty(islandDeposits);
             foreach (MapDeposit deposit in islandDeposits)
             {
-                Assert.True(map.Regions.AreConnected(hybrid, start, deposit.Tile));
+                Assert.True(map.Regions.AreConnected(hybrid, start, deposit.Origin));
             }
         }
 
@@ -152,10 +152,11 @@ namespace Rts.Sim.Tests.Data
             }
 
             Assert.Equal(new TileCoord(last - map.StartPositions[0].X, last - map.StartPositions[0].Y), map.StartPositions[1]);
+            // Otočený obdélník w × h s rohem (x, y) má roh (last − x − w + 1, last − y − h + 1).
             foreach (MapDeposit deposit in map.Deposits)
             {
-                var mirror = new TileCoord(last - deposit.Tile.X, last - deposit.Tile.Y);
-                Assert.Contains(map.Deposits, d => d.Tile == mirror && d.ResourceId == deposit.ResourceId && d.Amount == deposit.Amount);
+                var mirror = new TileCoord(last - deposit.Origin.X - deposit.Type.Width + 1, last - deposit.Origin.Y - deposit.Type.Height + 1);
+                Assert.Contains(map.Deposits, d => d.Origin == mirror && d.Type == deposit.Type);
             }
         }
 

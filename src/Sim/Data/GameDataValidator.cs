@@ -21,6 +21,7 @@ namespace Rts.Sim.Data
             IReadOnlyList<ResourceDef> resources,
             CombatRules combat,
             MovementRules movement,
+            IReadOnlyList<DepositTypeDef> depositTypes,
             IReadOnlyList<RaceDef> races,
             IReadOnlyList<UnitDef> units,
             IReadOnlyList<BuildingDef> buildings,
@@ -33,6 +34,21 @@ namespace Rts.Sim.Data
                 if (!resourceIds.Add(resource.Id))
                 {
                     errors.Add(GameDataLoader.ResourcesFile, "surovina \"" + resource.Id + "\" je uvedena dvakrát.");
+                }
+            }
+
+            // Typy ložisek: jedinečné id a existující surovina.
+            var depositIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (DepositTypeDef type in depositTypes)
+            {
+                if (!depositIds.Add(type.Id))
+                {
+                    errors.Add(GameDataLoader.DepositsFile, "typ ložiska \"" + type.Id + "\" je uveden dvakrát.");
+                }
+
+                if (!resourceIds.Contains(type.ResourceId))
+                {
+                    errors.Add(GameDataLoader.DepositsFile, "ložisko \"" + type.Id + "\": neznámá surovina \"" + type.ResourceId + "\".");
                 }
             }
 
@@ -66,6 +82,14 @@ namespace Rts.Sim.Data
                 CheckCost(unit.Cost, resourceIds, unit.SourceFile, errors);
                 CheckArmorType(combat, unit.ArmorType, unit.SourceFile, errors);
                 CheckAttackType(combat, unit.DamageType, unit.SourceFile, "damage_type", errors);
+
+                // Mlha války (CLAUDE.md): dohled musí být větší než kolizní poloměr –
+                // jednotka pak vždy uvidí překážku dřív, než do ní narazí, a stihne
+                // přeplánovat trasu podle nové znalosti.
+                if (unit.SightRange <= unit.CollisionRadius)
+                {
+                    errors.Add(unit.SourceFile, "sight_range musí být větší než collision_radius.");
+                }
 
                 if (movement.IndexOfMovement(unit.MovementType) < 0)
                 {

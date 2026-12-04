@@ -28,14 +28,14 @@ namespace Rts.Tools.MapGenerator
 
             int warnings = 0;
             warnings += Generate(
-                TwoPlayerMap.Build(),
+                TwoPlayerMap.Build(data),
                 Path.Combine(mapsDirectory, "test_2p_256" + MapLoader.MapExtension),
                 "Brody (test, 2 hráči)",
                 data,
                 surfaces);
 
             warnings += Generate(
-                EightPlayerMap.Build(),
+                EightPlayerMap.Build(data),
                 Path.Combine(mapsDirectory, "test_8p_512" + MapLoader.MapExtension),
                 "Kruh (test, 8 hráčů)",
                 data,

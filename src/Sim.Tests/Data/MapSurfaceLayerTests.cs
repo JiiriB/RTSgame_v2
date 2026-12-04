@@ -60,7 +60,7 @@ namespace Rts.Sim.Tests.Data
 
         /// <summary>
         /// KONTROLA, ŽE PŘEDCHOZÍ TEST NENÍ SLEPÝ: změna HERNÍ vrstvy se projeví.
-        /// Jiná zásoba ložiska změní hash stavu (ložiska jsou dynamický stav),
+        /// Jiný typ ložiska změní hash stavu (ložiska jsou dynamický stav),
         /// jiný terén změní otisk mapy (terén v hashi stavu záměrně není).
         /// </summary>
         [Fact]
@@ -69,15 +69,15 @@ namespace Rts.Sim.Tests.Data
             string original = File.ReadAllText(TestMaps.RepoMapPath(TestMaps.TwoPlayerMapFile));
             // Pozor na konce řádků: git na Windows může soubor převést na CRLF,
             // proto se „\r“ ořezává a nehledá se „[terrain]\n“ doslova.
-            string firstDeposit = original.Split('\n').First(line => line.StartsWith("wealth ", StringComparison.Ordinal)).TrimEnd('\r');
-            string richer = original.Replace(firstDeposit, firstDeposit + "1", StringComparison.Ordinal);
+            string firstDeposit = original.Split('\n').First(line => line.StartsWith("gold_mine ", StringComparison.Ordinal)).TrimEnd('\r');
+            string otherType = original.Replace(firstDeposit, "steel_mine" + firstDeposit.Substring("gold_mine".Length), StringComparison.Ordinal);
 
             int terrainStart = original.IndexOf('\n', original.IndexOf("[terrain]", StringComparison.Ordinal)) + 1;
             Assert.Equal('.', original[terrainStart]);
             string rocky = original.Substring(0, terrainStart) + "#" + original.Substring(terrainStart + 1);
 
             Map map = TestMaps.Parse(original);
-            Assert.NotEqual(new World(1, map).ComputeHash(), new World(1, TestMaps.Parse(richer)).ComputeHash());
+            Assert.NotEqual(new World(1, map).ComputeHash(), new World(1, TestMaps.Parse(otherType)).ComputeHash());
             Assert.NotEqual(map.Fingerprint, TestMaps.Parse(rocky).Fingerprint);
         }
 

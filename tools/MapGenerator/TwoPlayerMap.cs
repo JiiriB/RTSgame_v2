@@ -1,4 +1,5 @@
 using System;
+using Rts.Sim.Data;
 
 namespace Rts.Tools.MapGenerator
 {
@@ -43,7 +44,8 @@ namespace Rts.Tools.MapGenerator
         private const int StartClearRadius = 12;
 
         /// <summary>Vygeneruje mapu na plátno.</summary>
-        public static MapCanvas Build()
+        /// <param name="data">Herní data (typy ložisek).</param>
+        public static MapCanvas Build(GameData data)
         {
             var canvas = new MapCanvas(Size, Size);
 
@@ -100,24 +102,24 @@ namespace Rts.Tools.MapGenerator
             canvas.AddStart(1, Size - 1 - StartX, Size - 1 - StartY);
 
             // Ložiska hráče 0 a jejich zrcadlové kopie pro hráče 1.
-            AddPair(canvas, "wealth", 52, 40, 2500);
-            AddPair(canvas, "wealth", 28, 62, 2500);
-            AddPair(canvas, "wood", 58, 56, 1500);
-            AddPair(canvas, "wood", 24, 36, 1500);
-            AddPair(canvas, "wood", 46, 68, 1500);
-            AddPair(canvas, "stone", 62, 36, 1500);
-            AddPair(canvas, "stone", 32, 26, 1500);
-            AddPair(canvas, "steel", 20, 52, 1200);
-            AddPair(canvas, "dragonglass", 50, 24, 800);
-            AddPair(canvas, "food", 36, 64, 1200);
-            AddPair(canvas, "food", 60, 48, 1200);
+            AddPair(canvas, data, "wealth", 52, 40);
+            AddPair(canvas, data, "wealth", 28, 62);
+            AddPair(canvas, data, "wood", 58, 56);
+            AddPair(canvas, data, "wood", 24, 36);
+            AddPair(canvas, data, "wood", 46, 68);
+            AddPair(canvas, data, "stone", 62, 36);
+            AddPair(canvas, data, "stone", 32, 26);
+            AddPair(canvas, data, "steel", 20, 52);
+            AddPair(canvas, data, "dragonglass", 50, 24);
+            AddPair(canvas, data, "food", 36, 64);
+            AddPair(canvas, data, "food", 60, 48);
 
             // Sporná ložiska u brodu.
-            AddPair(canvas, "wealth", 100, 60, 4000);
-            AddPair(canvas, "steel", 104, 72, 2000);
+            AddPair(canvas, data, "wealth", 100, 60);
+            AddPair(canvas, data, "steel", 104, 72);
 
             // Ostrov: dračí sklo jen pro vodní / hybridní jednotky.
-            AddPair(canvas, "dragonglass", Center - 3, Center - 3, 3000);
+            AddPair(canvas, data, "dragonglass", Center - 4, Center - 4);
 
             return canvas;
         }
@@ -149,11 +151,17 @@ namespace Rts.Tools.MapGenerator
             }
         }
 
-        /// <summary>Přidá ložisko a jeho kopii otočenou o 180° podle středu.</summary>
-        private static void AddPair(MapCanvas canvas, string resource, int x, int y, int amount)
+        /// <summary>
+        /// Přidá naleziště a jeho kopii otočenou o 180° podle středu. Otočený
+        /// obdélník w × h s rohem (x, y) má roh (Size − x − w, Size − y − h).
+        /// </summary>
+        private static void AddPair(MapCanvas canvas, GameData data, string resource, int x, int y)
         {
-            canvas.AddDeposit(resource, x, y, amount);
-            canvas.AddDeposit(resource, Size - 1 - x, Size - 1 - y, amount);
+            foreach ((DepositTypeDef type, int px, int py) in ResourceSites.For(data, resource, x, y))
+            {
+                canvas.AddDeposit(type, px, py);
+                canvas.AddDeposit(type, Size - px - type.Width, Size - py - type.Height);
+            }
         }
     }
 }

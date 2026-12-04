@@ -48,8 +48,9 @@ namespace Rts.Sim.GameWorld
         private ulong pathHash = ComputePathHash(Array.Empty<TileCoord>());
 
         /// <summary>Vytvoří entitu. Volá jen <see cref="World"/> (vytvoření, načtení).</summary>
-        internal Entity(EntityId id, int ownerId, FixVec2 position, Fix moveSpeed, int movementIndex, Fix collisionRadius)
+        internal Entity(EntityId id, int ownerId, FixVec2 position, Fix moveSpeed, int movementIndex, Fix collisionRadius, Fix sightRange)
         {
+            SightRange = sightRange;
             Id = id;
             OwnerId = ownerId;
             Position = position;
@@ -60,6 +61,13 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>Jedinečné ID entity. Po vytvoření se nemění.</summary>
         public EntityId Id { get; }
+
+        /// <summary>
+        /// Dohled v dlaždicích (<c>sight_range</c> z dat). Dlaždice, jejichž střed
+        /// leží v kruhu o tomto poloměru kolem středu dlaždice jednotky, vidí
+        /// celý tým (<see cref="FogOfWar"/>). 0 = vidí jen dlaždici, na které stojí.
+        /// </summary>
+        public Fix SightRange { get; }
 
         /// <summary>
         /// Hráč, kterému entita patří. Setter je interní – vlastník se
@@ -238,6 +246,16 @@ namespace Rts.Sim.GameWorld
         {
             SlotIndex = slotIndex;
             MoveTarget = slot;
+        }
+
+        /// <summary>
+        /// Změní konečný bod pohybu (cíl rozkazu nebo cílové místo), když ho
+        /// přeplánování podle nové znalosti týmu nahradilo jiným – např. na
+        /// cílové dlaždici tým uviděl novou překážku. Rozkaz i cesta zůstávají.
+        /// </summary>
+        internal void SetMoveTarget(FixVec2 target)
+        {
+            MoveTarget = target;
         }
 
         /// <summary>Posune ukazatel na další bod cesty.</summary>
@@ -424,6 +442,7 @@ namespace Rts.Sim.GameWorld
             hasher.Add(MoveSpeed);
             hasher.Add(MovementIndex);
             hasher.Add(CollisionRadius);
+            hasher.Add(SightRange);
             hasher.Add((int)MoveMode);
             hasher.Add(MoveTarget);
             hasher.Add(MoveOrderId);
@@ -453,6 +472,7 @@ namespace Rts.Sim.GameWorld
             writer.Write(MoveSpeed.Raw);
             writer.Write(MovementIndex);
             writer.Write(CollisionRadius.Raw);
+            writer.Write(SightRange.Raw);
             writer.Write((byte)MoveMode);
             writer.Write(MoveTarget.X.Raw);
             writer.Write(MoveTarget.Y.Raw);
@@ -494,6 +514,7 @@ namespace Rts.Sim.GameWorld
             Fix moveSpeed = Fix.FromRaw(reader.ReadInt64());
             int movementIndex = reader.ReadInt32();
             Fix collisionRadius = Fix.FromRaw(reader.ReadInt64());
+            Fix sightRange = Fix.FromRaw(reader.ReadInt64());
             var mode = (MoveMode)reader.ReadByte();
             var moveTarget = new FixVec2(Fix.FromRaw(reader.ReadInt64()), Fix.FromRaw(reader.ReadInt64()));
             int orderId = reader.ReadInt32();
@@ -505,6 +526,8 @@ namespace Rts.Sim.GameWorld
                 && moveSpeed >= Fix.Zero
                 && collisionRadius >= Fix.Zero
                 && collisionRadius <= Data.DataLimits.MaxCollisionRadius
+                && sightRange >= Fix.Zero
+                && sightRange <= Data.DataLimits.MaxDistance
                 && movementIndex >= 0
                 && movementIndex < map.Movement.MovementTypes.Count
                 && mode >= MoveMode.None && mode <= MoveMode.FlowField
@@ -583,7 +606,7 @@ namespace Rts.Sim.GameWorld
                 throw new InvalidDataException("Snapshot: entita " + id + " má nesouhlasný stav pohybu.");
             }
 
-            return new Entity(id, ownerId, position, moveSpeed, movementIndex, collisionRadius)
+            return new Entity(id, ownerId, position, moveSpeed, movementIndex, collisionRadius, sightRange)
             {
                 MoveMode = mode,
                 MoveTarget = moveTarget,
