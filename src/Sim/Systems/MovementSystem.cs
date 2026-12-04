@@ -164,7 +164,7 @@ namespace Rts.Sim.Systems
                 // přijde jako žádost. Čekání se počítá jako krok bez přiblížení
                 // k cíli – i taková jednotka může u cíle rozkaz vzdát (GiveUpIfStuck).
                 entity.CountBlockedTick();
-                GiveUpIfStuck(entity);
+                GiveUpIfStuck(entity, holding: true);
                 return;
             }
 
@@ -267,15 +267,19 @@ namespace Rts.Sim.Systems
                 return;
             }
 
-            GiveUpIfStuck(entity);
+            GiveUpIfStuck(entity, holding: false);
         }
 
         /// <summary>
-        /// Pojistka 2 – vzdání rozkazu: jednotka, která se ke svému cílovému
-        /// místu nepřiblížila <see cref="MovementTuning.GiveUpTicks"/> kroků po
-        /// sobě a je od něj blíž než <see cref="MovementTuning.GiveUpRadius"/>,
-        /// zastaví, kde je.
+        /// Vzdání rozkazu – dvě pojistky, obě zastaví jednotku, kde je:
+        /// 1) u cíle: nepřiblížila se ke svému místu <see cref="MovementTuning.GiveUpTicks"/>
+        ///    kroků po sobě a je od něj blíž než <see cref="MovementTuning.GiveUpRadius"/>;
+        /// 2) kdekoli – tvrdý strop 4.9a: DRŽÍ přednost dřívějšímu rozkazu
+        ///    (pravidlo B) a nepřiblížila se k cíli <see cref="MovementTuning.HardWaitCapTicks"/>
+        ///    kroků (2 min) po sobě.
         /// </summary>
+        /// <param name="entity">Jdoucí jednotka.</param>
+        /// <param name="holding">True, když jednotka v tomto kroku dává přednost (pravidlo B).</param>
         /// <remarks>
         /// Proč: cílová místa RŮZNÝCH rozkazů do stejného místa se fyzicky
         /// překrývají. Bez této pojistky se dav s mnoha rozkazy do malého
@@ -285,12 +289,21 @@ namespace Rts.Sim.Systems
         /// couvající chodbou (pravidlo B) čeká dlouho, ale svůj rozkaz splní.
         /// (Zkoušena i druhá, delší pojistka daleko od cíle: jednotky, které
         /// dávají přednost nebo tlačí do nepřátel, pak rozkaz vzdávaly.)
+        /// Strop 4.9a je proto dlouhý (2 min) a platí JEN pro čekání při dávání
+        /// přednosti (pravidlo B), které by jinak mohlo trvat věčně – např. když
+        /// skupina s předností sama stojí před nepřáteli a ustupující skupina
+        /// za ní nemá kam couvnout. Po vzdání je jednotka stojící, takže
+        /// skupině s předností uhne (3.4). Na frontu za vlastní skupinou ani za
+        /// dřívějším rozkazem, který tlačí do nepřátel, se strop NEVZTAHUJE:
+        /// podle 3.4 celá zablokovaná skupina tlačí dál a rozkaz nevzdává
+        /// (s obecným stropem by zadní část skupiny po 2 min rozkaz vzdala).
         /// </remarks>
-        private static void GiveUpIfStuck(Entity entity)
+        private static void GiveUpIfStuck(Entity entity, bool holding)
         {
             Fix radius = MovementTuning.GiveUpRadius;
-            if (entity.BlockedTicks >= MovementTuning.GiveUpTicks
-                && Separation.RawLengthSquared(entity.Position - entity.MoveTarget) <= radius.Raw * radius.Raw)
+            bool nearTarget = entity.BlockedTicks >= MovementTuning.GiveUpTicks
+                && Separation.RawLengthSquared(entity.Position - entity.MoveTarget) <= radius.Raw * radius.Raw;
+            if (nearTarget || (holding && entity.BlockedTicks >= MovementTuning.HardWaitCapTicks))
             {
                 entity.Arrive(keepSlot: false);
             }

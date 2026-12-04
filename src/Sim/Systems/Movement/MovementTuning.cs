@@ -123,24 +123,35 @@ namespace Rts.Sim.Systems.Movement
         public static readonly Fix ReturnClearance = Fix.One;
 
         /// <summary>
-        /// Limit návratu na stanoviště (10 s): kolik kroků smí být uhnutá jednotka
-        /// na cestě domů ZABLOKOVANÁ (nepřiblíží se). Pak to vzdá
-        /// a zůstane stát, kde je – jinak by se jednotky o jedno místo mohly
-        /// přetlačovat donekonečna (např. když stanoviště mezitím obsadil
-        /// přicházející dav). Čekání na procházející jednotky limit obnovuje.
+        /// Pojistka návratu 4.9 (10 s): kolik kroků smí být uhnutá jednotka na cestě
+        /// domů ZABLOKOVANÁ (nepřiblíží se aspoň o ¼ rychlosti). Volná chůze domů
+        /// limit neubírá – i návrat z 30 dlaždic (4.8a) se tak stihne. Když limit
+        /// dojde, stanovištěm se stane aktuální pozice a návrat končí – jednotky
+        /// se o jedno místo nepřetlačují donekonečna (např. když stanoviště
+        /// mezitím obsadil přicházející dav). Čekání na procházející spojence
+        /// návratem NENÍ (jednotka ještě nevyšla) – po něm začíná návrat znovu
+        /// s plným limitem. Čekání hlídá samostatný strop <see cref="HardWaitCapTicks"/>.
         /// </summary>
         public const int ReturnTimeoutTicks = 100;
 
         /// <summary>
-        /// Tvrdá pojistka 4.9 (2 min): jak dlouho nejvýš smí jednotka mít stanoviště
-        /// VČETNĚ čekání na procházející. Čekání limit návratu
-        /// (<see cref="ReturnTimeoutTicks"/>) obnovuje – jinak by jednotky v plné
-        /// chodbě návrat vzdaly dřív, než jimi skupina projde. Bez tohoto stropu by
-        /// ale jednotka vedle skupiny, která trvale tlačí do nepřátel, čekala
-        /// donekonečna. 2 minuty bezpečně pokryjí průchod skupiny chodbou plnou spojenců (test úkolu 3.4 potřebuje přes 60 s).
-        /// PROVIZORNÍ.
+        /// Tvrdý strop 4.9a (2 min): nejdelší čekání KVŮLI SPOJENCŮM. Nezávislý
+        /// na <see cref="ReturnTimeoutTicks"/>; platí pro dvě čekání:
+        /// <list type="bullet">
+        /// <item>uhnutá jednotka se stanovištěm (čekání na procházející + návrat
+        /// dohromady): po vypršení stanoviště = aktuální pozice;</item>
+        /// <item>jdoucí jednotka, která tolik kroků po sobě DÁVÁ PŘEDNOST
+        /// dřívějšímu rozkazu (pravidlo B) a k cíli se nepřiblížila: vzdá rozkaz
+        /// a zastaví, kde je. Jako stojící pak podle 3.4 uhne jednotkám
+        /// s rozkazem, takže je nezablokuje.</item>
+        /// </list>
+        /// Na zablokování NEPŘÍTELEM – ani na frontu za vlastní skupinou, která
+        /// do nepřítele tlačí – se strop nevztahuje: podle pravidla 3.4 celá
+        /// skupina tlačí dál a rozkaz nevzdává. Hodnota bezpečně pokryje
+        /// průchod skupiny chodbou plnou spojenců (test úkolu 3.4 potřebuje přes
+        /// 60 s). PROVIZORNÍ.
         /// </summary>
-        public const int MaxHomeTicks = 1200;
+        public const int HardWaitCapTicks = 1200;
 
         /// <summary>
         /// Couvání v řetězu uhýbání: když nejde celý krok, zkusí se ½, ¼ … až

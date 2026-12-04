@@ -97,8 +97,8 @@ namespace Rts.Sim.Systems.Movement
                 pushes[i] = ComputePush(world, navigation, i, maxRadius, out yielding[i], out arriving[i]);
             }
 
-            // 2) Provedení – v pořadí EntityId; posun se přijme, jen když celkový
-            // překryv jednotky se sousedy (na jejich AKTUÁLNÍ pozici) klesne
+            // 2) Provedení – v pořadí EntityId; posun se přijme, jen když „energie
+            // překryvu“ jednotky se sousedy (na jejich AKTUÁLNÍ pozici) klesne
             // (úkol 3.5, viz AcceptIfLessOverlap). DETERMINISMUS: pořadí je pevné;
             // kontrola čte už posunuté dřívější jednotky, takže výsledek na pořadí
             // závisí – ale na všech počítačích stejně.
@@ -256,9 +256,10 @@ namespace Rts.Sim.Systems.Movement
         }
 
         /// <summary>
-        /// Přijme posun z odpuzování, jen když se tím CELKOVÝ překryv jednotky
-        /// se sousedy (součet zanoření) zmenší; jinak zkusí poloviční posun,
-        /// jinak jednotka zůstane.
+        /// Přijme posun z odpuzování, jen když se tím zmenší „energie překryvu“
+        /// jednotky se sousedy (součet DRUHÝCH MOCNIN zanoření, viz
+        /// <see cref="OverlapEnergy"/>); jinak zkusí poloviční posun, jinak
+        /// jednotka zůstane.
         /// </summary>
         /// <remarks>
         /// Proč ne tvrdý ořez „nikdy se k nikomu nepřibliž do překryvu“: v hustém
@@ -266,8 +267,23 @@ namespace Rts.Sim.Systems.Movement
         /// a malý překryv by trval věčně (zjištěno testem hustoty – 277 kroků).
         /// Proč ne posun bez kontroly: odsunutá jednotka by mohla vrazit do
         /// třetí a vytvořit nový, větší překryv (zjištěno testem čelního střetu).
-        /// Součet zanoření v každém kroku klesá, takže se překryvy vyřeší.
-        /// DETERMINISMUS: celočíselné vzdálenosti, sousedé v pevném pořadí mřížky.
+        /// <para>
+        /// <b>Proč druhé mocniny, ne prostý součet</b> (úkol 3.5, test hustoty):
+        /// odpuzování je náhrada pružin mezi jednotkami a jeho přirozenou mírou
+        /// je energie pružin ½·Σ zanoření². Posun z odpuzování (úměrný překryvu)
+        /// je přesně její gradient, takže dost malý krok ji vždy sníží. Prostý
+        /// součet zanoření (dříve) má v natěsno namačkaném davu „plochá“ místa:
+        /// jednotka zaklíněná o 0,49 dlaždice v sousedovi by posunem velký
+        /// překryv zmenšila, ale stejně velký malý překryv vytvořila u souseda,
+        /// který se jí zatím jen dotýkal – součet se nezměnil, posun se odmítl
+        /// a překryv zůstal NAVŽDY (23 dvojic po ustálení, až 0,49 dlaždice).
+        /// Se čtverci se jeden hluboký překryv rozloží do několika mělkých
+        /// (0,49² &gt; 0,41² + 0,08²), ty se šíří davem k jeho okraji a zmizí.
+        /// Velký nový překryv s třetí jednotkou energii naopak zvýší, takže
+        /// původní ochrana zůstává.
+        /// </para>
+        /// DETERMINISMUS: celočíselné vzdálenosti a čtverce v <c>long</c>,
+        /// sousedé v pevném pořadí mřížky.
         /// </remarks>
         private static FixVec2 AcceptIfLessOverlap(World world, NavigationRuntime navigation, int index, FixVec2 from, FixVec2 to, Fix reach)
         {
@@ -276,23 +292,33 @@ namespace Rts.Sim.Systems.Movement
                 return from;
             }
 
-            Fix before = OverlapSum(world, navigation, index, from, reach);
-            if (OverlapSum(world, navigation, index, to, reach) < before)
+            long before = OverlapEnergy(world, navigation, index, from, reach);
+            if (OverlapEnergy(world, navigation, index, to, reach) < before)
             {
                 return to;
             }
 
             FixVec2 half = from + ((to - from) / Fix.FromInt(2));
-            return half != from && OverlapSum(world, navigation, index, half, reach) < before ? half : from;
+            return half != from && OverlapEnergy(world, navigation, index, half, reach) < before ? half : from;
         }
 
-        /// <summary>Součet zanoření jednotky <paramref name="index"/> na pozici <paramref name="at"/> do všech sousedů ve stejné vrstvě.</summary>
-        internal static Fix OverlapSum(World world, NavigationRuntime navigation, int index, FixVec2 at, Fix reach)
+        /// <summary>
+        /// „Energie překryvu“ jednotky <paramref name="index"/> na pozici
+        /// <paramref name="at"/>: součet druhých mocnin zanoření do všech sousedů
+        /// ve stejné vrstvě, v surových jednotkách (škála 1024²).
+        /// </summary>
+        /// <remarks>
+        /// Čtverec se počítá z <c>Raw</c> hodnot v <c>long</c>, ne přes
+        /// <c>Fix * Fix</c> – ten by mělké zanoření (např. 0,03² ≈ 0,0009, tedy
+        /// méně než 1/1024) zaokrouhlil na nulu. Zanoření je nejvýš součet
+        /// poloměrů, takže čtverce i jejich součet se do <c>long</c> vejdou s velkou rezervou.
+        /// </remarks>
+        internal static long OverlapEnergy(World world, NavigationRuntime navigation, int index, FixVec2 at, Fix reach)
         {
             IReadOnlyList<Entity> entities = world.Entities;
             Entity self = entities[index];
             bool selfAir = navigation.IsAirLayer(self.MovementIndex);
-            Fix sum = Fix.Zero;
+            long sum = 0;
             navigation.Grid.GetCellRange(at, reach, out int minX, out int minY, out int maxX, out int maxY);
             for (int cy = minY; cy <= maxY; cy++)
             {
@@ -310,7 +336,8 @@ namespace Rts.Sim.Systems.Movement
                         FixVec2 delta = at - neighbour.Position;
                         if (RawLengthSquared(delta) < minDistance.Raw * minDistance.Raw)
                         {
-                            sum += minDistance - delta.Length();
+                            long depth = (minDistance - delta.Length()).Raw;
+                            sum += depth * depth;
                         }
                     }
                 }

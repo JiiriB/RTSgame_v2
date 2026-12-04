@@ -118,7 +118,8 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>
         /// Kolik kroků po sobě se jdoucí jednotka nepřiblížila k cíli
-        /// (trpělivost příchodu, úkol 3.5). 0 u stojící jednotky.
+        /// (trpělivost příchodu, úkol 3.5; tvrdý strop čekání 4.9a). Kroky,
+        /// kdy ji blokuje nepřítel, se nepočítají. 0 u stojící jednotky.
         /// </summary>
         public int BlockedTicks { get; private set; }
 
@@ -157,15 +158,15 @@ namespace Rts.Sim.GameWorld
         public FixVec2 Home { get; private set; }
 
         /// <summary>
-        /// Kolik kroků se ještě smí jednotka vracet na stanoviště. Na nule
-        /// to vzdá a zůstane, kde je (viz <see cref="Systems.Movement.HomeReturn"/>).
+        /// Kolik kroků se ještě smí jednotka vracet na stanoviště (pojistka 4.9).
+        /// Na nule to vzdá a zůstane, kde je (viz <see cref="Systems.Movement.HomeReturn"/>).
         /// 0 bez stanoviště.
         /// </summary>
         public int ReturnTicksLeft { get; private set; }
 
         /// <summary>
         /// Kolik kroků už jednotka stanoviště má (včetně čekání na procházející).
-        /// Tvrdá pojistka 4.9 – viz <see cref="Systems.Movement.HomeReturn"/>. 0 bez stanoviště.
+        /// Tvrdý strop 4.9a – viz <see cref="Systems.Movement.HomeReturn"/>. 0 bez stanoviště.
         /// </summary>
         public int HomeTicks { get; private set; }
 
@@ -281,7 +282,7 @@ namespace Rts.Sim.GameWorld
             HomeTicks = 0;
         }
 
-        /// <summary>Uplynul další krok se stanovištěm (tvrdá pojistka 4.9).</summary>
+        /// <summary>Uplynul další krok se stanovištěm (tvrdý strop 4.9a).</summary>
         internal void CountHomeTick()
         {
             if (HomeTicks < int.MaxValue)
@@ -335,13 +336,13 @@ namespace Rts.Sim.GameWorld
             GivingWayTo = 0;
         }
 
-        /// <summary>Obnoví limit návratu na <paramref name="returnTicks"/> kroků (kolem ještě procházejí jednotky).</summary>
+        /// <summary>Obnoví limit návratu na <paramref name="returnTicks"/> kroků (kolem ještě procházejí jednotky – návrat začne znovu).</summary>
         internal void RestoreReturnTime(int returnTicks)
         {
             ReturnTicksLeft = returnTicks;
         }
 
-        /// <summary>Spotřebuje jeden krok limitu návratu; když dojde, stanoviště se zapomene.</summary>
+        /// <summary>Spotřebuje jeden krok limitu návratu (4.9); když dojde, stanoviště se zapomene.</summary>
         internal void SpendReturnTime()
         {
             ReturnTicksLeft--;

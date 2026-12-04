@@ -19,7 +19,7 @@ namespace Rts.Sim.Systems.Movement
     /// 3) Jinak udělat krok k domovu vlastní rychlostí, přímo – odstrčení
     ///    bývá jen o pár dlaždic, cesta A* by byla zbytečná. Když se jednotka
     ///    k domovu nepřiblíží (blokuje ji terén nebo jednotky), ubere se jeden
-    ///    krok z limitu; na nule to vzdá a zůstane, kde je.
+    ///    krok z limitu návratu (4.9); na nule to vzdá a zůstane, kde je.
     /// </para>
     /// <para>
     /// <b>Proč „měkký“ návrat.</b> Krok domů smí vést do malého překryvu
@@ -46,11 +46,14 @@ namespace Rts.Sim.Systems.Movement
     /// stanoviště prostě stojí, kde je.
     /// </para>
     /// <para>
-    /// <b>Časové limity</b> (4.9): limit návratu
-    /// (<see cref="MovementTuning.ReturnTimeoutTicks"/>, 10 s) se ubírá, když
-    /// je cesta domů zablokovaná, a čekání na procházející ho obnovuje; tvrdý
-    /// strop <see cref="MovementTuning.MaxHomeTicks"/> platí i pro čekání.
-    /// Návrat tak vždy skončí – i když stanoviště mezitím obsadil jiný dav.
+    /// <b>Časové limity</b> – dvě nezávislé pojistky:
+    /// 4.9 – návrat smí být ZABLOKOVANÝ nejvýš
+    /// <see cref="MovementTuning.ReturnTimeoutTicks"/> kroků (10 s); volná chůze
+    /// domů limit neubírá; čekání na procházející spojence návratem není
+    /// a po něm začíná návrat s plným limitem. 4.9a – tvrdý strop <see cref="MovementTuning.HardWaitCapTicks"/>
+    /// (2 min) na celou dobu se stanovištěm, VČETNĚ čekání. Návrat tak vždy
+    /// skončí – i když stanoviště mezitím obsadil jiný dav, nebo když vedle
+    /// jednotky trvale stojí skupina tlačící do nepřátel.
     /// </para>
     /// <para>
     /// Jednotka při návratu dál „stojí“ (nemá rozkaz): procházejícím spojencům
@@ -77,12 +80,12 @@ namespace Rts.Sim.Systems.Movement
             Fix tolerance = MovementTuning.HomeTolerance;
 
             // Pravidlo 4.8a: odsunutá příliš daleko (limit v datech) se nevrací –
-            // novým stanovištěm je aktuální pozice. Pravidlo 4.9: po tvrdém
+            // novým stanovištěm je aktuální pozice. Pravidlo 4.9a: po tvrdém
             // stropu se nečeká ani na procházející – nikdy se nečeká donekonečna.
             entity.CountHomeTick();
             Fix maxDistance = world.Map.Movement.MaxReturnDistance;
             if (Separation.RawLengthSquared(toHome) > maxDistance.Raw * maxDistance.Raw
-                || entity.HomeTicks > MovementTuning.MaxHomeTicks)
+                || entity.HomeTicks > MovementTuning.HardWaitCapTicks)
             {
                 entity.ClearHome();
                 return;
@@ -108,7 +111,8 @@ namespace Rts.Sim.Systems.Movement
 
             if (navigation.ReturnWaiting[index])
             {
-                // Čeká se na průchod, ne na trvalou překážku – limit se obnoví.
+                // Čeká se na průchod – to ještě není návrat (4.9). Po průchodu
+                // začne návrat znovu s plným limitem; čekání hlídá strop 4.9a výše.
                 entity.RestoreReturnTime(MovementTuning.ReturnTimeoutTicks);
                 return;
             }
@@ -152,10 +156,14 @@ namespace Rts.Sim.Systems.Movement
             Fix reach = entity.CollisionRadius + maxRadius + speed + reachMargin;
             moved = UnitBlocking.Clip(world, navigation, index, position, moved, BlockingMode.ReturnHome, reach, null);
 
-            // Limit se ubírá jen v krocích, kdy se jednotka k domovu nepřiblížila
-            // aspoň o čtvrtinu rychlosti – dlouhá, ale volná cesta zpět ho nevyčerpá.
-            FixVec2 direction = toHome.Normalized();
-            if (FixVec2.Dot(moved - position, direction) * MovementTuning.BlockedProgressDivisor < speed)
+            // Pravidlo 4.9: limit 10 s se ubírá jen v krocích, kdy je cesta domů
+            // ZABLOKOVANÁ (jednotka se k domovu nepřiblížila aspoň o čtvrtinu
+            // rychlosti). Dlouhá, ale volná cesta zpět ho nevyčerpá – jinak by
+            // jednotky v plné chodbě, zdržované davem dalších vracejících se,
+            // zůstaly pár dlaždic od stanoviště (ověřeno testem plné chodby,
+            // rozhodnutí vývojáře 12/2026). Když limit dojde, stanoviště se
+            // zapomene a jednotka zůstane stát, kde je.
+            if (FixVec2.Dot(moved - position, toHome.Normalized()) * MovementTuning.BlockedProgressDivisor < speed)
             {
                 entity.SpendReturnTime();
                 if (!entity.HasHome)
