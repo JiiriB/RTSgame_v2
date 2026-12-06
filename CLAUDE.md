@@ -331,6 +331,37 @@ další stavitelé nad limit čekají nebo jdou k jinému ložisku stejné surov
   stejně daleko od dvou sousedních startů a rozmístěná souměrně, takže
   každý start má ke krystalům stejné vzdálenosti.
 
+**Rozhodnutí úkolu 4.2 (k potvrzení):**
+- Sklad je **hotová budova** (`World.CreateBuilding`): blokuje dlaždice, má
+  dohled, je ve znalosti týmů (vlastník ji zná vždy, nepřítel až v dohledu),
+  v hashi i snapshotu. Stavění, cenu, životy a pravidla terénu pro budovy
+  doplní 4.3. Pole `resource_drop_off` nahradil seznam `accepts`.
+- Plné ložisko (potvrzeno): stavitel jde k nejbližšímu volnému ložisku stejné
+  suroviny v dohledu, jinak čeká u plného a nastoupí, až se uvolní místo.
+- Místo u ložiska (rezervaci) drží stavitel, který k ložisku **jde nebo těží**;
+  cestou do skladu ho uvolní. Pracovní dlaždice jsou v 8-okolí ložiska
+  (i úhlopříčně), každý stavitel má vlastní.
+- Těží se, jen když stavitel **stojí** na dlaždici u ložiska; odsunutý
+  spojencem těžbu přeruší a po návratu pokračuje.
+- Náklad se odevzdá, jakmile stavitel vstoupí na dlaždici sousedící se skladem
+  (i za chůze). Sklad = jen **vlastní** budova, ne spojenecká.
+- Stavitel po vyčerpání bez dalšího ložiska v dohledu zůstane stát
+  **i s nákladem** (neodnese ho – doslova „zůstane stát a čeká na příkaz“).
+- Příkaz k těžbě jiné suroviny náklad **vysype**; pohyb a zastavení těžbu
+  zruší, náklad zůstane.
+- Příkaz k těžbě se ověřuje podle znalosti týmu (neznámé ložisko nejde zadat).
+- Rozpracovaný zlomek suroviny (< 1) se při odchodu od ložiska zahodí.
+- Kdo nedojde, kam šel, zkusí to znovu, po 3 neúspěších úkol vzdá.
+
+**Model příjmu stavitele (úkol 4.2, `tools/Benchmark gather`):**
+těžba G = ⌈`carry_capacity` / (`gather_rate` × `gather_multiplier`)⌉ kroků,
+chůze W = 2 × (d − 1) / `move_speed` (d = mezera budova–ložisko v dlaždicích),
+příjem za minutu = `carry_capacity` × 600 / (G + W). Naměřeno (elfí stavitel,
+velký zlatý důl, G = 51 kroků): vzdálenost 3 / 6 / 12 / 20 → 96,8 / 73,2 /
+49,2 / 34,5 za minutu; model 93,3 / 71,1 / 48,2 / 33,8 (rozdíl +2 až +4 %,
+stavitel odevzdává už na hraně dlaždice u skladu). Pozor: `gather_rate` „1/5“
+je ve fixed-pointu 0,1992, takže G vyjde 51 místo 50 kroků.
+
 **Pozdější ekonomické mechaniky** (do prototypu nepatří, viz TASKS.md E.1–E.4):
 zvěř a lov, zpracování oceli a dračího skla ve specializovaných budovách,
 trh a obchod se surovinami, rybářská loď a přístav.
