@@ -362,6 +362,29 @@ velký zlatý důl, G = 51 kroků): vzdálenost 3 / 6 / 12 / 20 → 96,8 / 73,2 
 stavitel odevzdává už na hraně dlaždice u skladu). Pozor: `gather_rate` „1/5“
 je ve fixed-pointu 0,1992, takže G vyjde 51 místo 50 kroků.
 
+**Rozhodnutí úkolu 4.3 (k potvrzení):**
+- Kdo staví (potvrzeno): stavba postupuje, jen když u ní stojí stavitel;
+  každý stavitel přidá 1 krok práce za krok (PROVIZORNÍ lineárně, bez
+  stropu – omezuje jen počet dlaždic kolem budovy). Opuštěnou stavbu dokončí
+  kterýkoli vlastní stavitel příkazem `ContinueBuildCommand`.
+- Budovy mají v datech `allowed_terrain` (zatím všechny jen `land`).
+- Krok 1 (zadání) se řídí **znalostí týmu** (nepřátelská budova v mlze příkaz
+  neodmítne – odmítnutí by prozradilo, co je v mlze); krok 3 (příchod)
+  **skutečností**. Nepřítel na ploše se kontroluje jen v kroku 3.
+- „Na ploše“ = kolizní kruh pozemní / vodní / hybridní jednotky zasahuje
+  do plochy; letci stavbu neblokují.
+- Po zahájení vzniknou **základy**: suroviny jsou odečtené, ale plocha ještě
+  neblokuje, dokud z ní vlastní a spojenecké jednotky neodejdou na nejbližší
+  volné místo (tam je i nové stanoviště). Vstoupí-li na základy nepřítel,
+  stavba čeká, dokud neodejde (PROVIZORNÍ – bez časového limitu).
+- Rozestavěná budova blokuje a vidí; sklad je jen **hotová** budova.
+- Hlášky hráči (odmítnutý příkaz, „Stavba nebyla zahájena“, „Stavba
+  dokončena“) jsou výstup kroku (`World.Notifications`), ne stav – nejsou
+  v hashi ani v uložené hře.
+- Pohyb / zastavení stavbu zruší (stavba zůstane rozestavěná); těžba
+  a stavba se navzájem ruší.
+- Zrušení stavby s vrácením surovin zatím není.
+
 **Pozdější ekonomické mechaniky** (do prototypu nepatří, viz TASKS.md E.1–E.4):
 zvěř a lov, zpracování oceli a dračího skla ve specializovaných budovách,
 trh a obchod se surovinami, rybářská loď a přístav.
@@ -481,8 +504,8 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   - Testovací blokující objekt (než budou budovy) = ložisko vytvořené
     za běhu (`World.CreateDeposit`, `World.RemoveDeposit`).
   - PROVIZORNÍ: stanoviště pod nově vzniklým ložiskem se zapomene
-    (jednotka zůstane, kde je); budovy (4.3) ho nahradí nejbližším
-    volným místem.
+    (jednotka zůstane, kde je); u budov se od úkolu 4.3 nahradí
+    nejbližším volným místem.
 - Naměřeno (úkol 3.6, `tools/Benchmark vision`, 8 × 200 jednotek,
   mapa 512 × 512, dohled 9): viditelnost stojí ~0,5 ms za krok při
   pochodu pěchoty a ~1,4 ms, když všechny jednotky každý krok mění
