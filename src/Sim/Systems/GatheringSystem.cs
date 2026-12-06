@@ -119,6 +119,7 @@ namespace Rts.Sim.Systems
         /// <paramref name="deposit"/>, jak ho zná jejich tým.
         /// </summary>
         /// <remarks>
+        /// Těžba ruší rozdělanou stavbu (stavitel dělá vždy jen jednu práci).
         /// Kdo nese jinou surovinu, než ložisko dává, náklad vysype (začíná
         /// novou práci). Kdo nese plný náklad stejné suroviny, nejdřív ho
         /// odnese a pak jde k ložisku. Ostatní si rezervují místo; když je
@@ -131,6 +132,7 @@ namespace Rts.Sim.Systems
             foreach (Entity entity in units)
             {
                 Gatherer gatherer = entity.Gatherer!;
+                entity.Constructor?.ClearTask();
                 gatherer.ClearTask();
                 if (gatherer.CarriedAmount > 0 && gatherer.CarriedResource != type.Yields)
                 {
@@ -203,11 +205,11 @@ namespace Rts.Sim.Systems
             {
                 // Odsunutý spojencem: dokud se vrací na stanoviště, netěží. Odsunul-li
                 // ho spojenec, který přicházel (stanoviště nevzniklo, pravidlo 4.8),
-                // vrátí se na pracovní dlaždici sám.
+                // nebo musel odejít z plochy stavby, zvolí si pracovní dlaždici znovu
+                // (ta původní mohla zmizet pod budovou).
                 if (!entity.HasHome)
                 {
-                    gatherer.Phase = GatherPhase.ToDeposit;
-                    IssueMove(world, entity, gatherer.WorkTile);
+                    GoToDeposit(world, entity, gatherer, known);
                 }
 
                 return;
@@ -559,13 +561,14 @@ namespace Rts.Sim.Systems
         }
 
         /// <summary>
-        /// Může stavitel odevzdat náklad do budovy? Vlastní budova, sklad, který
-        /// surovinu přijímá (<c>accepts</c>), a surovina je v sadě hráče.
+        /// Může stavitel odevzdat náklad do budovy? Vlastní HOTOVÁ budova, sklad,
+        /// který surovinu přijímá (<c>accepts</c>), a surovina je v sadě hráče.
         /// </summary>
         private static bool CanStore(World world, Entity entity, Gatherer gatherer, Building building)
         {
             string resource = gatherer.CarriedAmount > 0 ? gatherer.CarriedResource : gatherer.ResourceId;
             return building.OwnerId == entity.OwnerId
+                && building.IsComplete
                 && building.Type.AcceptsResource(resource)
                 && world.GetResources(entity.OwnerId).Has(resource);
         }

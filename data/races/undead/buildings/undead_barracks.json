@@ -7,6 +7,7 @@
   "max_hp": 1300,
   "armor": 3,
   "armor_type": "fortified",
+  "allowed_terrain": ["land"],
   "size": { "width": 3, "height": 3 },
   "produces": ["undead_warrior", "undead_archer"],
   "accepts": [],

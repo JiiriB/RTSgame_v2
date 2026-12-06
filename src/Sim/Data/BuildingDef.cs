@@ -61,6 +61,27 @@ namespace Rts.Sim.Data
         /// <summary>True, pokud budova přijímá aspoň jednu surovinu (je to sklad).</summary>
         public bool IsResourceDropOff => Accepts.Count > 0;
 
+        /// <summary>
+        /// Terény (id z <c>movement.json</c>), na kterých smí stát KAŽDÁ dlaždice
+        /// budovy (<c>allowed_terrain</c>, úkol 4.3). Neprázdný seznam. Budovy na
+        /// vodě a na pobřeží (přístav) jsou otevřená otázka – pak jen jiná data.
+        /// </summary>
+        public IReadOnlyList<string> AllowedTerrain { get; init; } = Array.Empty<string>();
+
+        /// <summary>True, pokud smí dlaždice budovy ležet na terénu <paramref name="terrainId"/>.</summary>
+        public bool AllowsTerrain(string terrainId)
+        {
+            foreach (string allowed in AllowedTerrain)
+            {
+                if (allowed == terrainId)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>True, pokud budova jako sklad přijímá surovinu <paramref name="resourceId"/>.</summary>
         public bool AcceptsResource(string resourceId)
         {
@@ -112,10 +133,16 @@ namespace Rts.Sim.Data
                 Height = size?.ReadInt("height", 1, DataLimits.MaxBuildingSizeTiles) ?? 1,
                 Produces = reader.ReadIdList("produces"),
                 Accepts = reader.ReadIdList("accepts"),
+                AllowedTerrain = reader.ReadIdList("allowed_terrain"),
                 PopulationProvided = reader.ReadOptionalInt("population_provided", 0, 0, DataLimits.MaxPopulationProvided),
                 SightRange = reader.ReadFix("sight_range", Fix.Epsilon, DataLimits.MaxDistance),
                 Visual = visual == null ? new VisualDef() : VisualDef.Parse(visual),
             };
+
+            if (building.AllowedTerrain.Count == 0 && reader.Has("allowed_terrain"))
+            {
+                reader.AddError("allowed_terrain", "seznam povoleného terénu nesmí být prázdný.");
+            }
 
             size?.EnsureNoUnknownKeys();
             reader.EnsureNoUnknownKeys();

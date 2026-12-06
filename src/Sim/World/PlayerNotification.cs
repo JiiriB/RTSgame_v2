@@ -1,0 +1,44 @@
+namespace Rts.Sim.GameWorld
+{
+    /// <summary>
+    /// Hláška pro hráče vzniklá v jednom kroku simulace (úkol 4.3), např.
+    /// „Stavba nebyla zahájena: na místě stavby stojí nepřítel“.
+    /// </summary>
+    /// <remarks>
+    /// Hlášky jsou VÝSTUP simulace, ne její stav: nejsou v hashi ani ve
+    /// snapshotu a simulace je nikdy nečte. Proto nemohou způsobit desync –
+    /// na všech počítačích ale vzniknou stejné, protože vznikají z deterministického
+    /// stavu. Prezentace je po každém kroku přečte z <see cref="World.Notifications"/>
+    /// a zobrazí jen hlášky svého hráče.
+    /// </remarks>
+    public sealed class PlayerNotification
+    {
+        /// <summary>Vytvoří hlášku.</summary>
+        public PlayerNotification(int playerId, int tick, NotificationKind kind, BuildProblem problem, string message)
+        {
+            PlayerId = playerId;
+            Tick = tick;
+            Kind = kind;
+            Problem = problem;
+            Message = message;
+        }
+
+        /// <summary>Hráč, kterému hláška patří.</summary>
+        public int PlayerId { get; }
+
+        /// <summary>Krok, ve kterém hláška vznikla.</summary>
+        public int Tick { get; }
+
+        /// <summary>Druh hlášky.</summary>
+        public NotificationKind Kind { get; }
+
+        /// <summary>Důvod (u stavby), jinak <see cref="BuildProblem.None"/>.</summary>
+        public BuildProblem Problem { get; }
+
+        /// <summary>Text pro hráče.</summary>
+        public string Message { get; }
+
+        /// <inheritdoc/>
+        public override string ToString() => "hráč " + PlayerId + ", krok " + Tick + ": " + Message;
+    }
+}

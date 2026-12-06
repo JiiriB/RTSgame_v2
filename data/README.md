@@ -151,6 +151,7 @@ neklesne pod 1. Nekonečné suroviny záměrně nejsou.
 | `max_hp`, `armor`, `armor_type` | | životy a brnění |
 | `size` | `{ "width", "height" }` | velikost v dlaždicích |
 | `produces` | `[id]` | vyráběné jednotky vlastní rasy (pořadí = tlačítka) |
+| `allowed_terrain` | `[id]` | terény z `movement.json`, na kterých smí stát každá dlaždice budovy |
 | `accepts` | `[id]` | suroviny, které budova přijímá jako sklad (prázdné = není sklad); hlavní budova musí být sklad |
 | `population_provided` | celé, nepovinné | přidaná populace (výchozí 0) |
 | `sight_range` | zlomek | dohled |

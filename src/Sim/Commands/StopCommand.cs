@@ -31,8 +31,9 @@ namespace Rts.Sim.Commands
             Entity unit = world.GetEntity(UnitId);
             unit.Stop();
 
-            // Zastavení ruší i práci stavitele (těžbu); náklad si nechá.
+            // Zastavení ruší i práci stavitele (těžbu, stavbu); náklad si nechá.
             unit.Gatherer?.ClearTask();
+            unit.Constructor?.ClearTask();
         }
     }
 }

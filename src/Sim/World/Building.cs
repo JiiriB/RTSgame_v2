@@ -5,10 +5,10 @@ using Rts.Sim.Data;
 namespace Rts.Sim.GameWorld
 {
     /// <summary>
-    /// Budova na mapě – zatím jen HOTOVÁ budova (úkol 4.2): blokuje své
-    /// dlaždice, vidí do okolí a může sloužit jako sklad surovin
-    /// (<see cref="BuildingDef.Accepts"/>). Stavění, životy a výroba přijdou
-    /// v úkolech 4.3 a 4.4.
+    /// Budova na mapě: blokuje své dlaždice, vidí do okolí a hotová může
+    /// sloužit jako sklad surovin (<see cref="BuildingDef.Accepts"/>).
+    /// Stavba (úkol 4.3) prochází stavy <see cref="BuildingState"/>:
+    /// základy → ve stavbě → hotová. Životy a výroba přijdou později.
     /// </summary>
     /// <remarks>
     /// Stejně jako ložisko je to obdélník dlaždic s levým horním rohem
@@ -20,12 +20,14 @@ namespace Rts.Sim.GameWorld
     public sealed class Building
     {
         /// <summary>Vytvoří budovu. Volá jen <see cref="World"/> (vytvoření, načtení).</summary>
-        internal Building(EntityId id, int ownerId, BuildingDef type, TileCoord origin)
+        internal Building(EntityId id, int ownerId, BuildingDef type, TileCoord origin, BuildingState state, int buildProgress)
         {
             Id = id;
             OwnerId = ownerId;
             Type = type;
             Origin = origin;
+            State = state;
+            BuildProgress = buildProgress;
         }
 
         /// <summary>Jedinečné ID budovy (společná řada s jednotkami a ložisky).</summary>
@@ -39,6 +41,29 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>Levý horní roh budovy v dlaždicích.</summary>
         public TileCoord Origin { get; }
+
+        /// <summary>Stav budovy (základy, ve stavbě, hotová).</summary>
+        public BuildingState State { get; internal set; }
+
+        /// <summary>
+        /// Odvedená práce na stavbě v „krocích stavitele“: každý stavitel, který
+        /// v kroku u stavby pracuje, přidá 1. Hotovo při <see cref="BuildingDef.BuildTime"/>.
+        /// U hotové budovy = <see cref="BuildingDef.BuildTime"/>.
+        /// </summary>
+        public int BuildProgress { get; internal set; }
+
+        /// <summary>True, pokud je budova dostavěná.</summary>
+        public bool IsComplete => State == BuildingState.Complete;
+
+        /// <summary>True, pokud budova blokuje své dlaždice (je ve vrstvě překážek) – vše kromě základů.</summary>
+        public bool IsPlaced => State != BuildingState.Foundation;
+
+        /// <summary>True, pokud se obdélník budovy překrývá s obdélníkem <paramref name="origin"/> × <paramref name="width"/> × <paramref name="height"/>.</summary>
+        public bool Overlaps(TileCoord origin, int width, int height)
+        {
+            return origin.X < Origin.X + Width && Origin.X < origin.X + width
+                && origin.Y < Origin.Y + Height && Origin.Y < origin.Y + height;
+        }
 
         /// <summary>Šířka v dlaždicích (z typu).</summary>
         public int Width => Type.Width;
@@ -68,6 +93,8 @@ namespace Rts.Sim.GameWorld
             hasher.Add(Type.Id);
             hasher.Add(Origin.X);
             hasher.Add(Origin.Y);
+            hasher.Add((int)State);
+            hasher.Add(BuildProgress);
         }
 
         /// <summary>Zapíše budovu do snapshotu.</summary>
@@ -78,6 +105,8 @@ namespace Rts.Sim.GameWorld
             writer.Write(Type.Id);
             writer.Write(Origin.X);
             writer.Write(Origin.Y);
+            writer.Write((byte)State);
+            writer.Write(BuildProgress);
         }
 
         /// <summary>Načte budovu ze snapshotu – typ se dohledá v typech budov mapy.</summary>
@@ -88,16 +117,22 @@ namespace Rts.Sim.GameWorld
             int ownerId = reader.ReadInt32();
             string typeId = reader.ReadString();
             var origin = new TileCoord(reader.ReadInt32(), reader.ReadInt32());
+            var state = (BuildingState)reader.ReadByte();
+            int progress = reader.ReadInt32();
 
             BuildingDef? type = map.FindBuildingType(typeId);
             if (!id.IsValid || type == null || !World.IsValidPlayer(ownerId)
                 || !map.IsInside(origin)
-                || !map.IsInside(origin.X + type.Width - 1, origin.Y + type.Height - 1))
+                || !map.IsInside(origin.X + type.Width - 1, origin.Y + type.Height - 1)
+                || state < BuildingState.Foundation || state > BuildingState.Complete
+                || progress < 0 || progress > type.BuildTime
+                || (state == BuildingState.Complete) != (progress == type.BuildTime)
+                || (state == BuildingState.Foundation && progress != 0))
             {
                 throw new InvalidDataException("Snapshot obsahuje neplatnou budovu " + id + ".");
             }
 
-            return new Building(id, ownerId, type, origin);
+            return new Building(id, ownerId, type, origin, state, progress);
         }
     }
 }

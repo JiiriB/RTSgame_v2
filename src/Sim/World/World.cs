@@ -63,8 +63,9 @@ namespace Rts.Sim.GameWorld
         /// mlha války – prozkoumané dlaždice a znalost týmů (úkol 3.6).
         /// Verze 9: rasy a zásoby surovin hráčů (úkol 4.1).
         /// Verze 10: budovy, budovy ve znalosti týmů, těžba stavitelů (úkol 4.2).
+        /// Verze 11: stav a průběh stavby budov, stavba stavitelů (úkol 4.3).
         /// </summary>
-        private const int SnapshotVersion = 10;
+        private const int SnapshotVersion = 11;
 
         /// <summary>Bohatost surovin „beze změny“ (100 %) – svět vytvořený bez nastavení zápasu.</summary>
         private const int NeutralPercent = 100;
@@ -82,6 +83,18 @@ namespace Rts.Sim.GameWorld
         private readonly Dictionary<EntityId, ResourceDeposit> depositsById = new Dictionary<EntityId, ResourceDeposit>();
         private readonly List<Building> buildings = new List<Building>();
         private readonly Dictionary<EntityId, Building> buildingsById = new Dictionary<EntityId, Building>();
+
+        /// <summary>
+        /// Hlášky pro hráče z posledního kroku (úkol 4.3). VÝSTUP, ne stav: nejsou
+        /// v hashi ani ve snapshotu a simulace je nečte (viz <see cref="PlayerNotification"/>).
+        /// </summary>
+        private readonly List<PlayerNotification> notifications = new List<PlayerNotification>();
+
+        /// <summary>
+        /// Jak daleko (v dlaždicích od okraje plochy) se hledá volné místo pro
+        /// jednotky, které musí z plochy stavby odejít, a pro náhradní stanoviště.
+        /// </summary>
+        private const int MaxFreeTileSearchRadius = 16;
         private readonly List<MoveGroup> moveGroups = new List<MoveGroup>();
         private readonly Dictionary<int, MoveGroup> moveGroupsById = new Dictionary<int, MoveGroup>();
 
@@ -308,8 +321,26 @@ namespace Rts.Sim.GameWorld
         /// <summary>Ložiska surovin seřazená vzestupně podle <see cref="EntityId"/>.</summary>
         public IReadOnlyList<ResourceDeposit> Deposits => deposits;
 
-        /// <summary>Budovy seřazené vzestupně podle ID (úkol 4.2).</summary>
+        /// <summary>Budovy seřazené vzestupně podle ID (úkol 4.2), včetně rozestavěných a základů.</summary>
         public IReadOnlyList<Building> Buildings => buildings;
+
+        /// <summary>
+        /// Hlášky pro hráče vzniklé v posledním kroku (odmítnutý příkaz, stavba
+        /// nezahájena, stavba hotová). Na začátku každého kroku se vyprázdní.
+        /// </summary>
+        public IReadOnlyList<PlayerNotification> Notifications => notifications;
+
+        /// <summary>Přidá hlášku pro hráče (výstup kroku, ne stav).</summary>
+        internal void Notify(int playerId, NotificationKind kind, BuildProblem problem, string message)
+        {
+            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, problem, message));
+        }
+
+        /// <summary>Vyprázdní hlášky – volá <see cref="Simulation.Step"/> na začátku kroku.</summary>
+        internal void ClearNotifications()
+        {
+            notifications.Clear();
+        }
 
         /// <summary>
         /// Skutečné překážky na dlaždicích (ložiska, později budovy). Řídí se jimi
@@ -469,7 +500,8 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>
         /// Vytvoří jednotku podle jejích herních dat (rychlost, způsob pohybu, poloměr).
-        /// Stavitel (role <c>builder</c>) dostane komponentu těžby (<see cref="Gatherer"/>).
+        /// Stavitel (role <c>builder</c>) dostane komponenty těžby (<see cref="Gatherer"/>)
+        /// a stavby (<see cref="Constructor"/>).
         /// </summary>
         /// <param name="ownerId">Hráč, kterému jednotka patří.</param>
         /// <param name="unit">Definice jednotky z <c>/data</c>.</param>
@@ -494,6 +526,7 @@ namespace Rts.Sim.GameWorld
             {
                 // Komponenta těžby jen pro stavitele (úkol 4.2).
                 entity.Gatherer = new Gatherer(unit.GatherRate, unit.CarryCapacity);
+                entity.Constructor = new Constructor(unit.CanBuild);
             }
 
             return entity;
@@ -510,8 +543,8 @@ namespace Rts.Sim.GameWorld
         /// budovy. Jako <see cref="CreateEntity(int, FixVec2, Fix, int, Fix)"/> ho
         /// volají systémy simulace, příprava zápasu a testy – ne prezentace.
         /// Stanoviště jednotek, která by skončila pod ložiskem, se zapomenou
-        /// (jednotka zůstane stát, kde je) – PROVIZORNÍ, budovy (4.2) je mají
-        /// nahradit nejbližším volným místem.
+        /// (jednotka zůstane stát, kde je) – PROVIZORNÍ; budovy je už nahrazují
+        /// nejbližším volným místem (úkol 4.3, <see cref="ReplaceHomesInside"/>).
         /// </remarks>
         /// <returns>Nové ložisko.</returns>
         /// <exception cref="ArgumentException">
@@ -530,7 +563,7 @@ namespace Rts.Sim.GameWorld
                 throw new ArgumentException("Typ ložiska \"" + type.Id + "\" nepatří k datům mapy.", nameof(type));
             }
 
-            if (!obstacles.IsFree(origin, type.Width, type.Height))
+            if (!IsAreaFree(origin, type.Width, type.Height))
             {
                 throw new ArgumentException("Ložisko na " + origin + " přesahuje mapu nebo se překrývá s jiným objektem.", nameof(origin));
             }
@@ -599,7 +632,8 @@ namespace Rts.Sim.GameWorld
         /// <summary>
         /// Postaví HOTOVOU budovu typu <paramref name="type"/> pro hráče
         /// <paramref name="ownerId"/> s levým horním rohem <paramref name="origin"/>
-        /// (úkol 4.2 – sklad pro těžbu; stavění s časem a cenou přidá úkol 4.3).
+        /// (příprava zápasu – startovní hlavní budova – a testy; ve hře budovy
+        /// vznikají stavbou, <see cref="Systems.ConstructionSystem"/>).
         /// </summary>
         /// <remarks>
         /// <para>
@@ -610,10 +644,8 @@ namespace Rts.Sim.GameWorld
         /// </para>
         /// <para>
         /// Kontroluje jen to, co hlídá i ložisko (mapa, překryv, jednotky pod
-        /// budovou). Na jakém terénu smí budova stát, rozhodne úkol 4.3
-        /// (budovy na vodě a na pobřeží jsou otevřená otázka v CLAUDE.md).
-        /// PROVIZORNÍ: stanoviště jednotek pod budovou se zapomenou jako
-        /// u ložiska; 4.3 je nahradí nejbližším volným místem.
+        /// budovou) – povolený terén a cenu hlídá až stavba (úkol 4.3).
+        /// Stanoviště jednotek pod budovou se nahradí nejbližším volným místem.
         /// </para>
         /// <para>
         /// Volají ho příprava zápasu, systémy simulace a testy – ne prezentace.
@@ -642,12 +674,12 @@ namespace Rts.Sim.GameWorld
                 throw new ArgumentException("Typ budovy \"" + type.Id + "\" nepatří k datům mapy.", nameof(type));
             }
 
-            if (!obstacles.IsFree(origin, type.Width, type.Height))
+            if (!IsAreaFree(origin, type.Width, type.Height))
             {
                 throw new ArgumentException("Budova na " + origin + " přesahuje mapu nebo se překrývá s jiným objektem.", nameof(origin));
             }
 
-            var building = new Building(AllocateId(), ownerId, type, origin);
+            var building = new Building(AllocateId(), ownerId, type, origin, BuildingState.Complete, type.BuildTime);
             foreach (Entity entity in entities)
             {
                 if (Map.Movement.MovementTypes[entity.MovementIndex].UsesPathfinding && building.Covers(TileCoord.FromPosition(entity.Position)))
@@ -656,17 +688,170 @@ namespace Rts.Sim.GameWorld
                 }
             }
 
+            AddBuilding(building);
+            ReplaceHomesInside(building.Origin, building.Width, building.Height);
+            Systems.VisionSystem.OnRealityChanged(this, building.Origin, building.Width, building.Height, TeamOf(ownerId));
+            return building;
+        }
+
+        /// <summary>
+        /// Zahájí stavbu: vytvoří ZÁKLADY budovy (úkol 4.3). Základy ještě
+        /// neblokují pohyb – jednotky na ploše z ní nejdřív odejdou
+        /// (<see cref="Systems.ConstructionSystem"/>), pak se plocha zablokuje
+        /// (<see cref="PlaceFoundation"/>). Kontrolu místa a odečtení ceny dělá volající.
+        /// </summary>
+        internal Building StartConstruction(int ownerId, BuildingDef type, TileCoord origin)
+        {
+            var building = new Building(AllocateId(), ownerId, type, origin, BuildingState.Foundation, 0);
+            buildings.Add(building);
+            buildingsById.Add(building.Id, building);
+            return building;
+        }
+
+        /// <summary>
+        /// Plocha základů je prázdná: budova se zapíše do překážek a je „ve stavbě“.
+        /// Stanoviště uvnitř se nahradí nejbližším volným místem; tým vlastníka
+        /// budovu zná hned, ostatní týmy až ji uvidí.
+        /// </summary>
+        internal void PlaceFoundation(Building building)
+        {
+            building.State = BuildingState.UnderConstruction;
+            obstacles.Place(building.Id.Value, building.Origin, building.Width, building.Height);
+            ReplaceHomesInside(building.Origin, building.Width, building.Height);
+            Systems.VisionSystem.OnRealityChanged(this, building.Origin, building.Width, building.Height, TeamOf(building.OwnerId));
+        }
+
+        /// <summary>
+        /// Odstraní budovu (zbořená, zničená; zatím jen testy – souboj přijde
+        /// v úkolu 5.x) a uvolní její dlaždice. Tým vlastníka to ví hned,
+        /// nepřítel si budovu pamatuje, dokud místo neuvidí.
+        /// </summary>
+        /// <exception cref="ArgumentException">Když budova neexistuje.</exception>
+        public void RemoveBuilding(EntityId id)
+        {
+            if (!buildingsById.TryGetValue(id, out Building? building))
+            {
+                throw new ArgumentException("Budova " + id + " neexistuje.", nameof(id));
+            }
+
+            buildings.Remove(building);
+            buildingsById.Remove(id);
+            if (building.IsPlaced)
+            {
+                obstacles.Clear(building.Origin, building.Width, building.Height);
+                Systems.VisionSystem.OnRealityChanged(this, building.Origin, building.Width, building.Height, TeamOf(building.OwnerId));
+            }
+        }
+
+        /// <summary>
+        /// Je obdélník na mapě a volný – bez ložiska, budovy i základů?
+        /// (Základy nejsou ve vrstvě překážek, proto se kontrolují zvlášť.)
+        /// </summary>
+        public bool IsAreaFree(TileCoord origin, int width, int height)
+        {
+            if (!obstacles.IsFree(origin, width, height))
+            {
+                return false;
+            }
+
+            foreach (Building building in buildings)
+            {
+                if (!building.IsPlaced && building.Overlaps(origin, width, height))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Najde nejbližší volnou dlaždici VNĚ obdélníku, na kterou smí jednotka
+        /// se způsobem pohybu <paramref name="movementIndex"/>: průchozí terén,
+        /// žádný objekt ani základy, stejná oblast dosažitelnosti jako
+        /// <paramref name="from"/>. Nejbližší k bodu <paramref name="from"/>.
+        /// </summary>
+        /// <remarks>
+        /// Prohledává soustředné „prstence“ kolem obdélníku do vzdálenosti
+        /// <see cref="MaxFreeTileSearchRadius"/>; první prstenec s vhodnou
+        /// dlaždicí vyhrává (bližší prstenec = kratší cesta ven).
+        /// DETERMINISMUS: pevné pořadí dlaždic (řádky shora, zleva) a nahrazení
+        /// jen ostře bližší dlaždicí.
+        /// Používá skutečnost: volá se jen pro vlastní a spojenecké jednotky
+        /// u vlastní stavby, kterou tým zná celou.
+        /// </remarks>
+        /// <returns>Dlaždice, nebo null, když v dosahu žádná není.</returns>
+        internal TileCoord? FindFreeTileOutside(TileCoord origin, int width, int height, int movementIndex, FixVec2 from)
+        {
+            TileCoord fromTile = TileCoord.FromPosition(from);
+            for (int ring = 1; ring <= MaxFreeTileSearchRadius; ring++)
+            {
+                TileCoord? best = null;
+                long bestDistance = long.MaxValue;
+                for (int y = origin.Y - ring; y <= origin.Y + height - 1 + ring; y++)
+                {
+                    for (int x = origin.X - ring; x <= origin.X + width - 1 + ring; x++)
+                    {
+                        bool onRing = x == origin.X - ring || x == origin.X + width - 1 + ring
+                            || y == origin.Y - ring || y == origin.Y + height - 1 + ring;
+                        var tile = new TileCoord(x, y);
+                        if (!onRing || !Map.IsInside(tile) || !Map.IsPassable(movementIndex, x, y)
+                            || !IsAreaFree(tile, 1, 1)
+                            || (Map.IsInside(fromTile) && !Map.Regions.AreConnected(movementIndex, fromTile, tile)))
+                        {
+                            continue;
+                        }
+
+                        FixVec2 offset = tile.Center - from;
+                        long distance = (offset.X.Raw * offset.X.Raw) + (offset.Y.Raw * offset.Y.Raw);
+                        if (distance < bestDistance)
+                        {
+                            best = tile;
+                            bestDistance = distance;
+                        }
+                    }
+                }
+
+                if (best != null)
+                {
+                    return best;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Stanoviště, která leží v obdélníku nové překážky, se nahradí nejbližším
+        /// volným místem (CLAUDE.md: „stanoviště, které se stane neplatným, se
+        /// nahradí nejbližším volným místem“). Nenajde-li se, stanoviště se zapomene.
+        /// </summary>
+        private void ReplaceHomesInside(TileCoord origin, int width, int height)
+        {
             foreach (Entity entity in entities)
             {
-                if (entity.HasHome && building.Covers(TileCoord.FromPosition(entity.Home)))
+                if (!entity.HasHome)
+                {
+                    continue;
+                }
+
+                TileCoord home = TileCoord.FromPosition(entity.Home);
+                bool inside = home.X >= origin.X && home.X < origin.X + width && home.Y >= origin.Y && home.Y < origin.Y + height;
+                if (!inside)
+                {
+                    continue;
+                }
+
+                TileCoord? free = FindFreeTileOutside(origin, width, height, entity.MovementIndex, entity.Home);
+                if (free != null)
+                {
+                    entity.ReplaceHome(free.Value.Center);
+                }
+                else
                 {
                     entity.ClearHome();
                 }
             }
-
-            AddBuilding(building);
-            Systems.VisionSystem.OnRealityChanged(this, building.Origin, building.Width, building.Height, TeamOf(ownerId));
-            return building;
         }
 
         /// <summary>Skupiny pohybu se společným flow fieldem, seřazené vzestupně podle čísla.</summary>
@@ -1095,12 +1280,20 @@ namespace Rts.Sim.GameWorld
                     throw new InvalidDataException("Snapshot má budovy v neplatném pořadí.");
                 }
 
-                if (!world.obstacles.IsFree(building.Origin, building.Width, building.Height))
+                if (!world.IsAreaFree(building.Origin, building.Width, building.Height))
                 {
                     throw new InvalidDataException("Snapshot má budovu překrývající jiný objekt.");
                 }
 
-                world.AddBuilding(building);
+                if (building.IsPlaced)
+                {
+                    world.AddBuilding(building);
+                }
+                else
+                {
+                    world.buildings.Add(building);
+                    world.buildingsById.Add(building.Id, building);
+                }
                 previous = building.Id;
             }
 

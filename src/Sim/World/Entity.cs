@@ -184,6 +184,12 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         public Gatherer? Gatherer { get; internal set; }
 
+        /// <summary>
+        /// Komponenta stavby (úkol 4.3) – jen u stavitelů, jinak null.
+        /// Nastaví ji <see cref="World.CreateUnit"/> podle role v datech.
+        /// </summary>
+        public Constructor? Constructor { get; internal set; }
+
         /// <summary>Hodnota <see cref="SlotIndex"/> „bez cílového místa“.</summary>
         public const int NoSlot = -1;
 
@@ -304,6 +310,15 @@ namespace Rts.Sim.GameWorld
             Home = home;
             ReturnTicksLeft = returnTicks;
             HomeTicks = 0;
+        }
+
+        /// <summary>
+        /// Nahradí stanoviště jiným místem (původní se stalo neplatným – na jeho
+        /// místě vznikla budova, úkol 4.3). Limity návratu běží dál.
+        /// </summary>
+        internal void ReplaceHome(FixVec2 home)
+        {
+            Home = home;
         }
 
         /// <summary>Uplynul další krok se stanovištěm (tvrdý strop 4.9a).</summary>
@@ -471,6 +486,8 @@ namespace Rts.Sim.GameWorld
             // bez komponenty a se „samými nulami“ v ní jsou různé stavy.
             hasher.Add(Gatherer != null);
             Gatherer?.AddToHash(ref hasher);
+            hasher.Add(Constructor != null);
+            Constructor?.AddToHash(ref hasher);
         }
 
         /// <summary>Zapíše entitu do snapshotu (binárně, little-endian).</summary>
@@ -512,6 +529,8 @@ namespace Rts.Sim.GameWorld
 
             writer.Write(Gatherer != null);
             Gatherer?.WriteTo(writer);
+            writer.Write(Constructor != null);
+            Constructor?.WriteTo(writer);
         }
 
         /// <summary>
@@ -621,10 +640,12 @@ namespace Rts.Sim.GameWorld
             }
 
             Gatherer? gatherer = reader.ReadBoolean() ? Gatherer.ReadFrom(reader, map) : null;
+            Constructor? constructor = reader.ReadBoolean() ? Constructor.ReadFrom(reader, map) : null;
 
             return new Entity(id, ownerId, position, moveSpeed, movementIndex, collisionRadius, sightRange)
             {
                 Gatherer = gatherer,
+                Constructor = constructor,
                 MoveMode = mode,
                 MoveTarget = moveTarget,
                 MoveOrderId = orderId,

@@ -7,6 +7,7 @@
   "max_hp": 1500,
   "armor": 4,
   "armor_type": "fortified",
+  "allowed_terrain": ["land"],
   "size": { "width": 3, "height": 3 },
   "produces": ["elves_warrior", "elves_archer"],
   "accepts": [],

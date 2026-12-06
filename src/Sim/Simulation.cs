@@ -145,13 +145,16 @@ namespace Rts.Sim
                 }
             }
 
+            // Hlášky pro hráče jsou výstup jednoho kroku (ne stav) – každý krok začíná s prázdnými.
+            World.ClearNotifications();
             ExecuteCommands(SortByPlayer(commands));
 
-            // DETERMINISMUS: systémy běží vždy ve stejném pořadí. Těžba po pohybu:
-            // stavitel, který právě dorazil, začne těžit v tomtéž kroku.
+            // DETERMINISMUS: systémy běží vždy ve stejném pořadí. Těžba a stavba po
+            // pohybu: stavitel, který právě dorazil, začne pracovat v tomtéž kroku.
             // Viditelnost nakonec: tým vidí z nových pozic a přeplánuje v tomtéž kroku.
             MovementSystem.Step(World);
             GatheringSystem.Step(World);
+            ConstructionSystem.Step(World);
             VisionSystem.Step(World);
 
             World.CurrentTick = checked(tick + 1);
@@ -172,6 +175,7 @@ namespace Rts.Sim
                 else
                 {
                     rejected++;
+                    command.OnRejected(World);
                 }
             }
 

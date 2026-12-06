@@ -32,9 +32,17 @@ namespace Rts.Sim.Tests.Support
         /// <summary>Simulace zápasu na mapě <paramref name="map"/> (elfové proti nemrtvým).</summary>
         public static Simulation Create(MapTextBuilder map, ulong seed = 1)
         {
+            return Create(map, seed, "normal", new PlayerSetup(0, "elves"), new PlayerSetup(1, "undead"));
+        }
+
+        /// <summary>
+        /// Simulace zápasu s volbou startovních surovin (<c>low</c> / <c>normal</c> /
+        /// <c>high</c>) a vlastními hráči (tým, rasa). Mapa musí mít dost startů.
+        /// </summary>
+        public static Simulation Create(MapTextBuilder map, ulong seed, string startingResources, params PlayerSetup[] players)
+        {
             Map parsed = TestMaps.Parse(map.Build());
-            var players = new[] { new PlayerSetup(0, "elves"), new PlayerSetup(1, "undead") };
-            return new Simulation(seed, parsed, TestMaps.Data, new MatchSettings(players, "normal", "normal"));
+            return new Simulation(seed, parsed, TestMaps.Data, new MatchSettings(players, "normal", startingResources));
         }
 
         /// <summary>Elfí stavitel hráče 0 na středu dlaždice [x, y].</summary>

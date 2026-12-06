@@ -135,6 +135,14 @@ namespace Rts.Sim.Data
                 CheckCost(building.Cost, resourceIds, building.SourceFile, errors);
                 CheckArmorType(combat, building.ArmorType, building.SourceFile, errors);
 
+                foreach (string terrainId in building.AllowedTerrain)
+                {
+                    if (movement.IndexOfTerrain(terrainId) < 0)
+                    {
+                        errors.Add(building.SourceFile, "allowed_terrain: neznámý terén \"" + terrainId + "\" (viz " + GameDataLoader.MovementFile + ").");
+                    }
+                }
+
                 foreach (string unitId in building.Produces)
                 {
                     if (!unitsById.TryGetValue(unitId, out UnitDef? unit))

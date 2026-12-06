@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Rts.Sim.Core;
+using Rts.Sim.Data;
 
 namespace Rts.Sim.GameWorld
 {
@@ -89,6 +90,42 @@ namespace Rts.Sim.GameWorld
             }
 
             amounts[index] = checked(amounts[index] + amount);
+        }
+
+        /// <summary>
+        /// Má hráč na cenu <paramref name="cost"/>? Surovina, která není v sadě
+        /// hráče, se zaplatit nedá (false).
+        /// </summary>
+        public bool CanAfford(IReadOnlyList<ResourceAmount> cost)
+        {
+            foreach (ResourceAmount item in cost)
+            {
+                int index = IndexOf(item.ResourceId);
+                if (index < 0 || amounts[index] < item.Amount)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Odečte cenu (zahájení stavby, úkol 4.3). Volá jen simulace a jen po
+        /// úspěšném <see cref="CanAfford"/> – zásoba nikdy neklesne pod nulu.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Když na cenu hráč nemá (chyba v kódu simulace).</exception>
+        internal void Spend(IReadOnlyList<ResourceAmount> cost)
+        {
+            if (!CanAfford(cost))
+            {
+                throw new InvalidOperationException("Hráč nemá na cenu – Spend se volá jen po CanAfford.");
+            }
+
+            foreach (ResourceAmount item in cost)
+            {
+                amounts[IndexOf(item.ResourceId)] -= item.Amount;
+            }
         }
 
         /// <summary>Lineární hledání – sada má 6 položek, slovník by byl pomalejší.</summary>

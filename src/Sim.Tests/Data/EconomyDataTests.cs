@@ -296,6 +296,42 @@ namespace Rts.Sim.Tests.Data
             data.AssertError(ElfBarracks, "accepts", "mana", "není v sadě surovin rasy");
         }
 
+        /// <summary>
+        /// Povolený terén budov (úkol 4.3): všechny budovy prototypu stojí jen
+        /// na souši; neznámý terén, prázdný seznam i chybějící pole jsou chyby.
+        /// </summary>
+        [Fact]
+        public void Buildings_StandOnLandOnly()
+        {
+            Assert.All(Data.Buildings, building => Assert.Equal(new[] { "land" }, building.AllowedTerrain));
+        }
+
+        /// <summary>Neznámý terén v <c>allowed_terrain</c> budovy je chyba (odkaz do movement.json).</summary>
+        [Fact]
+        public void BuildingUnknownTerrain_IsReported()
+        {
+            using var data = new DataFixture();
+            data.Edit(ElfBarracks, building => building["allowed_terrain"] = new JsonArray("lava"));
+            data.AssertError(ElfBarracks, "allowed_terrain", "lava");
+        }
+
+        /// <summary>Prázdný nebo chybějící <c>allowed_terrain</c> budovy je chyba.</summary>
+        [Fact]
+        public void BuildingEmptyOrMissingTerrain_IsReported()
+        {
+            using (var data = new DataFixture())
+            {
+                data.Edit(ElfBarracks, building => building["allowed_terrain"] = new JsonArray());
+                data.AssertError(ElfBarracks, "allowed_terrain", "nesmí být prázdný");
+            }
+
+            using (var data = new DataFixture())
+            {
+                data.Edit(ElfBarracks, building => building.Remove("allowed_terrain"));
+                data.AssertError(ElfBarracks, "allowed_terrain");
+            }
+        }
+
         /// <summary>Chybějící pole <c>accepts</c> u budovy je chyba (sklad musí být řečen výslovně).</summary>
         [Fact]
         public void MissingAccepts_IsReported()

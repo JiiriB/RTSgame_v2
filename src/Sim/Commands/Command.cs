@@ -55,5 +55,14 @@ namespace Rts.Sim.Commands
         /// právě vrátilo true.
         /// </summary>
         internal abstract void Execute(World world);
+
+        /// <summary>
+        /// Volá se, když simulace příkaz v kroku vykonání odmítla
+        /// (<see cref="IsValid"/> vrátilo false). Výchozí chování nic nedělá;
+        /// příkaz ke stavbě tu hráči pošle hlášku s důvodem (úkol 4.3).
+        /// </summary>
+        internal virtual void OnRejected(World world)
+        {
+        }
     }
 }

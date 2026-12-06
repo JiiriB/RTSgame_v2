@@ -7,6 +7,7 @@
   "max_hp": 3000,
   "armor": 5,
   "armor_type": "fortified",
+  "allowed_terrain": ["land"],
   "size": { "width": 4, "height": 4 },
   "produces": ["elves_builder"],
   "accepts": ["wealth", "wood", "stone", "steel", "dragonglass", "food"],
