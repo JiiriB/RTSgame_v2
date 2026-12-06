@@ -206,36 +206,153 @@ Testy: test hustoty s přísnými limity, plná chodba a mezera ze 3.4,
 návrat vedle stojícího nepřítele (nepřítel se nehne), determinismus. Porovnej s úkolem 3.5 v tabulce (ustálení, max. zanoření,
 délka překryvu, zablokované jednotka-kroky).*
 
+
+**3.8 Uváznutí davu v lomeném průchodu šířky 2**
+Kontext: nalezeno v úkolu 4.1. Na mapě „Brody“ tvořila jižní mělčina jezera
+přechod přes koryto řeky široký 2 dlaždice, který se lomí do „esíčka“
+(dlaždice [139, 151] je hluboká voda, flow field tam vede ze [138, 151]
+na sever a teprve pak na východ). Dav 200 bojovníků (poloměr ½) se v ohbí
+zasekl napořád: vedoucí jednotka stojí ve vnitřním rohu a musí krokem
+na sever trochu doleva, spoluhráč vlevo vedle ní míří na střed téže
+dlaždice [138, 150]. Obě se tvrdě blokují (vzdálenost ≈ 1,0 = součet
+poloměrů). `MutualQueueBreakTicks` zruší jen čekání ve frontě
+(`IsQueuedInNarrowPassage`), fyzický střet zůstane, a 49 jednotek stálo
+přes 6 000 kroků s `BlockedTicks` > 1 600. Pravidlo C šířku 2 dovoluje,
+takže jde o chybu pohybu, ne mapy. Mapa byla v 4.1 upravena (mělčina
+jezera poloměr 28 → přechod ≥ 3), aby test davu nezávisel na této chybě.
+Zadání: *Oprav pohyb tak, aby skupina jednoho rozkazu prošla lomeným
+průchodem šířky 2 bez uváznutí (např. při vzájemném zablokování ustoupí
+jednotka s vyšším `EntityId` stranou / dozadu, nebo flow field v ohbí
+míří na dlaždici za ohybem). Žádná jednotka nesmí čekat věčně.
+Testy: syntetická mapa s „esíčkem“ šířky 2 (stejná geometrie jako výše),
+dav 200 projde a ustálí se; stávající testy chodeb, mezery a hustoty
+beze změny; determinismus.*
+
 ---
 
 ## Fáze 4 – Ekonomika a výroba
 
-**4.1 Těžba**
-Zadání: *Implementuj těžbu: stavitel jde k ložisku, těží, nese omezené
-množství, odnese ho do hlavní budovy a vrátí se. Ložiska se vyčerpávají
-podle `on_depleted` v CLAUDE.md: `remove` (strom zmizí a uvolní cestu),
-`remain` (naleziště 3×3 zůstane a dál blokuje, těžit z něj nejde).
-Testy: vykácením řady stromů se otevře nová cesta (tým těžícího ji zná
-hned, nepřítel až když místo uvidí); vyčerpané naleziště dál blokuje
-a stavitel z něj nic nezíská a najde si jiné ložisko stejné suroviny.
-Těžící stavitel se chová jako stojící jednotka z úkolu 3.4: procházejícímu
-spojenci uhne a pak pokračuje v těžbě (test: armáda projde řadou těžících
-stavitelů a těžba pokračuje).*
+Podklad: sekce „Ekonomika“ a „Ložiska surovin“ v CLAUDE.md (rozhodnutí
+z dokumentu „Ekonomika a ložiska“). Všechna čísla jsou v datech, testy je
+čtou z dat, ne natvrdo.
 
-**4.2 Stavba budov**
-Zadání: *Implementuj stavbu kasáren stavitelem: kontrola místa, odečtení
-surovin, průběh stavby v čase. Budova je dynamická překážka podle
-„Mlha války a znalost týmu“: vlastní tým ji zná hned, nepřítel až
-když ji uvidí (test: nepřátelská jednotka změní trasu až v dohledu
-budovy; zničená budova v mlze zůstává ve znalosti nepřítele).
-Stavba na místě, kde stojí vlastní nebo spojenecké jednotky: jednotky
-z plochy budovy uhnou a jejich stanoviště se nahradí nejbližším volným
-místem (nevracejí se do budovy). Nepřátelská jednotka na ploše stavbu
-blokuje (stavba nejde zahájit).*
+**4.1 Ložiska, mapa a nastavení zápasu**
+Zadání: *Připrav data a mapu pro ekonomiku podle CLAUDE.md:*
+- *`/data/deposits.json` podle tabulky ložisek (včetně malých a velkých
+  variant dolů a lomů, perel a ryb) s poli `resource`, `size`, `amount`,
+  `on_depleted`, `allowed_terrain`, `yields`, `max_workers`,
+  `gather_multiplier`; sadu 6 surovin rasy v `race.json`;*
+- *zásobu surovin hráče (6 hodnot podle rasy) jako součást stavu;*
+- *nastavení zápasu: bohatost surovin (50 / 100 / 200 %) a startovní
+  suroviny (nízké / normální / vysoké) – celočíselně, v datech;*
+- *validaci mapy: ložisko na nepovoleném terénu = chyba; férovost startů
+  (součet surovin v okruhu kolem startu) = varování; pravidlo C počítá
+  jako překážku jen ložiska 3×3;*
+- *generátor testovacích map: stejná startovní sada u každého startu,
+  perly jen v mělké vodě, ryby v hluboké vodě jen u okraje (soused souš
+  nebo mělká voda), krystaly mimo základny na klíčových místech.*
 
-**4.3 Výroba jednotek**
+*Testy:*
+- *data: každý typ ložiska má všechna pole, `max_workers` odpovídá
+  velikosti (1×1 → 1, 3×3 → 5), 1×1 má `remove`, 3×3 `remain`;
+  rasa má přesně 6 surovin; chybějící pole = chyba validace,*
+- *mapa: strom na vodě, perly na souši a ryby na souši → chyba validace;
+  mapa s nerovnou startovní sadou → varování; řada stromů užší než
+  2 dlaždice → bez varování, ložisko 3×3 zužující průchod → varování,*
+- *generátor: obě testovací mapy projdou validací bez chyb a varování
+  o férovosti; žádné ryby, které by stavitel nedosáhl,*
+- *nastavení zápasu: bohatost 50 / 100 / 200 % vynásobí zásobu všech
+  ložisek (i lichých hodnot – celočíselně, deterministicky); startovní
+  suroviny nízké / normální / vysoké odpovídají datům, ocel a dračí sklo
+  vždy 0,*
+- *hash a snapshot obsahují zásoby hráčů a ložisek; determinismus.*
+
+**4.2 Těžba**
+Zadání: *Implementuj těžbu podle CLAUDE.md („Ekonomika“): stavitel jde
+k ložisku, těží rychlostí `gather_rate` × `gather_multiplier` ze sousední
+dlaždice, nese nejvýš `carry_capacity`, odnese náklad do nejbližšího
+skladu, který surovinu přijímá (`accepts`; v prototypu hlavní budova),
+a vrátí se. Respektuj `max_workers`. Po vyčerpání: ložisko 1×1 zmizí,
+3×3 zůstane a blokuje. Stavitel pak hledá nejbližší ložisko stejné
+suroviny jen v okruhu svého `sight_range` podle znalosti týmu; když žádné
+nenajde, zůstane stát a čeká na příkaz. Těžící stavitel se chová jako
+stojící jednotka z úkolu 3.4 (uhne spojenci a pokračuje v práci).*
+
+*Testy:*
+- *základ: stavitel donese přesně `carry_capacity`, zásoba ložiska
+  i hráče sedí; rychlost těžby dřeva (80 %) a dračího skla (50 %)
+  odpovídá násobiči,*
+- *`max_workers`: u stromu těží 1 stavitel, u dolu 3×3 nejvýš 5 – šestý
+  čeká nebo jde k jinému ložisku stejné suroviny,*
+- *vyčerpání: strom zmizí a otevře cestu (tým těžícího ji zná hned,
+  nepřítel až když místo uvidí); velký důl zůstane, blokuje a nic z něj
+  nejde získat,*
+- *hledání dalšího ložiska: najde nejbližší ložisko stejné suroviny
+  v dohledu; ložisko těsně za hranicí dohledu nenajde a zůstane stát;
+  ložisko jiné suroviny ignoruje; ložisko, které tým nikdy neviděl,
+  nenajde; ložisko vytěžené nepřítelem v mlze považuje za existující,
+  dokud ho neuvidí,*
+- *perly a ryby: stavitel těží perly z mělké vody i z břehu (pomaleji
+  kvůli brodění); ryby u okraje hluboké vody vyloví ze sousední dlaždice,*
+- *pohyb: armáda projde řadou těžících stavitelů a těžba pokračuje,*
+- *sklad: surovina se přičte až po donesení, ne při vytěžení,*
+- *determinismus, uložení uprostřed cesty se sklizní.*
+
+*Měření: příjem jednoho elfího stavitele u zlatého dolu ve vzdálenosti
+3, 6, 12 a 20 dlaždic od hlavní budovy – porovnej s výpočtem v dokumentu
+„Ekonomika a ložiska“ (sekce 5) a vypiš tabulku rozdílů.*
+
+**4.3 Stavba budov**
+Zadání: *Implementuj stavbu kasáren stavitelem v tomto postupu:*
+1. *Kontrola místa při zadání příkazu: budova se vejde, je na povoleném
+   terénu, nepřekrývá ložisko ani budovu a hráč má dost surovin.
+   Nevyhovuje-li, příkaz se odmítne (hráč dostane důvod).*
+2. *Stavitel se vydá na místo stavby. Suroviny se zatím neodečítají.*
+3. *Když stavitel dorazí na dlaždici sousedící s plochou budovy,
+   proběhne znovu kontrola místa i surovin.*
+4. *Je-li místo volné a suroviny stačí, odečtou se suroviny a stavba
+   začne (průběh v čase).*
+   - *Stojí-li na ploše vlastní nebo spojenecké jednotky, uhnou z ní
+     a jejich stanoviště se nahradí nejbližším volným místem (nevracejí
+     se do budovy).*
+   - *Nepřátelská jednotka na ploše stavbu blokuje – stavba nejde zahájit.*
+   - *Rozhodnuto: když kontrola v kroku 3 neprojde – na ploše je nepřítel,
+     mezitím vzniklá překážka, nebo chybí suroviny (hráč je mezitím utratil
+     jinde) – stavba se nezahájí a nic se neodečte. Hráč dostane hlášku
+     „Stavba nebyla zahájena“ (s důvodem) a stavitel zůstane stát na místě
+     a čeká na další příkaz.*
+
+*Budova je dynamická překážka podle „Mlha války a znalost týmu“: vlastní
+tým ji zná hned, nepřítel až když ji uvidí (test: nepřátelská jednotka
+změní trasu až v dohledu budovy; zničená budova v mlze zůstává ve znalosti
+nepřítele).*
+
+*Testy:*
+- *postup: suroviny se neodečtou při zadání příkazu ani během cesty,
+  ale až při zahájení stavby, a to přesně cena budovy,*
+- *kontrola v kroku 1: místo mimo povolený terén, přes ložisko, přes
+  budovu, nedostatek surovin → příkaz se odmítne, nic se neodečte,*
+- *kontrola v kroku 3: během cesty na plochu vstoupí nepřítel → stavba
+  se nezahájí; během cesty hráč utratí suroviny jinde → stavba se
+  nezahájí; v obou případech se nic neodečte a stavitel zůstane u místa,*
+- *vlastní a spojenecké jednotky na ploše uhnou a nevracejí se do budovy,*
+- *se startovními surovinami (normální) kasárna nejdou postavit hned,
+  ale po vytěžení chybějící suroviny ano (hodnoty z dat),*
+- *budova jako dynamická překážka v mlze války (viz výše),*
+- *determinismus a uložení během cesty na místo i během stavby.*
+
+**4.4 Výroba jednotek**
 Zadání: *Implementuj frontu výroby: hlavní budova vyrábí stavitele,
-kasárna bojovníky a střelce. Kontrola surovin a limitu populace 200.*
+kasárna bojovníky a střelce. Kontrola surovin (všech 6, včetně jídla)
+a limitu populace 200. Suroviny se odečtou při zařazení do fronty.
+Zrušení položky ve frontě vrací 100 % surovin (rozhodnuto).*
+
+*Testy: zařazení odečte přesnou cenu všech surovin; bez dostatku
+suroviny se zařazení odmítne; limit populace 200 (jednotka, která by
+ho překročila, se nezařadí / nedokončí – rozhodni a zdůvodni);
+zrušení vrátí suroviny; se startovními surovinami (normální) jde
+vyrobit tolik stavitelů, kolik dovolí bohatství a jídlo z dat;
+determinismus a uložení s rozpracovanou frontou.*
 
 ---
 
@@ -411,6 +528,51 @@ rozdělí do pruhů (každá drží svou stranu) místo couvání podle pravidla
 Kritérium úspěchu: v chodbě široké 2 dlaždice se skupiny po 5 i 20 jednotkách
 minou bez couvání (v úkolu 3.5 pozdější skupina po 5 couvala asi
 o 4 dlaždice). Determinismus, srovnávací tabulka s 3.5.*
+
+---
+
+## Pozdější fáze – Ekonomika (po prototypu)
+
+Podklad: dokument „Ekonomika a ložiska“ a sekce „Ekonomika“ v CLAUDE.md.
+
+**E.1 Zvěř a lov** (po úkolu 5.1)
+Zadání: *Neutrální vlastník jednotek (zvěř nepatří žádnému hráči).
+Zvěř ve skupinách 3–6 se pasivně pohybuje kolem místa vzniku a neobnovuje
+se. Zabít ji může jakákoli jednotka; vznikne úlovek – neutrální ložisko 1×1
+se 100 jídla, které vytěží stavitel kteréhokoli hráče. Úlovek se rozkládá
+(každých 20 s −5 jídla, v datech) a při 0 zmizí. Pro mlhu války je zvěř
+jednotka. Testy: zvěř se drží u místa vzniku; bojovník zabije zvíře,
+jídlo získá jen stavitel; soupeřův stavitel vytěží můj úlovek; rozklad
+a zmizení úlovku; zvěř v mlze není vidět; determinismus.*
+
+**E.2 Zpracování oceli a dračího skla**
+Zadání: *Specializované budovy (navrhnou se s rasami): stavitel nese rudu
+/ surové dračí sklo (`yields`) do budovy, která je přijímá (`accepts`).
+Budova má vlastní skladiště nezpracované suroviny (není v zásobě hráče),
+každých 5 s (50 kroků) zpracuje dané množství v poměru 1:1 a výsledek
+přičte hráči; vylepšení zvyšují množství a poměr. Plné skladiště:
+stavitel hledá v okruhu dohledu jinou budovu, jinak čeká u skladiště
+a hráč dostane upozornění. Zničením budovy se nezpracovaná surovina
+ztratí. Testy pro všechna pravidla, determinismus, uložení.*
+
+**E.3 Trh a obchod**
+Zadání: *Obchod jen v budově trh. `TradeCommand`: prodej 100 zvolené
+suroviny za bohatství, nebo koupě 100 suroviny za bohatství; bohatství
+se samo neobchoduje. Každá surovina má v datech základní cenu za 100 kusů;
+při prodeji se snižuje, při koupi zvyšuje o poplatek hráče. Poplatek je
+vlastní každému hráči, roste s každým obchodem a bez obchodu klesá
+na minimum (PROVIZORNÍ: 10 %, +5 bodů za obchod, max. 50 %, −1 bod
+za 10 s). Ocel a dračí sklo jde obchodovat až po ekonomickém vylepšení
+obchodu na trhu. Výpočty celočíselně. Testy: prodej a koupě podle
+základní ceny a poplatku; růst a pokles poplatku; poplatky hráčů jsou
+nezávislé; bez trhu (i po jeho zničení) obchod nejde; ocel a dračí sklo
+bez vylepšení nejde; nedostatek surovin; determinismus, uložení.*
+
+**E.4 Rybářská loď a přístav**
+Zadání: *Přístav (budova na pobřeží – navázat na otevřenou otázku budov
+na vodě) a rybářská loď (vodní těžař), která loví ryby i v hluboké vodě
+a nosí je do přístavu. Po zavedení může generátor map dávat ryby
+kamkoli do vody. Testy, determinismus.*
 
 ---
 

@@ -217,28 +217,123 @@ mapu dlaždici po dlaždici (512 × 512 = 4× víc dlaždic než 256 × 256):
 | `dragonglass` | Dračí sklo |
 | `food` | Jídlo |
 
-Prototyp (PROVIZORNÍ, upřesní se):
-- Každá surovina má na mapě ložiska (zdroj s konečnou zásobou).
-- Stavitel těží, nese omezené množství a odnáší ho do hlavní budovy.
-- Jídlo je zatím obyčejná surovina (cena jednotek), ne údržba.
+Sadu 6 surovin určuje **rasa** (`race.json`). Každá rasa má vždy přesně
+6 surovin a HUD má vždy 6 slotů. V prototypu mají elfové i nemrtví stejnou
+sadu (tabulka výše). Později může rasa surovinu nahradit (např. nemrtví
+místo jídla jinou surovinu) – kód nesmí předpokládat pevný seznam surovin.
+
+### Ekonomika (rozhodnuto 12/2026, podrobně v dokumentu „Ekonomika a ložiska“)
+
+**Tok:** stavitel vytěží surovinu z ložiska (nese nejvýš `carry_capacity`),
+donese ji do nejbližšího skladu, který ji přijímá (`accepts`), a teprve
+tam se přičte k zásobě hráče. V prototypu je jediným skladem **hlavní
+budova** a přijímá všechny suroviny.
+- Ocel i dračí sklo se v prototypu nosí rovnou do hlavní budovy.
+  Zpracování ve specializovaných budovách přijde později (úkol E.2) –
+  proto typ ložiska v datech říká, **co stavitel nese** (`yields`),
+  a sklad, **co přijímá** (`accepts`). Pozdější změna = změna dat.
+- **Jídlo je jen cena** jednotek, žádná průběžná údržba armády.
+- Všechny rasy v prototypu těží stejně.
+
+**Hledání dalšího ložiska:** když je ložisko vyčerpané (nebo zmizelo),
+stavitel hledá nejbližší ložisko **stejné suroviny** jen v okruhu svého
+`sight_range` od své aktuální pozice, podle **znalosti týmu** (ne
+skutečnosti). Když žádné nenajde, zůstane stát a čeká na příkaz.
+
+**Počet stavitelů u ložiska (`max_workers`)** určuje velikost ložiska:
+1×1 → 1, 2×2 → 3, 3×3 → 5. Stavitel těží ze sousední dlaždice ložiska;
+další stavitelé nad limit čekají nebo jdou k jinému ložisku stejné suroviny.
+
+**Parametry těžby (v datech, ladí se):**
+| Kde | Pole | Výchozí |
+|---|---|---|
+| stavitel | `gather_rate` (za s), `carry_capacity` | 2 / s, 10 |
+| typ ložiska | `gather_multiplier` | dřevo 80 %, dračí sklo 50 %, ostatní 100 % |
+| typ ložiska | `size`, `amount`, `on_depleted`, `allowed_terrain`, `yields`, `max_workers` | viz tabulka ložisek |
+| sklad | `accepts` | hlavní budova: všechny suroviny |
 
 ### Ložiska surovin (pevná pravidla)
 - **Všechna ložiska blokují pohyb** pozemních, vodních i hybridních
   jednotek (ne létajících) – jsou to dynamické překážky.
-- Typ ložiska má v datech: surovinu, **velikost v dlaždicích**
-  (strom 1×1, naleziště dračího skla 3×3…), počáteční množství
-  a chování po vyčerpání `on_depleted`:
-  - `remove` – ložisko zmizí z mapy a uvolní dlaždice
-    (např. **strom**: po vytěžení všeho dřeva je odstraněn a otevře
-    se tím cesta),
-  - `remain` – ložisko zůstane na mapě a dál blokuje, jen z něj nejde
-    nic získat (např. **naleziště dračího skla** 3×3).
+- Typy ložisek jsou v `/data/deposits.json`. Řádek mapy `typ x y` =
+  levý horní roh, zásoba podle typu (mapa ji může přepsat).
+- Ložiska se nepřekrývají a nesmí zakrýt startovní dlaždici (validace mapy).
+- **Velikost určuje chování po vyčerpání:** ložiska 1×1 po vytěžení
+  **zmizí** (`remove`, uvolní dlaždici), ložiska 3×3 **zůstanou** (`remain`,
+  dál blokují, nejde z nich nic získat). Pole `on_depleted` v datech zůstává.
+- **Povolený terén (`allowed_terrain`):** validace mapy odmítne ložisko
+  na jiném terénu, generátor ho tam nepoloží.
 - Odstranění ložiska je změna dynamické vrstvy mapy – týmy se o ní
   dozvědí až ve chvíli, kdy místo uvidí (viz „Mlha války a znalost týmu“).
-- Typy ložisek jsou v `/data/deposits.json` (PROVIZORNÍ: strom, keř
-  s bobulemi, zlatý důl, lom, důl na ocel, žilka dračího skla).
-  Řádek mapy `typ x y` = levý horní roh, zásoba podle typu (úkol 3.6).
-- Ložiska se nepřekrývají a nesmí zakrýt startovní dlaždici (validace mapy).
+
+| Surovina | Ložisko | Velikost | Zásoba | Po vyčerpání | Povolený terén | Kde na mapě |
+|---|---|---|---|---|---|---|
+| bohatství | zlatý důl – velký | 3×3 | 5 000 | zůstane | souš | 1 u každé základny, další na expanzích |
+| bohatství | zlatý důl – malý | 1×1 | 300 | zmizí | souš | podle mapy |
+| bohatství | naleziště perel | 1×1 | 100 | zmizí | jen mělká voda | podle mapy |
+| dřevo | strom | 1×1 | 100 | zmizí, otevře cestu | souš | počet a rozmístění určuje mapa |
+| kámen | kamenolom – velký | 3×3 | 2 000 | zůstane | souš | 1 u každé základny, další na expanzích |
+| kámen | kamenolom – malý | 1×1 | 300 | zmizí | souš | podle mapy |
+| ocel | železný důl – velký | 3×3 | 3 000 | zůstane | souš | 1 u každé základny, další na expanzích |
+| ocel | železný důl – malý | 1×1 | 300 | zmizí | souš | podle mapy |
+| dračí sklo | krystal dračího skla | 1×1 | 100 | zmizí | souš | 4–6 u každé základny, další na klíčových místech |
+| jídlo | keř s plody | 1×1 | 200 | zmizí | souš | 4–6 u každé základny, další na expanzích |
+| jídlo | ryby | 1×1 | 200 | zmizí | mělká nebo hluboká voda | podle mapy |
+
+- **Perly a ryby:** stavitel těží ze sousední dlaždice, ta může být souš
+  nebo mělká voda (pozemní jednotka do hluboké vody nesmí). Ryby v hluboké
+  vodě, které nesousedí se souší ani mělkou vodou, v prototypu nikdo
+  nevyloví – generátor testovacích map je proto dává jen k okraji.
+  Později je bude lovit rybářská loď (s přístavem) nebo hybridní stavitel.
+- **Zvěř (až po úkolu 5.1, úkol E.1):** neutrální pasivní jednotka
+  ve skupinách 3–6, pohybuje se kolem místa vzniku, neobnovuje se.
+  Zabít ji může jakákoli jednotka; vznikne úlovek = neutrální ložisko 1×1
+  se 100 jídla, které vytěží **stavitel kteréhokoli hráče**. Úlovek
+  se rozkládá: každých 20 s (200 kroků) −5 jídla, při 0 zmizí (v datech).
+  Pro mlhu války je zvěř jednotka (není známá od začátku).
+
+**Mapa a férovost:**
+- Každý start má stejnou **startovní sadu** ložisek ve stejné vzdálenosti:
+  1 velký zlatý důl, les, 1 velký kamenolom, 1 velký železný důl,
+  4–6 krystalů dračího skla, 4–6 keřů s plody.
+- Validace mapy porovná součet surovin v okruhu kolem každého startu
+  a při rozdílu nad nastavené procento ohlásí **varování**.
+- Krystaly mimo základny leží na klíčových místech stejně daleko
+  od všech startů.
+- **Pravidlo C a ložiska:** při kontrole šířky průchodů se jako překážka
+  počítají jen trvalá ložiska (3×3); ložiska 1×1 (stromy aj.) ne, protože
+  zmizí – les smí tvořit záměrně úzký průchod.
+
+**Nastavení zápasu** (součást nastavení zápasu → replay, uložená hra):
+- **Bohatost surovin:** nízká 50 %, normální 100 %, vysoká 200 % –
+  násobí zásobu všech ložisek při startu. Volba „nekonečné suroviny“ nebude.
+- **Startovní suroviny:** normální = bohatství 200, dřevo 100, kámen 100,
+  jídlo 100, ocel 0, dračí sklo 0; nízké = 50 %, vysoké = 200 % (násobek).
+  Ocel a dračí sklo jsou vždy 0. Částky jsou v datech.
+- Násobení se počítá celočíselně (deterministicky).
+
+**Rozhodnutí úkolu 4.1 (k potvrzení):**
+- Startovní suroviny („normální“) jsou v `race.json` rasy (`starting_resources`),
+  protože sadu surovin určuje rasa; volby nízké / normální / vysoké
+  a bohatost surovin jsou procenta v `/data/match.json`.
+- `gather_multiplier` je zlomek (`"4/5"`), ne procento – jako ostatní
+  desetinné hodnoty v datech.
+- Mapa smí přepsat zásobu ložiska 4. hodnotou řádku: `typ x y zásoba`.
+- Bohatost se násobí celočíselně a zaokrouhluje dolů; zásoba ložiska
+  po vynásobení neklesne pod 1 (jinak by bylo vyčerpané už na startu).
+- Férovost startů: PROVIZORNÍ okruh 30 dlaždic a tolerance 10 %
+  (`start_fairness` v `deposits.json`). Porovnává se **po surovinách**
+  (ne jeden součet), ložisko patří ke startu podle svého středu.
+- Rasa hráče je součást stavu (hash, snapshot) – budou na ní záviset
+  stavba a výroba.
+- Krystaly „stejně daleko od všech startů“: na mapě pro 8 hráčů to přesně
+  splňuje jen střed (ostrov); klíčová místa mezi příkopem a jezerem jsou
+  stejně daleko od dvou sousedních startů a rozmístěná souměrně, takže
+  každý start má ke krystalům stejné vzdálenosti.
+
+**Pozdější ekonomické mechaniky** (do prototypu nepatří, viz TASKS.md E.1–E.4):
+zvěř a lov, zpracování oceli a dračího skla ve specializovaných budovách,
+trh a obchod se surovinami, rybářská loď a přístav.
 
 ### Rasy v prototypu: elfové a nemrtví
 Obě rasy mají stejnou strukturu, liší se daty:
@@ -355,7 +450,7 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   - Testovací blokující objekt (než budou budovy) = ložisko vytvořené
     za běhu (`World.CreateDeposit`, `World.RemoveDeposit`).
   - PROVIZORNÍ: stanoviště pod nově vzniklým ložiskem se zapomene
-    (jednotka zůstane, kde je); budovy (4.2) ho nahradí nejbližším
+    (jednotka zůstane, kde je); budovy (4.3) ho nahradí nejbližším
     volným místem.
 - Naměřeno (úkol 3.6, `tools/Benchmark vision`, 8 × 200 jednotek,
   mapa 512 × 512, dohled 9): viditelnost stojí ~0,5 ms za krok při
