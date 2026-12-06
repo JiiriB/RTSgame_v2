@@ -9,7 +9,7 @@
   "armor_type": "fortified",
   "size": { "width": 3, "height": 3 },
   "produces": ["elves_warrior", "elves_archer"],
-  "resource_drop_off": false,
+  "accepts": [],
   "sight_range": 9,
   "visual": { "shape": "box", "color": "#2F7048" }
 }

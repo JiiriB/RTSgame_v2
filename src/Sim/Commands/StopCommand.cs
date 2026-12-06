@@ -28,7 +28,11 @@ namespace Rts.Sim.Commands
         /// <inheritdoc />
         internal override void Execute(World world)
         {
-            world.GetEntity(UnitId).Stop();
+            Entity unit = world.GetEntity(UnitId);
+            unit.Stop();
+
+            // Zastavení ruší i práci stavitele (těžbu); náklad si nechá.
+            unit.Gatherer?.ClearTask();
         }
     }
 }

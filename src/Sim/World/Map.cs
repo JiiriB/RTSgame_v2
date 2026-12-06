@@ -60,6 +60,7 @@ namespace Rts.Sim.GameWorld
             IReadOnlyList<MapDeposit> deposits,
             MovementRules movement,
             IReadOnlyList<DepositTypeDef> depositTypes,
+            IReadOnlyList<BuildingDef> buildingTypes,
             StartFairnessRule startFairness)
         {
             if (!IsValidSide(width) || !IsValidSide(height))
@@ -80,6 +81,7 @@ namespace Rts.Sim.GameWorld
             Deposits = deposits;
             Movement = movement;
             DepositTypes = depositTypes;
+            BuildingTypes = buildingTypes;
 
             // Odvozená data: spočítají se vždy znovu ze stejného vstupu,
             // proto se nikam neukládají (CLAUDE.md, sekce 2).
@@ -133,6 +135,26 @@ namespace Rts.Sim.GameWorld
         public DepositTypeDef? FindDepositType(string id)
         {
             foreach (DepositTypeDef type in DepositTypes)
+            {
+                if (string.Equals(type.Id, id, StringComparison.Ordinal))
+                {
+                    return type;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Typy budov z herních dat (úkol 4.2). Stejně jako u ložisek kvůli
+        /// snapshotu: budova se ukládá jen s id typu a typ se najde tady.
+        /// </summary>
+        public IReadOnlyList<BuildingDef> BuildingTypes { get; }
+
+        /// <summary>Najde typ budovy podle id, nebo null.</summary>
+        public BuildingDef? FindBuildingType(string id)
+        {
+            foreach (BuildingDef type in BuildingTypes)
             {
                 if (string.Equals(type.Id, id, StringComparison.Ordinal))
                 {

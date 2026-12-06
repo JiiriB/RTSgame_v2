@@ -62,8 +62,9 @@ namespace Rts.Sim.GameWorld
         /// Verze 8: typy a velikost ložisek, dohled jednotek, tým skupiny pohybu,
         /// mlha války – prozkoumané dlaždice a znalost týmů (úkol 3.6).
         /// Verze 9: rasy a zásoby surovin hráčů (úkol 4.1).
+        /// Verze 10: budovy, budovy ve znalosti týmů, těžba stavitelů (úkol 4.2).
         /// </summary>
-        private const int SnapshotVersion = 9;
+        private const int SnapshotVersion = 10;
 
         /// <summary>Bohatost surovin „beze změny“ (100 %) – svět vytvořený bez nastavení zápasu.</summary>
         private const int NeutralPercent = 100;
@@ -79,6 +80,8 @@ namespace Rts.Sim.GameWorld
         private readonly Dictionary<EntityId, Entity> byId = new Dictionary<EntityId, Entity>();
         private readonly List<ResourceDeposit> deposits = new List<ResourceDeposit>();
         private readonly Dictionary<EntityId, ResourceDeposit> depositsById = new Dictionary<EntityId, ResourceDeposit>();
+        private readonly List<Building> buildings = new List<Building>();
+        private readonly Dictionary<EntityId, Building> buildingsById = new Dictionary<EntityId, Building>();
         private readonly List<MoveGroup> moveGroups = new List<MoveGroup>();
         private readonly Dictionary<int, MoveGroup> moveGroupsById = new Dictionary<int, MoveGroup>();
 
@@ -305,6 +308,9 @@ namespace Rts.Sim.GameWorld
         /// <summary>Ložiska surovin seřazená vzestupně podle <see cref="EntityId"/>.</summary>
         public IReadOnlyList<ResourceDeposit> Deposits => deposits;
 
+        /// <summary>Budovy seřazené vzestupně podle ID (úkol 4.2).</summary>
+        public IReadOnlyList<Building> Buildings => buildings;
+
         /// <summary>
         /// Skutečné překážky na dlaždicích (ložiska, později budovy). Řídí se jimi
         /// skutečné kolize; hledání cesty plánuje podle znalosti týmu (<see cref="Fog"/>).
@@ -463,6 +469,7 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>
         /// Vytvoří jednotku podle jejích herních dat (rychlost, způsob pohybu, poloměr).
+        /// Stavitel (role <c>builder</c>) dostane komponentu těžby (<see cref="Gatherer"/>).
         /// </summary>
         /// <param name="ownerId">Hráč, kterému jednotka patří.</param>
         /// <param name="unit">Definice jednotky z <c>/data</c>.</param>
@@ -482,7 +489,14 @@ namespace Rts.Sim.GameWorld
                 throw new ArgumentException("Způsob pohybu \"" + unit.MovementType + "\" jednotky " + unit.Id + " neexistuje.", nameof(unit));
             }
 
-            return CreateEntity(ownerId, position, unit.MoveSpeed, movementIndex, unit.CollisionRadius, unit.SightRange);
+            Entity entity = CreateEntity(ownerId, position, unit.MoveSpeed, movementIndex, unit.CollisionRadius, unit.SightRange);
+            if (unit.Role == UnitRole.Builder)
+            {
+                // Komponenta těžby jen pro stavitele (úkol 4.2).
+                entity.Gatherer = new Gatherer(unit.GatherRate, unit.CarryCapacity);
+            }
+
+            return entity;
         }
 
         /// <summary>
@@ -560,6 +574,99 @@ namespace Rts.Sim.GameWorld
             depositsById.Remove(id);
             obstacles.Clear(deposit.Origin, deposit.Width, deposit.Height);
             Systems.VisionSystem.OnRealityChanged(this, deposit.Origin, deposit.Width, deposit.Height);
+        }
+
+        /// <summary>
+        /// Zásoba ložiska se změnila (těžba): týmy, které ložisko právě vidí,
+        /// si zapamatují novou zásobu. Ostatní mají dál naposledy viděný stav.
+        /// </summary>
+        /// <remarks>
+        /// Tým „vidí“ objekt, když vidí aspoň jednu jeho dlaždici (rozhodnutí 3.6).
+        /// Na průchodnost to vliv nemá, přeplánování proto není potřeba.
+        /// </remarks>
+        internal void OnDepositAmountChanged(ResourceDeposit deposit)
+        {
+            for (int team = 0; team < FogOfWar.TeamCount; team++)
+            {
+                TeamKnowledge knowledge = fog.GetKnowledge(team);
+                if (knowledge.Find(deposit.Id) != null && IsAnyTileVisible(team, deposit.Origin, deposit.Width, deposit.Height))
+                {
+                    knowledge.UpdateAmount(deposit.Id, deposit.Amount);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Postaví HOTOVOU budovu typu <paramref name="type"/> pro hráče
+        /// <paramref name="ownerId"/> s levým horním rohem <paramref name="origin"/>
+        /// (úkol 4.2 – sklad pro těžbu; stavění s časem a cenou přidá úkol 4.3).
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Budova je změna dynamické vrstvy jako ložisko: zablokuje dlaždice,
+        /// týmy, které místo vidí, ji poznají hned. Tým VLASTNÍKA ji zná vždy
+        /// (CLAUDE.md: „vlastní a spojenecké objekty zná vždy“). Budova má
+        /// dohled (<see cref="BuildingDef.SightRange"/>) jako jednotka.
+        /// </para>
+        /// <para>
+        /// Kontroluje jen to, co hlídá i ložisko (mapa, překryv, jednotky pod
+        /// budovou). Na jakém terénu smí budova stát, rozhodne úkol 4.3
+        /// (budovy na vodě a na pobřeží jsou otevřená otázka v CLAUDE.md).
+        /// PROVIZORNÍ: stanoviště jednotek pod budovou se zapomenou jako
+        /// u ložiska; 4.3 je nahradí nejbližším volným místem.
+        /// </para>
+        /// <para>
+        /// Volají ho příprava zápasu, systémy simulace a testy – ne prezentace.
+        /// </para>
+        /// </remarks>
+        /// <returns>Nová budova.</returns>
+        /// <exception cref="ArgumentException">
+        /// Pro typ, který nepatří k datům mapy, budovu přesahující mapu nebo
+        /// překrývající jiný objekt, nebo zakrývající pozemní, vodní či hybridní jednotku.
+        /// </exception>
+        /// <exception cref="ArgumentOutOfRangeException">Pro neplatné číslo hráče.</exception>
+        public Building CreateBuilding(int ownerId, BuildingDef type, TileCoord origin)
+        {
+            if (type == null)
+            {
+                throw new ArgumentNullException(nameof(type));
+            }
+
+            if (!IsValidPlayer(ownerId))
+            {
+                throw new ArgumentOutOfRangeException(nameof(ownerId), "Neplatné číslo hráče " + ownerId + ".");
+            }
+
+            if (Map.FindBuildingType(type.Id) != type)
+            {
+                throw new ArgumentException("Typ budovy \"" + type.Id + "\" nepatří k datům mapy.", nameof(type));
+            }
+
+            if (!obstacles.IsFree(origin, type.Width, type.Height))
+            {
+                throw new ArgumentException("Budova na " + origin + " přesahuje mapu nebo se překrývá s jiným objektem.", nameof(origin));
+            }
+
+            var building = new Building(AllocateId(), ownerId, type, origin);
+            foreach (Entity entity in entities)
+            {
+                if (Map.Movement.MovementTypes[entity.MovementIndex].UsesPathfinding && building.Covers(TileCoord.FromPosition(entity.Position)))
+                {
+                    throw new ArgumentException("Budova na " + origin + " by zakryla jednotku " + entity.Id + ".", nameof(origin));
+                }
+            }
+
+            foreach (Entity entity in entities)
+            {
+                if (entity.HasHome && building.Covers(TileCoord.FromPosition(entity.Home)))
+                {
+                    entity.ClearHome();
+                }
+            }
+
+            AddBuilding(building);
+            Systems.VisionSystem.OnRealityChanged(this, building.Origin, building.Width, building.Height, TeamOf(ownerId));
+            return building;
         }
 
         /// <summary>Skupiny pohybu se společným flow fieldem, seřazené vzestupně podle čísla.</summary>
@@ -660,6 +767,15 @@ namespace Rts.Sim.GameWorld
         }
 
         /// <summary>
+        /// Najde budovu podle ID.
+        /// </summary>
+        /// <returns>True a budovu, pokud existuje; jinak false.</returns>
+        public bool TryGetBuilding(EntityId id, [MaybeNullWhen(false)] out Building building)
+        {
+            return buildingsById.TryGetValue(id, out building);
+        }
+
+        /// <summary>
         /// Vrátí entitu podle ID. Použij jen tam, kde entita existovat MUSÍ
         /// (např. v <c>Execute</c> po úspěšné validaci) – jinak <see cref="TryGetEntity"/>.
         /// </summary>
@@ -686,7 +802,7 @@ namespace Rts.Sim.GameWorld
         /// <remarks>
         /// Obsah: číslo kroku, příští ID entity a rozkazu, stav generátoru náhody,
         /// týmy, rasy a zásoby surovin hráčů v pořadí PlayerId, skupiny pohybu v pořadí čísla, počet entit a každá entita v pořadí ID,
-        /// pak počet ložisek a každé ložisko v pořadí ID.
+        /// pak počet ložisek a každé ložisko v pořadí ID, pak budovy v pořadí ID.
         /// Počty jsou v hashi kvůli jednoznačnosti – bez nich by se teoreticky
         /// mohly „slít“ hranice mezi daty různých entit.
         /// Statická mapa (terén) v hashi NENÍ (CLAUDE.md, sekce 4 „Hash stavu“):
@@ -734,6 +850,12 @@ namespace Rts.Sim.GameWorld
             foreach (ResourceDeposit deposit in deposits)
             {
                 deposit.AddToHash(ref hasher);
+            }
+
+            hasher.Add(buildings.Count);
+            foreach (Building building in buildings)
+            {
+                building.AddToHash(ref hasher);
             }
 
             // Mlha války: prozkoumané dlaždice a znalost týmů (úkol 3.6).
@@ -796,6 +918,12 @@ namespace Rts.Sim.GameWorld
             foreach (ResourceDeposit deposit in deposits)
             {
                 deposit.WriteTo(writer);
+            }
+
+            writer.Write(buildings.Count);
+            foreach (Building building in buildings)
+            {
+                building.WriteTo(writer);
             }
 
             fog.WriteTo(writer);
@@ -949,6 +1077,33 @@ namespace Rts.Sim.GameWorld
                 previous = deposit.Id;
             }
 
+            int buildingCount = reader.ReadInt32();
+            if (buildingCount < 0)
+            {
+                throw new InvalidDataException("Snapshot obsahuje neplatný počet budov.");
+            }
+
+            previous = EntityId.None;
+            for (int i = 0; i < buildingCount; i++)
+            {
+                Building building = Building.ReadFrom(reader, map);
+
+                // Řada ID je společná – budova nesmí mít ID entity ani ložiska.
+                if (building.Id.Value <= previous.Value || building.Id.Value >= nextId
+                    || world.byId.ContainsKey(building.Id) || world.depositsById.ContainsKey(building.Id))
+                {
+                    throw new InvalidDataException("Snapshot má budovy v neplatném pořadí.");
+                }
+
+                if (!world.obstacles.IsFree(building.Origin, building.Width, building.Height))
+                {
+                    throw new InvalidDataException("Snapshot má budovu překrývající jiný objekt.");
+                }
+
+                world.AddBuilding(building);
+                previous = building.Id;
+            }
+
             world.fog.ReadFrom(reader, map);
             return world;
         }
@@ -1014,6 +1169,34 @@ namespace Rts.Sim.GameWorld
         {
             moveGroups.Add(group);
             moveGroupsById.Add(group.Id, group);
+        }
+
+        /// <summary>
+        /// Přidá budovu do obou úložišť a zapíše její dlaždice do vrstvy
+        /// skutečných překážek. Nové ID je vždy nejvyšší – seřazení zůstane.
+        /// </summary>
+        private void AddBuilding(Building building)
+        {
+            buildings.Add(building);
+            buildingsById.Add(building.Id, building);
+            obstacles.Place(building.Id.Value, building.Origin, building.Width, building.Height);
+        }
+
+        /// <summary>Vidí tým aspoň jednu dlaždici obdélníku?</summary>
+        private bool IsAnyTileVisible(int team, TileCoord origin, int rectWidth, int rectHeight)
+        {
+            for (int y = origin.Y; y < origin.Y + rectHeight; y++)
+            {
+                for (int x = origin.X; x < origin.X + rectWidth; x++)
+                {
+                    if (fog.IsVisible(team, (y * Map.Width) + x))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

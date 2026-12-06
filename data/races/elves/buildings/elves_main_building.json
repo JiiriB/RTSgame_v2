@@ -9,7 +9,7 @@
   "armor_type": "fortified",
   "size": { "width": 4, "height": 4 },
   "produces": ["elves_builder"],
-  "resource_drop_off": true,
+  "accepts": ["wealth", "wood", "stone", "steel", "dragonglass", "food"],
   "sight_range": 12,
   "visual": { "shape": "box", "color": "#1F5F3A" }
 }

@@ -116,7 +116,7 @@ namespace Rts.Tools.DataReport
                     building.Armor + " " + building.ArmorType,
                     building.Width + "×" + building.Height,
                     string.Join(", ", building.Produces),
-                    building.IsResourceDropOff ? "ano" : "ne",
+                    building.IsResourceDropOff ? string.Join(", ", building.Accepts) : "ne",
                     Number(building.PopulationProvided),
                     Format(building.SightRange),
                 });

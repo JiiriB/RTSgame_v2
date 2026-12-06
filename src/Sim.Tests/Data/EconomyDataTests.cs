@@ -25,6 +25,7 @@ namespace Rts.Sim.Tests.Data
         private const string Match = GameDataLoader.MatchFile;
         private const string ElfRace = "races/elves/race.json";
         private const string ElfArcher = "races/elves/units/elves_archer.json";
+        private const string ElfBarracks = "races/elves/buildings/elves_barracks.json";
 
         /// <summary>Povinná pole typu ložiska (zadání 4.1).</summary>
         public static readonly TheoryData<string> RequiredDepositFields = new TheoryData<string>
@@ -264,6 +265,44 @@ namespace Rts.Sim.Tests.Data
             data.Edit("resources.json", root => root["resources"]!.AsArray().Add(new JsonObject { ["id"] = "wealth_bis", ["name"] = "Test" }));
             data.Edit(ElfArcher, unit => unit["cost"] = new JsonObject { ["food"] = 1 });
             data.AssertError(ElfArcher, "cost", "food", "není v sadě surovin rasy");
+        }
+
+        /// <summary>
+        /// Sklady (úkol 4.2): hlavní budova obou ras přijímá všech 6 surovin
+        /// rasy (v prototypu jediný sklad), kasárna nejsou sklad.
+        /// </summary>
+        [Theory]
+        [InlineData("elves")]
+        [InlineData("undead")]
+        public void MainBuilding_AcceptsAllRaceResources_BarracksNone(string raceId)
+        {
+            RaceDef race = Data.GetRace(raceId);
+            BuildingDef main = Data.GetBuilding(race.MainBuilding);
+            Assert.Equal(race.Resources.OrderBy(id => id, StringComparer.Ordinal), main.Accepts.OrderBy(id => id, StringComparer.Ordinal));
+            Assert.True(main.IsResourceDropOff);
+            Assert.All(race.Resources, id => Assert.True(main.AcceptsResource(id)));
+
+            BuildingDef barracks = Data.GetBuilding(raceId + "_barracks");
+            Assert.Empty(barracks.Accepts);
+            Assert.False(barracks.IsResourceDropOff);
+        }
+
+        /// <summary>Sklad nesmí přijímat surovinu mimo sadu rasy – hráč by ji nemohl mít v zásobě.</summary>
+        [Fact]
+        public void AcceptsOutsideRaceResources_IsReported()
+        {
+            using var data = new DataFixture();
+            data.Edit(ElfBarracks, building => building["accepts"] = new JsonArray("mana"));
+            data.AssertError(ElfBarracks, "accepts", "mana", "není v sadě surovin rasy");
+        }
+
+        /// <summary>Chybějící pole <c>accepts</c> u budovy je chyba (sklad musí být řečen výslovně).</summary>
+        [Fact]
+        public void MissingAccepts_IsReported()
+        {
+            using var data = new DataFixture();
+            data.Edit(ElfBarracks, building => building.Remove("accepts"));
+            data.AssertError(ElfBarracks, "accepts");
         }
 
         /// <summary>

@@ -173,8 +173,8 @@ namespace Rts.Sim.Data
         }
 
         /// <summary>
-        /// Sada surovin rasy: suroviny existují v <c>resources.json</c> a ceny
-        /// jednotek a budov rasy používají jen suroviny z její sady (jinak by
+        /// Sada surovin rasy: suroviny existují v <c>resources.json</c>, ceny
+        /// jednotek a budov rasy i sklady (<c>accepts</c>) používají jen suroviny z její sady (jinak by
         /// rasa měla jednotku, kterou nikdy nezaplatí – HUD má jen 6 slotů).
         /// </summary>
         private static void ValidateRaceResources(
@@ -207,6 +207,16 @@ namespace Rts.Sim.Data
                 if (building.Race == race.Id)
                 {
                     CheckCostInRaceSet(building.Cost, raceResources, building.SourceFile, errors);
+
+                    // Sklad smí přijímat jen suroviny rasy – jinou by hráč stejně
+                    // nemohl mít v zásobě (úkol 4.2).
+                    foreach (string accepted in building.Accepts)
+                    {
+                        if (!raceResources.Contains(accepted))
+                        {
+                            errors.Add(building.SourceFile, "accepts: surovina \"" + accepted + "\" není v sadě surovin rasy (race.json, resources).");
+                        }
+                    }
                 }
             }
         }
@@ -249,7 +259,7 @@ namespace Rts.Sim.Data
 
             if (!main.IsResourceDropOff)
             {
-                errors.Add(race.SourceFile, "main_building: hlavní budova musí být sklad surovin (resource_drop_off: true).");
+                errors.Add(race.SourceFile, "main_building: hlavní budova musí být sklad surovin (neprázdné accepts).");
             }
 
             bool producesBuilder = false;

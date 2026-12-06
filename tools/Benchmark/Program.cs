@@ -8,12 +8,13 @@ namespace Rts.Tools.Benchmark
 {
     /// <summary>
     /// Vstupní bod měření výkonu: načte data a mapu <c>test_8p_512.map</c>
-    /// a vypíše tabulky (Markdown) pro flow field, hash stavu a viditelnost.
+    /// a vypíše tabulky (Markdown) pro flow field, hash stavu, viditelnost,
+    /// příchod skupiny a příjem z těžby.
     /// </summary>
     /// <remarks>
     /// Spuštění z kořene repozitáře:
     /// <code>dotnet run -c Release --project tools/Benchmark</code>
-    /// Nepovinný argument <c>flow</c>, <c>hash</c>, <c>vision</c> nebo <c>arrival</c> spustí jen jednu část.
+    /// Nepovinný argument <c>flow</c>, <c>hash</c>, <c>vision</c>, <c>arrival</c> nebo <c>gather</c> spustí jen jednu část.
     /// </remarks>
     internal static class Program
     {
@@ -50,6 +51,11 @@ namespace Rts.Tools.Benchmark
             if (part == "all" || part == "arrival")
             {
                 ArrivalBenchmark.Run(data, Path.Combine(dataDirectory, "maps"));
+            }
+
+            if (part == "all" || part == "gather")
+            {
+                GatherBenchmark.Run(data);
             }
 
             return 0;

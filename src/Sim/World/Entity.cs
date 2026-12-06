@@ -178,6 +178,12 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         public int HomeTicks { get; private set; }
 
+        /// <summary>
+        /// Komponenta těžby (úkol 4.2) – jen u stavitelů, jinak null.
+        /// Nastaví ji <see cref="World.CreateUnit"/> podle role v datech.
+        /// </summary>
+        public Gatherer? Gatherer { get; internal set; }
+
         /// <summary>Hodnota <see cref="SlotIndex"/> „bez cílového místa“.</summary>
         public const int NoSlot = -1;
 
@@ -460,6 +466,11 @@ namespace Rts.Sim.GameWorld
             hasher.Add(Home);
             hasher.Add(ReturnTicksLeft);
             hasher.Add(HomeTicks);
+
+            // Komponenty: příznak „má komponentu“ a pak její data – jednotka
+            // bez komponenty a se „samými nulami“ v ní jsou různé stavy.
+            hasher.Add(Gatherer != null);
+            Gatherer?.AddToHash(ref hasher);
         }
 
         /// <summary>Zapíše entitu do snapshotu (binárně, little-endian).</summary>
@@ -498,6 +509,9 @@ namespace Rts.Sim.GameWorld
             writer.Write(Home.Y.Raw);
             writer.Write(ReturnTicksLeft);
             writer.Write(HomeTicks);
+
+            writer.Write(Gatherer != null);
+            Gatherer?.WriteTo(writer);
         }
 
         /// <summary>
@@ -606,8 +620,11 @@ namespace Rts.Sim.GameWorld
                 throw new InvalidDataException("Snapshot: entita " + id + " má nesouhlasný stav pohybu.");
             }
 
+            Gatherer? gatherer = reader.ReadBoolean() ? Gatherer.ReadFrom(reader, map) : null;
+
             return new Entity(id, ownerId, position, moveSpeed, movementIndex, collisionRadius, sightRange)
             {
+                Gatherer = gatherer,
                 MoveMode = mode,
                 MoveTarget = moveTarget,
                 MoveOrderId = orderId,

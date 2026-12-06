@@ -9,7 +9,7 @@
   "armor_type": "fortified",
   "size": { "width": 3, "height": 3 },
   "produces": ["undead_warrior", "undead_archer"],
-  "resource_drop_off": false,
+  "accepts": [],
   "sight_range": 9,
   "visual": { "shape": "box", "color": "#4F3B66" }
 }

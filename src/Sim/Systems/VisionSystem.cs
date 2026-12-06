@@ -17,7 +17,8 @@ namespace Rts.Sim.Systems
     /// 1) dlaždice se pro tým NOVĚ stala viditelnou (jednotka přišla blíž) –
     ///    tým zjistí, co na ní doopravdy je (nový objekt, zmizelý objekt);
     /// 2) změnila se skutečnost (ložisko vzniklo / zmizelo) na dlaždici, kterou
-    ///    tým PRÁVĚ vidí – tým to pozná hned (<see cref="OnRealityChanged"/>).
+    ///    tým PRÁVĚ vidí – tým to pozná hned (<see cref="OnRealityChanged(World, TileCoord, int, int)"/>);
+    ///    vlastní budovu zná tým vlastníka vždy, i bez výhledu.
     /// Změna v mlze se tak týmu „zjeví“ až s případem 1.
     /// </para>
     /// <para>
@@ -47,8 +48,22 @@ namespace Rts.Sim.Systems
         /// </summary>
         internal static void OnRealityChanged(World world, TileCoord origin, int width, int height)
         {
-            Update(world, new ChangedArea(origin, width, height));
+            Update(world, new ChangedArea(origin, width, height, NoOwnerTeam));
         }
+
+        /// <summary>
+        /// Jako <see cref="OnRealityChanged(World, TileCoord, int, int)"/>, ale
+        /// tým <paramref name="ownerTeam"/> změnu pozná i bez výhledu – jde
+        /// o jeho vlastní objekt (postavená / zbořená budova, úkol 4.2).
+        /// CLAUDE.md: „vlastní a spojenecké objekty zná vždy“.
+        /// </summary>
+        internal static void OnRealityChanged(World world, TileCoord origin, int width, int height, int ownerTeam)
+        {
+            Update(world, new ChangedArea(origin, width, height, ownerTeam));
+        }
+
+        /// <summary>Hodnota „žádný tým nezná změnu bez výhledu“ (změna ložiska).</summary>
+        private const int NoOwnerTeam = -1;
 
         /// <summary>Společná část: razítkování, sladění znalosti, přeplánování.</summary>
         private static void Update(World world, ChangedArea? change)
@@ -80,7 +95,7 @@ namespace Rts.Sim.Systems
                         for (int x = area.Origin.X; x < area.Origin.X + area.Width; x++)
                         {
                             int tile = (y * width) + x;
-                            if (fog.IsVisible(team, tile))
+                            if (team == area.OwnerTeam || fog.IsVisible(team, tile))
                             {
                                 SyncTile(world, team, tile, changed);
                             }
@@ -113,21 +128,34 @@ namespace Rts.Sim.Systems
                 knowledge.Forget(new EntityId(known), changed);
             }
 
-            if (real != ObstacleLayer.Empty && world.TryGetDeposit(new EntityId(real), out ResourceDeposit? deposit))
+            if (real == ObstacleLayer.Empty)
+            {
+                return;
+            }
+
+            if (world.TryGetDeposit(new EntityId(real), out ResourceDeposit? deposit))
             {
                 knowledge.See(deposit, changed);
+            }
+            else if (world.TryGetBuilding(new EntityId(real), out Building? building))
+            {
+                knowledge.See(building, changed);
             }
         }
 
         /// <summary>Obdélník, na kterém se změnila skutečnost.</summary>
         private readonly struct ChangedArea
         {
-            public ChangedArea(TileCoord origin, int width, int height)
+            public ChangedArea(TileCoord origin, int width, int height, int ownerTeam)
             {
                 Origin = origin;
                 Width = width;
                 Height = height;
+                OwnerTeam = ownerTeam;
             }
+
+            /// <summary>Tým, který změnu zná i bez výhledu (vlastní objekt), nebo <see cref="NoOwnerTeam"/>.</summary>
+            public int OwnerTeam { get; }
 
             public TileCoord Origin { get; }
 

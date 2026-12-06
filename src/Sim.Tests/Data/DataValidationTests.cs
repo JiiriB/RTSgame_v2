@@ -276,7 +276,7 @@ namespace Rts.Sim.Tests.Data
         public void MainBuildingWithoutDropOff_IsReported()
         {
             using var data = new DataFixture();
-            data.Edit(ElfMain, b => b["resource_drop_off"] = false);
+            data.Edit(ElfMain, b => b["accepts"] = new JsonArray());
             data.AssertError("races/elves/race.json", "main_building", "sklad");
         }
 

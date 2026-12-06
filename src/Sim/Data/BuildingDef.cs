@@ -50,8 +50,30 @@ namespace Rts.Sim.Data
         /// <summary>Jednotky, které budova vyrábí (id jednotek vlastní rasy), v pořadí tlačítek.</summary>
         public IReadOnlyList<string> Produces { get; init; } = Array.Empty<string>();
 
-        /// <summary>True, pokud sem stavitelé odnášejí vytěžené suroviny (sklad).</summary>
-        public bool IsResourceDropOff { get; init; }
+        /// <summary>
+        /// Suroviny, které budova jako sklad přijímá (<c>accepts</c>, úkol 4.2).
+        /// Prázdný seznam = budova není sklad. Stavitel nese, co určuje ložisko
+        /// (<c>yields</c>), a odnese to do nejbližšího skladu, který to přijímá –
+        /// pozdější specializované sklady (zpracování oceli, E.2) jsou jen změna dat.
+        /// </summary>
+        public IReadOnlyList<string> Accepts { get; init; } = Array.Empty<string>();
+
+        /// <summary>True, pokud budova přijímá aspoň jednu surovinu (je to sklad).</summary>
+        public bool IsResourceDropOff => Accepts.Count > 0;
+
+        /// <summary>True, pokud budova jako sklad přijímá surovinu <paramref name="resourceId"/>.</summary>
+        public bool AcceptsResource(string resourceId)
+        {
+            foreach (string accepted in Accepts)
+            {
+                if (accepted == resourceId)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         /// <summary>
         /// Populace, kterou budova přidává. Nepovinné pole, výchozí 0.
@@ -89,7 +111,7 @@ namespace Rts.Sim.Data
                 Width = size?.ReadInt("width", 1, DataLimits.MaxBuildingSizeTiles) ?? 1,
                 Height = size?.ReadInt("height", 1, DataLimits.MaxBuildingSizeTiles) ?? 1,
                 Produces = reader.ReadIdList("produces"),
-                IsResourceDropOff = reader.ReadBool("resource_drop_off"),
+                Accepts = reader.ReadIdList("accepts"),
                 PopulationProvided = reader.ReadOptionalInt("population_provided", 0, 0, DataLimits.MaxPopulationProvided),
                 SightRange = reader.ReadFix("sight_range", Fix.Epsilon, DataLimits.MaxDistance),
                 Visual = visual == null ? new VisualDef() : VisualDef.Parse(visual),

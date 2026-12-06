@@ -9,7 +9,7 @@
   "armor_type": "fortified",
   "size": { "width": 4, "height": 4 },
   "produces": ["undead_builder"],
-  "resource_drop_off": true,
+  "accepts": ["wealth", "wood", "stone", "steel", "dragonglass", "food"],
   "sight_range": 11,
   "visual": { "shape": "box", "color": "#3E2D52" }
 }

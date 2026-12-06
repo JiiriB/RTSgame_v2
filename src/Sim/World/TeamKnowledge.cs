@@ -108,23 +108,46 @@ namespace Rts.Sim.GameWorld
                 return;
             }
 
-            int[] tiles = KnownAt;
+            Remember(new KnownObject(deposit.Id, deposit.Type, deposit.Origin, deposit.Amount), changedTiles);
+        }
 
-            // Zapamatované objekty, které by se s viděným překrývaly, už neexistují.
-            for (int y = deposit.Origin.Y; y < deposit.Origin.Y + deposit.Height; y++)
+        /// <summary>
+        /// Tým VIDÍ skutečnou budovu (úkol 4.2): zapamatuje si ji (nebo
+        /// aktualizuje vlastníka). Pravidla stejná jako u ložiska.
+        /// </summary>
+        internal void See(Building building, List<int> changedTiles)
+        {
+            int index = IndexOf(building.Id);
+            if (index >= 0)
             {
-                for (int x = deposit.Origin.X; x < deposit.Origin.X + deposit.Width; x++)
-                {
-                    int other = tiles[(y * width) + x];
-                    if (other != ObstacleLayer.Empty)
-                    {
-                        Forget(new EntityId(other), changedTiles);
-                    }
-                }
+                objects[index].OwnerId = building.OwnerId;
+                return;
             }
 
-            objects.Insert(~IndexOf(deposit.Id), new KnownObject(deposit.Id, deposit.Type, deposit.Origin, deposit.Amount));
-            Fill(deposit.Origin, deposit.Width, deposit.Height, deposit.Id.Value, changedTiles);
+            Remember(new KnownObject(building.Id, building.Type, building.Origin, building.OwnerId), changedTiles);
+        }
+
+        /// <summary>
+        /// Najde zapamatovaný objekt podle ID (binární hledání v seřazeném seznamu).
+        /// </summary>
+        /// <returns>Záznam, nebo null, pokud ho tým nezná.</returns>
+        public KnownObject? Find(EntityId id)
+        {
+            int index = IndexOf(id);
+            return index >= 0 ? objects[index] : null;
+        }
+
+        /// <summary>
+        /// Aktualizuje zapamatovanou zásobu ložiska (tým ho právě vidí a zásoba
+        /// se změnila těžbou). Neznámé ID se ignoruje. Průchodnost se nemění.
+        /// </summary>
+        internal void UpdateAmount(EntityId id, int amount)
+        {
+            int index = IndexOf(id);
+            if (index >= 0)
+            {
+                objects[index].Amount = amount;
+            }
         }
 
         /// <summary>
@@ -220,6 +243,30 @@ namespace Rts.Sim.GameWorld
             {
                 throw new InvalidDataException("Snapshot má překrývající se zapamatované objekty.");
             }
+        }
+
+        /// <summary>
+        /// Zapíše nový záznam: zapomene zapamatované objekty, které by se s ním
+        /// překrývaly (už neexistují – objekty se nepřekrývají), vloží záznam
+        /// na místo podle ID a zapíše jeho dlaždice.
+        /// </summary>
+        private void Remember(KnownObject known, List<int> changedTiles)
+        {
+            int[] tiles = KnownAt;
+            for (int y = known.Origin.Y; y < known.Origin.Y + known.Height; y++)
+            {
+                for (int x = known.Origin.X; x < known.Origin.X + known.Width; x++)
+                {
+                    int other = tiles[(y * width) + x];
+                    if (other != ObstacleLayer.Empty)
+                    {
+                        Forget(new EntityId(other), changedTiles);
+                    }
+                }
+            }
+
+            objects.Insert(~IndexOf(known.Id), known);
+            Fill(known.Origin, known.Width, known.Height, known.Id.Value, changedTiles);
         }
 
         /// <summary>Sestaví odvozené pole ze seznamu objektů.</summary>

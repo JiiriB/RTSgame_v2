@@ -145,14 +145,17 @@ namespace Rts.Sim.GameWorld
         internal List<int> NewlyVisible(int team) => newlyVisible[team];
 
         /// <summary>
-        /// Přerazítkuje kruhy výhledu jednotek, které od minula změnily
-        /// dlaždici, tým nebo dohled; jednotky, které zmizely, razítko sundají.
-        /// Nově viditelné dlaždice označí jako prozkoumané a ty, na kterých
-        /// leží skutečný nebo zapamatovaný objekt, zapíše do <see cref="NewlyVisible"/>.
+        /// Přerazítkuje kruhy výhledu jednotek a budov („pozorovatelů“), které
+        /// od minula změnily dlaždici, tým nebo dohled; pozorovatelé, kteří
+        /// zmizeli, razítko sundají. Nově viditelné dlaždice označí jako
+        /// prozkoumané a ty, na kterých leží skutečný nebo zapamatovaný objekt,
+        /// zapíše do <see cref="NewlyVisible"/>.
         /// </summary>
         /// <remarks>
-        /// Slévání (merge) dvou seřazených seznamů – entit a razítek – podle ID:
-        /// O(počet entit), bez slovníku. DETERMINISMUS: pořadí zpracování je
+        /// Slévání (merge) seřazených seznamů podle ID: entity a budovy (obě
+        /// seřazené, ID ze společné řady) se slijí do jednoho proudu
+        /// pozorovatelů a ten se slévá se seznamem razítek. O(počet
+        /// pozorovatelů), bez slovníku. DETERMINISMUS: pořadí zpracování je
         /// pevné (ID vzestupně); výsledné počty na pořadí nezáleží (sčítání je
         /// komutativní) a znalost se pak slaďuje množinově.
         /// </remarks>
@@ -164,25 +167,36 @@ namespace Rts.Sim.GameWorld
             }
 
             IReadOnlyList<Entity> entities = world.Entities;
+            IReadOnlyList<Building> buildings = world.Buildings;
             nextStamps.Clear();
             int j = 0;
-            foreach (Entity entity in entities)
+            int e = 0;
+            int b = 0;
+            while (e < entities.Count || b < buildings.Count)
             {
-                // Razítka jednotek, které mezitím zmizely (nižší ID než současná entita).
-                while (j < stamps.Count && stamps[j].EntityId < entity.Id.Value)
+                // Další pozorovatel = ten s menším ID (jednotka, nebo budova).
+                ViewerStamp wanted;
+                if (b >= buildings.Count || (e < entities.Count && entities[e].Id.Value < buildings[b].Id.Value))
+                {
+                    Entity entity = entities[e++];
+                    TileCoord tile = TileCoord.FromPosition(entity.Position);
+                    wanted = new ViewerStamp(entity.Id.Value, world.TeamOf(entity.OwnerId), (tile.Y * width) + tile.X, entity.SightRange.Raw);
+                }
+                else
+                {
+                    Building building = buildings[b++];
+                    TileCoord tile = building.ViewTile;
+                    wanted = new ViewerStamp(building.Id.Value, world.TeamOf(building.OwnerId), (tile.Y * width) + tile.X, building.Type.SightRange.Raw);
+                }
+
+                // Razítka pozorovatelů, kteří mezitím zmizeli (nižší ID než současný).
+                while (j < stamps.Count && stamps[j].EntityId < wanted.EntityId)
                 {
                     Unstamp(stamps[j]);
                     j++;
                 }
 
-                TileCoord tile = TileCoord.FromPosition(entity.Position);
-                var wanted = new ViewerStamp(
-                    entity.Id.Value,
-                    world.TeamOf(entity.OwnerId),
-                    (tile.Y * width) + tile.X,
-                    entity.SightRange.Raw);
-
-                if (j < stamps.Count && stamps[j].EntityId == entity.Id.Value)
+                if (j < stamps.Count && stamps[j].EntityId == wanted.EntityId)
                 {
                     ViewerStamp old = stamps[j];
                     j++;

@@ -120,6 +120,8 @@ namespace Rts.Sim.Commands
 
                 if (world.TryGetEntity(new EntityId(sortedIds[i]), out Entity? unit) && unit.OwnerId == PlayerId)
                 {
+                    // Rozkaz hráče ruší práci stavitele (těžbu); náklad si nechá.
+                    unit.Gatherer?.ClearTask();
                     units.Add(unit);
                 }
             }
