@@ -1,10 +1,16 @@
 {
   "deposit_types": [
-    { "id": "berry_bush", "name": "Keř s bobulemi", "resource": "food", "size": { "width": 1, "height": 1 }, "amount": 150, "on_depleted": "remove" },
-    { "id": "dragonglass_vein", "name": "Naleziště dračího skla", "resource": "dragonglass", "size": { "width": 3, "height": 3 }, "amount": 3000, "on_depleted": "remain" },
-    { "id": "gold_mine", "name": "Zlatý důl", "resource": "wealth", "size": { "width": 2, "height": 2 }, "amount": 2500, "on_depleted": "remain" },
-    { "id": "steel_mine", "name": "Železný důl", "resource": "steel", "size": { "width": 2, "height": 2 }, "amount": 1500, "on_depleted": "remain" },
-    { "id": "stone_quarry", "name": "Lom", "resource": "stone", "size": { "width": 2, "height": 2 }, "amount": 1500, "on_depleted": "remain" },
-    { "id": "tree", "name": "Strom", "resource": "wood", "size": { "width": 1, "height": 1 }, "amount": 100, "on_depleted": "remove" }
-  ]
+    { "id": "berry_bush", "name": "Keř s plody", "resource": "food", "yields": "food", "size": { "width": 1, "height": 1 }, "amount": 200, "on_depleted": "remove", "allowed_terrain": ["land"], "max_workers": 1, "gather_multiplier": 1 },
+    { "id": "dragonglass_crystal", "name": "Krystal dračího skla", "resource": "dragonglass", "yields": "dragonglass", "size": { "width": 1, "height": 1 }, "amount": 100, "on_depleted": "remove", "allowed_terrain": ["land"], "max_workers": 1, "gather_multiplier": "1/2" },
+    { "id": "fish", "name": "Ryby", "resource": "food", "yields": "food", "size": { "width": 1, "height": 1 }, "amount": 200, "on_depleted": "remove", "allowed_terrain": ["shallow_water", "deep_water"], "max_workers": 1, "gather_multiplier": 1 },
+    { "id": "gold_mine_large", "name": "Zlatý důl – velký", "resource": "wealth", "yields": "wealth", "size": { "width": 3, "height": 3 }, "amount": 5000, "on_depleted": "remain", "allowed_terrain": ["land"], "max_workers": 5, "gather_multiplier": 1 },
+    { "id": "gold_mine_small", "name": "Zlatý důl – malý", "resource": "wealth", "yields": "wealth", "size": { "width": 1, "height": 1 }, "amount": 300, "on_depleted": "remove", "allowed_terrain": ["land"], "max_workers": 1, "gather_multiplier": 1 },
+    { "id": "iron_mine_large", "name": "Železný důl – velký", "resource": "steel", "yields": "steel", "size": { "width": 3, "height": 3 }, "amount": 3000, "on_depleted": "remain", "allowed_terrain": ["land"], "max_workers": 5, "gather_multiplier": 1 },
+    { "id": "iron_mine_small", "name": "Železný důl – malý", "resource": "steel", "yields": "steel", "size": { "width": 1, "height": 1 }, "amount": 300, "on_depleted": "remove", "allowed_terrain": ["land"], "max_workers": 1, "gather_multiplier": 1 },
+    { "id": "pearls", "name": "Naleziště perel", "resource": "wealth", "yields": "wealth", "size": { "width": 1, "height": 1 }, "amount": 100, "on_depleted": "remove", "allowed_terrain": ["shallow_water"], "max_workers": 1, "gather_multiplier": 1 },
+    { "id": "stone_quarry_large", "name": "Kamenolom – velký", "resource": "stone", "yields": "stone", "size": { "width": 3, "height": 3 }, "amount": 2000, "on_depleted": "remain", "allowed_terrain": ["land"], "max_workers": 5, "gather_multiplier": 1 },
+    { "id": "stone_quarry_small", "name": "Kamenolom – malý", "resource": "stone", "yields": "stone", "size": { "width": 1, "height": 1 }, "amount": 300, "on_depleted": "remove", "allowed_terrain": ["land"], "max_workers": 1, "gather_multiplier": 1 },
+    { "id": "tree", "name": "Strom", "resource": "wood", "yields": "wood", "size": { "width": 1, "height": 1 }, "amount": 100, "on_depleted": "remove", "allowed_terrain": ["land"], "max_workers": 1, "gather_multiplier": "4/5" }
+  ],
+  "start_fairness": { "radius_tiles": 30, "tolerance_percent": 10 }
 }

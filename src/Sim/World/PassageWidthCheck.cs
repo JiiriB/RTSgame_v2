@@ -33,6 +33,12 @@ namespace Rts.Sim.GameWorld
     /// nezávisle na N.
     /// </para>
     /// <para>
+    /// <b>Ložiska:</b> jako překážka se počítají jen TRVALÁ ložiska
+    /// (<see cref="Data.DepositTypeDef.IsPermanent"/>, v prototypu 3×3), protože
+    /// zůstanou i po vytěžení. Ložiska 1×1 (stromy, keře) zmizí – les smí
+    /// záměrně tvořit úzký průchod (CLAUDE.md, „Pravidlo C a ložiska“).
+    /// </para>
+    /// <para>
     /// VÝKON: závisí na velikosti mapy – několik průchodů polem dlaždic
     /// (1024 × 1024 ≈ 1 M dlaždic, desítky ms). Běží jednou při načtení mapy,
     /// ne v simulaci.
@@ -59,7 +65,11 @@ namespace Rts.Sim.GameWorld
             return Find(map, map.Movement.PassageMovementIndex, map.Movement.MinPassageWidth);
         }
 
-        /// <summary>Najde průchody užší než <paramref name="minWidth"/> pro způsob pohybu <paramref name="movementIndex"/>.</summary>
+        /// <summary>
+        /// Najde průchody užší než <paramref name="minWidth"/> pro způsob pohybu
+        /// <paramref name="movementIndex"/>. Překážkou je neprůchozí terén
+        /// a trvalá ložiska mapy.
+        /// </summary>
         public static IReadOnlyList<MapWarning> Find(Map map, int movementIndex, int minWidth)
         {
             int width = map.Width;
@@ -70,6 +80,26 @@ namespace Rts.Sim.GameWorld
                 for (int x = 0; x < width; x++)
                 {
                     passable[(y * width) + x] = map.IsPassable(movementIndex, x, y);
+                }
+            }
+
+            // Ložiska blokují jen způsoby pohybu s hledáním cesty (letci je přeletí).
+            if (map.Movement.MovementTypes[movementIndex].UsesPathfinding)
+            {
+                foreach (MapDeposit deposit in map.Deposits)
+                {
+                    if (!deposit.Type.IsPermanent)
+                    {
+                        continue;
+                    }
+
+                    for (int y = deposit.Origin.Y; y < deposit.Origin.Y + deposit.Type.Height; y++)
+                    {
+                        for (int x = deposit.Origin.X; x < deposit.Origin.X + deposit.Type.Width; x++)
+                        {
+                            passable[(y * width) + x] = false;
+                        }
+                    }
                 }
             }
 

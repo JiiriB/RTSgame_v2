@@ -3,5 +3,7 @@
   "name": "Elfové",
   "description": "Univerzální rasa s kvalitnějšími a dražšími jednotkami.",
   "main_building": "elves_main_building",
-  "builder": "elves_builder"
+  "builder": "elves_builder",
+  "resources": ["wealth", "wood", "stone", "steel", "dragonglass", "food"],
+  "starting_resources": { "wealth": 200, "wood": 100, "stone": 100, "steel": 0, "dragonglass": 0, "food": 100 }
 }

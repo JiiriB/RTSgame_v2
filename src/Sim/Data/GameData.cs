@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace Rts.Sim.Data
 {
     /// <summary>
-    /// Všechna načtená a zvalidovaná herní data: suroviny, pravidla souboje,
-    /// rasy, jednotky, budovy, schopnosti. Po načtení neměnná – sdílí je
+    /// Všechna načtená a zvalidovaná herní data: suroviny, pravidla souboje
+    /// a pohybu, typy ložisek, volby zápasu, rasy, jednotky, budovy, schopnosti. Po načtení neměnná – sdílí je
     /// simulace i prezentace. Vytváří ji <see cref="GameDataLoader"/>.
     /// </summary>
     /// <remarks>
@@ -36,6 +36,8 @@ namespace Rts.Sim.Data
             CombatRules combat,
             MovementRules movement,
             List<DepositTypeDef> depositTypes,
+            StartFairnessRule startFairness,
+            MatchOptions match,
             List<RaceDef> races,
             List<UnitDef> units,
             List<BuildingDef> buildings,
@@ -50,6 +52,8 @@ namespace Rts.Sim.Data
             depositTypesById = Index(depositTypes, d => d.Id);
 
             Resources = resources;
+            StartFairness = startFairness;
+            Match = match;
             Combat = combat;
             Movement = movement;
             Races = races;
@@ -75,6 +79,12 @@ namespace Rts.Sim.Data
 
         /// <summary>Typy ložisek surovin seřazené podle id.</summary>
         public IReadOnlyList<DepositTypeDef> DepositTypes { get; }
+
+        /// <summary>Parametry kontroly férovosti startů (validace mapy, varování).</summary>
+        public StartFairnessRule StartFairness { get; }
+
+        /// <summary>Volby nastavení zápasu (bohatost surovin, startovní suroviny).</summary>
+        public MatchOptions Match { get; }
 
         /// <summary>Rasy seřazené podle id.</summary>
         public IReadOnlyList<RaceDef> Races { get; }

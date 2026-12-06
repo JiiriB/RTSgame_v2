@@ -16,6 +16,8 @@ namespace Rts.Sim.Data
     /// data/resources.json
     /// data/combat.json
     /// data/movement.json
+    /// data/deposits.json
+    /// data/match.json
     /// data/abilities/&lt;id&gt;.json
     /// data/races/&lt;rasa&gt;/race.json
     /// data/races/&lt;rasa&gt;/units/&lt;id&gt;.json
@@ -42,8 +44,11 @@ namespace Rts.Sim.Data
         /// <summary>Soubor s pravidly pohybu (typy terénu, způsoby pohybu, násobitele rychlosti).</summary>
         public const string MovementFile = "movement.json";
 
-        /// <summary>Soubor s typy ložisek surovin.</summary>
+        /// <summary>Soubor s typy ložisek surovin a pravidlem férovosti startů.</summary>
         public const string DepositsFile = "deposits.json";
+
+        /// <summary>Soubor s volbami nastavení zápasu (bohatost, startovní suroviny).</summary>
+        public const string MatchFile = "match.json";
 
         /// <summary>Složka se schopnostmi.</summary>
         public const string AbilitiesDirectory = "abilities";
@@ -83,8 +88,9 @@ namespace Rts.Sim.Data
                 ?? new List<ResourceDef>();
             CombatRules? combat = ReadFile(dataDirectory, CombatFile, errors, CombatRules.Parse);
             MovementRules? movement = ReadFile(dataDirectory, MovementFile, errors, MovementRules.Parse);
-            List<DepositTypeDef> depositTypes = ReadFile(dataDirectory, DepositsFile, errors, ParseDepositTypes)
-                ?? new List<DepositTypeDef>();
+            DepositsFileContent? deposits = ReadFile(dataDirectory, DepositsFile, errors, ParseDeposits);
+            List<DepositTypeDef> depositTypes = deposits?.Types ?? new List<DepositTypeDef>();
+            MatchOptions? match = ReadFile(dataDirectory, MatchFile, errors, MatchOptions.Parse);
 
             var abilities = new List<AbilityDef>();
             string abilitiesPath = Path.Combine(dataDirectory, AbilitiesDirectory);
@@ -112,7 +118,7 @@ namespace Rts.Sim.Data
             GameDataValidator.Validate(resources, combat!, movement!, depositTypes, races, units, buildings, abilities, errors);
             errors.ThrowIfAny();
 
-            return new GameData(resources, combat!, movement!, depositTypes, races, units, buildings, abilities);
+            return new GameData(resources, combat!, movement!, depositTypes, deposits!.StartFairness!, match!, races, units, buildings, abilities);
         }
 
         private static void ReadRaces(
@@ -186,16 +192,28 @@ namespace Rts.Sim.Data
             return resources;
         }
 
-        private static List<DepositTypeDef> ParseDepositTypes(JsonObjectReader reader)
+        private static DepositsFileContent ParseDeposits(JsonObjectReader reader)
         {
-            var types = new List<DepositTypeDef>();
+            var content = new DepositsFileContent();
             foreach (JsonObjectReader item in reader.ReadObjectList("deposit_types"))
             {
-                types.Add(DepositTypeDef.Parse(item));
+                content.Types.Add(DepositTypeDef.Parse(item));
             }
 
+            JsonObjectReader? fairness = reader.ReadObject("start_fairness");
+            content.StartFairness = fairness == null ? null : StartFairnessRule.Parse(fairness);
             reader.EnsureNoUnknownKeys();
-            return types;
+            return content;
+        }
+
+        /// <summary>Obsah <c>deposits.json</c> (jen pro předání z čtení do <see cref="GameData"/>).</summary>
+        private sealed class DepositsFileContent
+        {
+            /// <summary>Typy ložisek v pořadí ze souboru.</summary>
+            public List<DepositTypeDef> Types { get; } = new List<DepositTypeDef>();
+
+            /// <summary>Pravidlo férovosti startů; null, když sekce chybí (to je chyba).</summary>
+            public StartFairnessRule? StartFairness { get; set; }
         }
 
         /// <summary>

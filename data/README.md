@@ -26,6 +26,8 @@ dotnet run --project tools/DataReport
 resources.json                 suroviny
 combat.json                    typy útoku, typy brnění, násobitele
 movement.json                  typy terénu, způsoby pohybu, násobitele rychlosti
+deposits.json                  typy ložisek surovin, férovost startů
+match.json                     volby nastavení zápasu (bohatost, startovní suroviny)
 surfaces.json                  povrchy terénu (JEN grafika, simulace je nečte)
 maps/*.map                     mapy (formát viz maps/README.md)
 abilities/<id>.json            schopnosti (formát viz abilities/README.md)
@@ -75,6 +77,36 @@ dat, hráči ho nemusí mít stejný.
 | `color` | zástupná barva `#RRGGBB` |
 | `textures` | `albedo` (povinná), `normal` (nepovinná), cesty `res://…` |
 
+## deposits.json
+
+`deposit_types` – seznam typů ložisek (CLAUDE.md, „Ložiska surovin“):
+
+| Pole | Typ | Význam |
+|---|---|---|
+| `id`, `name` | text | id používá soubor mapy |
+| `resource` | id | surovina, kterou ložisko obsahuje (hledání dalšího ložiska, férovost) |
+| `yields` | id | surovina, kterou stavitel nese (v prototypu = `resource`; zpracování E.2) |
+| `size` | `{ "width", "height" }` | velikost v dlaždicích |
+| `amount` | celé ≥ 1 | výchozí zásoba (mapa ji smí přepsat) |
+| `on_depleted` | `remove` / `remain` | po vyčerpání zmizí (1×1) / zůstane a blokuje (3×3) |
+| `allowed_terrain` | `[id]` | terény z `movement.json`, na kterých smí ležet každá dlaždice ložiska |
+| `max_workers` | celé | kolik stavitelů těží zároveň (1×1 → 1, 2×2 → 3, 3×3 → 5) |
+| `gather_multiplier` | zlomek | násobič `gather_rate` stavitele (dřevo `"4/5"`, dračí sklo `"1/2"`) |
+
+`start_fairness` – kontrola férovosti startů při načtení mapy (varování):
+`radius_tiles` (okruh kolem startu), `tolerance_percent` (povolený rozdíl).
+
+## match.json
+
+| Pole | Význam |
+|---|---|
+| `resource_richness` | volby `{ "id", "name", "percent" }` – násobí zásobu všech ložisek při startu |
+| `starting_resources` | volby `{ "id", "name", "percent" }` – násobí `starting_resources` rasy |
+| `default_resource_richness`, `default_starting_resources` | id výchozí volby |
+
+Násobí se celočíselně a zaokrouhluje dolů (5 × 50 % = 2); zásoba ložiska
+neklesne pod 1. Nekonečné suroviny záměrně nejsou.
+
 ## race.json
 
 | Pole | Význam |
@@ -82,6 +114,8 @@ dat, hráči ho nemusí mít stejný.
 | `id`, `name`, `description` | id = název složky |
 | `main_building` | hlavní budova – musí být sklad a vyrábět stavitele |
 | `builder` | stavitel rasy (role `builder`) |
+| `resources` | sada **přesně 6** surovin rasy v pořadí slotů HUD; ceny jednotek a budov rasy smí používat jen tyto suroviny |
+| `starting_resources` | `{ surovina: počet }` při „normálních“ startovních surovinách – pro každou surovinu sady (i 0) |
 
 ## Jednotka (`units/<id>.json`)
 

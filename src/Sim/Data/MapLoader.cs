@@ -57,6 +57,9 @@ namespace Rts.Sim.Data
         /// <summary>Počet slov na řádku [deposits]: typ x y.</summary>
         private const int DepositWords = 3;
 
+        /// <summary>Počet slov na řádku [deposits] s přepsanou zásobou: typ x y zásoba.</summary>
+        private const int DepositWordsWithAmount = 4;
+
         /// <summary>
         /// Načte mapu ze souboru. V chybových hláškách je jen název souboru.
         /// </summary>
@@ -113,10 +116,10 @@ namespace Rts.Sim.Data
 
             byte[]? terrainData = terrain == null ? null : ReadTerrain(terrain, width, height, data.Movement, source, errors);
             List<TileCoord> startPositions = starts == null ? new List<TileCoord>() : ReadStarts(starts, width, height, players, source, errors);
-            List<MapDeposit> depositList = deposits == null ? new List<MapDeposit>() : ReadDeposits(deposits, width, height, startPositions, data, source, errors);
+            List<MapDeposit> depositList = deposits == null ? new List<MapDeposit>() : ReadDeposits(deposits, width, height, startPositions, terrainData, data, source, errors);
 
             errors.ThrowIfAny();
-            return new Map(name, width, height, terrainData!, startPositions, depositList, data.Movement, data.DepositTypes);
+            return new Map(name, width, height, terrainData!, startPositions, depositList, data.Movement, data.DepositTypes, data.StartFairness);
         }
 
         /// <summary>Najde povinnou sekci; když chybí, zapíše chybu.</summary>
@@ -294,11 +297,13 @@ namespace Rts.Sim.Data
         }
 
         /// <summary>
-        /// Přečte [deposits]: řádky „typ x y“ (x y = levý horní roh). Typ musí
-        /// existovat v <c>deposits.json</c>, celé ložisko musí ležet na mapě,
-        /// ložiska se nesmí překrývat a nesmí zakrýt startovní dlaždici hráče.
+        /// Přečte [deposits]: řádky „typ x y“ nebo „typ x y zásoba“ (x y = levý
+        /// horní roh, zásoba přepíše výchozí zásobu typu). Typ musí existovat
+        /// v <c>deposits.json</c>, celé ložisko musí ležet na mapě a na povoleném
+        /// terénu (<c>allowed_terrain</c>), ložiska se nesmí překrývat a nesmí
+        /// zakrýt startovní dlaždici hráče.
         /// </summary>
-        private static List<MapDeposit> ReadDeposits(MapTextSection section, int width, int height, List<TileCoord> starts, GameData data, string source, DataErrorList errors)
+        private static List<MapDeposit> ReadDeposits(MapTextSection section, int width, int height, List<TileCoord> starts, byte[]? terrain, GameData data, string source, DataErrorList errors)
         {
             var result = new List<MapDeposit>();
 
@@ -320,11 +325,19 @@ namespace Rts.Sim.Data
                 }
 
                 string location = MapTextReader.Location(source, line.Key);
-                if (words.Length != DepositWords
+                int amount = 0;
+                if ((words.Length != DepositWords && words.Length != DepositWordsWithAmount)
                     || !MapTextReader.TryParseInt(words[1], out int x)
-                    || !MapTextReader.TryParseInt(words[2], out int y))
+                    || !MapTextReader.TryParseInt(words[2], out int y)
+                    || (words.Length == DepositWordsWithAmount && !MapTextReader.TryParseInt(words[3], out amount)))
                 {
-                    errors.Add(location, "[deposits]: očekáváno \"typ x y\".");
+                    errors.Add(location, "[deposits]: očekáváno \"typ x y\" nebo \"typ x y zásoba\".");
+                    continue;
+                }
+
+                if (words.Length == DepositWordsWithAmount && (amount < 1 || amount > DataLimits.MaxResourceAmount))
+                {
+                    errors.Add(location, "[deposits]: zásoba " + amount + " je mimo rozsah 1 až " + DataLimits.MaxResourceAmount + ".");
                     continue;
                 }
 
@@ -341,6 +354,10 @@ namespace Rts.Sim.Data
                 {
                     errors.Add(location, "[deposits]: ložisko " + type.Id + " na " + origin + " " + conflict + ".");
                 }
+                else if (terrain != null && TryFindForbiddenTerrain(origin, type, terrain, width, data.Movement, out string terrainProblem))
+                {
+                    errors.Add(location, "[deposits]: ložisko " + type.Id + " na " + origin + " " + terrainProblem + ".");
+                }
                 else
                 {
                     for (int dy = 0; dy < type.Height; dy++)
@@ -351,11 +368,37 @@ namespace Rts.Sim.Data
                         }
                     }
 
-                    result.Add(new MapDeposit(type, origin));
+                    result.Add(words.Length == DepositWordsWithAmount ? new MapDeposit(type, origin, amount) : new MapDeposit(type, origin));
                 }
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Leží některá dlaždice ložiska na terénu, který typ nepovoluje
+        /// (strom ve vodě, perly na souši…)? Ohlásí první takovou dlaždici.
+        /// </summary>
+        private static bool TryFindForbiddenTerrain(TileCoord origin, DepositTypeDef type, byte[] terrain, int width, MovementRules movement, out string problem)
+        {
+            for (int dy = 0; dy < type.Height; dy++)
+            {
+                for (int dx = 0; dx < type.Width; dx++)
+                {
+                    int x = origin.X + dx;
+                    int y = origin.Y + dy;
+                    string terrainId = movement.TerrainTypes[terrain[(y * width) + x]].Id;
+                    if (!type.AllowsTerrain(terrainId))
+                    {
+                        problem = "leží na nepovoleném terénu \"" + terrainId + "\" na [" + x + ", " + y + "] (povoleno: "
+                            + string.Join(", ", type.AllowedTerrain) + ")";
+                        return true;
+                    }
+                }
+            }
+
+            problem = string.Empty;
+            return false;
         }
 
         /// <summary>Zabírá ložisko dlaždici jiného ložiska nebo startovní dlaždici?</summary>

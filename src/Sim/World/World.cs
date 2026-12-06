@@ -61,8 +61,19 @@ namespace Rts.Sim.GameWorld
         /// Verze 7: cílová místa přidělovaná až u cíle (3.6–3.10) a stáří stanoviště (4.9).
         /// Verze 8: typy a velikost ložisek, dohled jednotek, tým skupiny pohybu,
         /// mlha války – prozkoumané dlaždice a znalost týmů (úkol 3.6).
+        /// Verze 9: rasy a zásoby surovin hráčů (úkol 4.1).
         /// </summary>
-        private const int SnapshotVersion = 8;
+        private const int SnapshotVersion = 9;
+
+        /// <summary>Bohatost surovin „beze změny“ (100 %) – svět vytvořený bez nastavení zápasu.</summary>
+        private const int NeutralPercent = 100;
+
+        /// <summary>
+        /// Nejmenší zásoba ložiska po vynásobení bohatostí. Ložisko se zásobou 0
+        /// by bylo vyčerpané už na startu – podle typu by hned zmizelo nebo
+        /// blokovalo bez užitku. Nastává jen pro zásobu 1 při bohatosti pod 100 %.
+        /// </summary>
+        private const int MinScaledDepositAmount = 1;
 
         private readonly List<Entity> entities = new List<Entity>();
         private readonly Dictionary<EntityId, Entity> byId = new Dictionary<EntityId, Entity>();
@@ -91,6 +102,22 @@ namespace Rts.Sim.GameWorld
         /// Nastavení zápasu – po vytvoření světa se nemění.
         /// </summary>
         private readonly int[] teams = DefaultTeams();
+
+        /// <summary>
+        /// Zásoba surovin každého hráče (index = PlayerId). Hráči bez nastavení
+        /// zápasu mají prázdnou sadu.
+        /// </summary>
+        private readonly PlayerResources[] playerResources = EmptyResources();
+
+        /// <summary>
+        /// Rasa každého hráče (index = PlayerId; prázdný text = hráč bez rasy).
+        /// Ve stavu je, protože na ní budou záviset další systémy (co hráč
+        /// smí stavět a vyrábět) a uložená hra ji musí obnovit.
+        /// </summary>
+        private readonly string[] playerRaces = EmptyRaces();
+
+        /// <summary>Nejdelší id rasy, které snapshot přijme (pojistka proti poškozenému souboru).</summary>
+        private const int MaxSnapshotRaceIdLength = 64;
 
         /// <summary>
         /// Vytvoří svět na kroku 0: generátor náhody ze seedu zápasu, mapa
@@ -141,9 +168,100 @@ namespace Rts.Sim.GameWorld
                 teams[player] = playerTeams[player];
             }
 
-            foreach (MapDeposit mapDeposit in map.Deposits)
+            CreateInitialDeposits(NeutralPercent);
+        }
+
+        /// <summary>
+        /// Vytvoří svět na kroku 0 podle nastavení zápasu: týmy hráčů, zásoby
+        /// surovin hráčů podle rasy a volby startovních surovin, ložiska mapy
+        /// se zásobou vynásobenou bohatostí surovin (CLAUDE.md, „Nastavení zápasu“).
+        /// </summary>
+        /// <remarks>
+        /// Násobení je celočíselné a zaokrouhluje dolů
+        /// (<see cref="MatchOptions.ApplyPercent"/>): ložisko 5 při bohatosti
+        /// 50 % má 2. DETERMINISMUS: žádný float, výsledek je na všech počítačích stejný.
+        /// </remarks>
+        /// <param name="seed">Seed zápasu.</param>
+        /// <param name="map">Mapa zápasu, načtená se stejnými daty <paramref name="data"/>.</param>
+        /// <param name="data">Herní data (rasy, volby zápasu).</param>
+        /// <param name="settings">Nastavení zápasu.</param>
+        /// <exception cref="ArgumentException">
+        /// Pro víc hráčů, než má mapa startů, neplatný tým, neznámou rasu nebo
+        /// volbu, nebo mapu načtenou s jinými daty.
+        /// </exception>
+        public World(ulong seed, Map map, GameData data, MatchSettings settings)
+            : this(SimRandom.FromSeed(seed), map)
+        {
+            if (data == null)
             {
-                var deposit = new ResourceDeposit(AllocateId(), mapDeposit.Type, mapDeposit.Origin, mapDeposit.Amount);
+                throw new ArgumentNullException(nameof(data));
+            }
+
+            if (settings == null)
+            {
+                throw new ArgumentNullException(nameof(settings));
+            }
+
+            if (!ReferenceEquals(map.Movement, data.Movement))
+            {
+                throw new ArgumentException("Mapa byla načtena s jinými herními daty.", nameof(data));
+            }
+
+            if (settings.Players.Count > map.PlayerCount)
+            {
+                throw new ArgumentException("Hráčů je " + settings.Players.Count + ", mapa má jen " + map.PlayerCount + " startů.", nameof(settings));
+            }
+
+            PercentOption richness = data.Match.FindResourceRichness(settings.ResourceRichness)
+                ?? throw new ArgumentException("Neznámá bohatost surovin \"" + settings.ResourceRichness + "\".", nameof(settings));
+            PercentOption starting = data.Match.FindStartingResources(settings.StartingResources)
+                ?? throw new ArgumentException("Neznámé startovní suroviny \"" + settings.StartingResources + "\".", nameof(settings));
+
+            for (int player = 0; player < settings.Players.Count; player++)
+            {
+                PlayerSetup setup = settings.Players[player];
+                if (!IsValidPlayer(setup.Team))
+                {
+                    throw new ArgumentException("Neplatné číslo týmu " + setup.Team + " hráče " + player + ".", nameof(settings));
+                }
+
+                RaceDef race;
+                try
+                {
+                    race = data.GetRace(setup.RaceId);
+                }
+                catch (KeyNotFoundException exception)
+                {
+                    throw new ArgumentException("Hráč " + player + ": " + exception.Message, nameof(settings), exception);
+                }
+
+                teams[player] = setup.Team;
+                playerRaces[player] = race.Id;
+                var amounts = new int[race.Resources.Count];
+                for (int i = 0; i < amounts.Length; i++)
+                {
+                    amounts[i] = MatchOptions.ApplyPercent(race.GetStartingAmount(race.Resources[i]), starting.Percent);
+                }
+
+                playerResources[player] = new PlayerResources(race.Resources, amounts);
+            }
+
+            CreateInitialDeposits(richness.Percent);
+        }
+
+        /// <summary>
+        /// Vytvoří ložiska mapy se zásobou vynásobenou <paramref name="richnessPercent"/>.
+        /// </summary>
+        /// <remarks>
+        /// Ložiska dostanou ID 1, 2, 3… v pořadí ze souboru mapy – dřív než
+        /// jakákoli jednotka. DETERMINISMUS: stejná mapa = stejná ID ložisek.
+        /// </remarks>
+        private void CreateInitialDeposits(int richnessPercent)
+        {
+            foreach (MapDeposit mapDeposit in Map.Deposits)
+            {
+                int amount = Math.Max(MinScaledDepositAmount, MatchOptions.ApplyPercent(mapDeposit.Amount, richnessPercent));
+                var deposit = new ResourceDeposit(AllocateId(), mapDeposit.Type, mapDeposit.Origin, amount);
                 AddDeposit(deposit);
 
                 // Počáteční stav mapy znají všechny týmy (rozhodnutí úkolu 3.6) –
@@ -208,6 +326,36 @@ namespace Rts.Sim.GameWorld
         /// hledání cesty (pathfinder neví víc než hráč).
         /// </summary>
         internal int[] KnownObstacles(int team) => fog.GetKnowledge(team).KnownAt;
+
+        /// <summary>
+        /// Zásoba surovin hráče <paramref name="playerId"/> (sada podle rasy a částky).
+        /// Prezentace ji jen čte (HUD); mění ji jen simulace.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">Pro neplatné číslo hráče.</exception>
+        public PlayerResources GetResources(int playerId)
+        {
+            if (!IsValidPlayer(playerId))
+            {
+                throw new ArgumentOutOfRangeException(nameof(playerId), "Neplatné číslo hráče " + playerId + ".");
+            }
+
+            return playerResources[playerId];
+        }
+
+        /// <summary>
+        /// Id rasy hráče <paramref name="playerId"/> z nastavení zápasu; prázdný
+        /// text, když svět vznikl bez nastavení zápasu nebo hráč v něm není.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">Pro neplatné číslo hráče.</exception>
+        public string GetRace(int playerId)
+        {
+            if (!IsValidPlayer(playerId))
+            {
+                throw new ArgumentOutOfRangeException(nameof(playerId), "Neplatné číslo hráče " + playerId + ".");
+            }
+
+            return playerRaces[playerId];
+        }
 
         /// <summary>True pro platné číslo hráče (i týmu): 0 až <see cref="GameWorld.Map.MaxPlayers"/> − 1.</summary>
         public static bool IsValidPlayer(int playerId) => playerId >= 0 && playerId < GameWorld.Map.MaxPlayers;
@@ -537,7 +685,7 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         /// <remarks>
         /// Obsah: číslo kroku, příští ID entity a rozkazu, stav generátoru náhody,
-        /// skupiny pohybu v pořadí čísla, počet entit a každá entita v pořadí ID,
+        /// týmy, rasy a zásoby surovin hráčů v pořadí PlayerId, skupiny pohybu v pořadí čísla, počet entit a každá entita v pořadí ID,
         /// pak počet ložisek a každé ložisko v pořadí ID.
         /// Počty jsou v hashi kvůli jednoznačnosti – bez nich by se teoreticky
         /// mohly „slít“ hranice mezi daty různých entit.
@@ -556,6 +704,17 @@ namespace Rts.Sim.GameWorld
             foreach (int team in teams)
             {
                 hasher.Add(team);
+            }
+
+            // Rasy a zásoby surovin hráčů v pořadí PlayerId (úkol 4.1).
+            foreach (string race in playerRaces)
+            {
+                hasher.Add(race);
+            }
+
+            foreach (PlayerResources resources in playerResources)
+            {
+                resources.AddToHash(ref hasher);
             }
 
             hasher.Add(moveGroups.Count);
@@ -606,6 +765,16 @@ namespace Rts.Sim.GameWorld
             foreach (int team in teams)
             {
                 writer.Write(team);
+            }
+
+            foreach (string race in playerRaces)
+            {
+                writer.Write(race);
+            }
+
+            foreach (PlayerResources resources in playerResources)
+            {
+                resources.WriteTo(writer);
             }
 
             // Skupiny před entitami: při načítání pak jde u každé jednotky
@@ -689,6 +858,20 @@ namespace Rts.Sim.GameWorld
                 {
                     throw new InvalidDataException("Snapshot obsahuje neplatný tým hráče " + player + ".");
                 }
+            }
+
+            for (int player = 0; player < world.playerRaces.Length; player++)
+            {
+                world.playerRaces[player] = reader.ReadString();
+                if (world.playerRaces[player].Length > MaxSnapshotRaceIdLength)
+                {
+                    throw new InvalidDataException("Snapshot obsahuje neplatnou rasu hráče " + player + ".");
+                }
+            }
+
+            for (int player = 0; player < world.playerResources.Length; player++)
+            {
+                world.playerResources[player] = PlayerResources.ReadFrom(reader);
             }
 
             int groupCount = reader.ReadInt32();
@@ -791,10 +974,6 @@ namespace Rts.Sim.GameWorld
             byId.Add(entity.Id, entity);
         }
 
-        /// <summary>
-        /// Přidá skupinu pohybu do obou úložišť. Čísla skupin rostou, takže
-        /// přidání na konec zachová seřazení.
-        /// </summary>
         /// <summary>Výchozí týmy: každý hráč sám za sebe (tým = PlayerId).</summary>
         private static int[] DefaultTeams()
         {
@@ -807,6 +986,30 @@ namespace Rts.Sim.GameWorld
             return result;
         }
 
+        /// <summary>Výchozí rasy: žádný hráč rasu nemá (prázdný text).</summary>
+        private static string[] EmptyRaces()
+        {
+            var result = new string[GameWorld.Map.MaxPlayers];
+            Array.Fill(result, string.Empty);
+            return result;
+        }
+
+        /// <summary>Výchozí zásoby: každý hráč má prázdnou sadu surovin.</summary>
+        private static PlayerResources[] EmptyResources()
+        {
+            var result = new PlayerResources[GameWorld.Map.MaxPlayers];
+            for (int player = 0; player < result.Length; player++)
+            {
+                result[player] = PlayerResources.Empty();
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Přidá skupinu pohybu do obou úložišť. Čísla skupin rostou, takže
+        /// přidání na konec zachová seřazení.
+        /// </summary>
         private void AddMoveGroupToStores(MoveGroup group)
         {
             moveGroups.Add(group);

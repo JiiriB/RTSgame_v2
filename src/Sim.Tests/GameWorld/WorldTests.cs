@@ -120,14 +120,14 @@ namespace Rts.Sim.Tests.GameWorld
         [Fact]
         public void World_CreatesDepositsFromMap_BeforeUnits()
         {
-            Map map = MapWithDeposits("stone_quarry 10 12", "berry_bush 3 4");
+            Map map = MapWithDeposits("stone_quarry_large 10 12", "berry_bush 3 4");
             var world = new World(1, map);
 
             Assert.Equal(2, world.Deposits.Count);
             Assert.Equal(new EntityId(1), world.Deposits[0].Id);
             Assert.Equal("stone", world.Deposits[0].ResourceId);
             Assert.Equal(new TileCoord(10, 12), world.Deposits[0].Origin);
-            Assert.Equal(TestMaps.Data.GetDepositType("stone_quarry").Amount, world.Deposits[0].Amount);
+            Assert.Equal(TestMaps.Data.GetDepositType("stone_quarry_large").Amount, world.Deposits[0].Amount);
             Assert.False(world.Deposits[0].IsDepleted);
             Assert.True(world.TryGetDeposit(new EntityId(2), out ResourceDeposit? food));
             Assert.Equal("food", food!.ResourceId);
@@ -146,13 +146,13 @@ namespace Rts.Sim.Tests.GameWorld
         [Fact]
         public void ComputeHash_IncludesDeposits()
         {
-            ulong baseline = new World(1, MapWithDeposits("stone_quarry 10 12")).ComputeHash();
-            Assert.Equal(baseline, new World(1, MapWithDeposits("stone_quarry 10 12")).ComputeHash());
-            Assert.NotEqual(baseline, new World(1, MapWithDeposits("steel_mine 10 12")).ComputeHash());
-            Assert.NotEqual(baseline, new World(1, MapWithDeposits("stone_quarry 12 10")).ComputeHash());
+            ulong baseline = new World(1, MapWithDeposits("stone_quarry_large 10 12")).ComputeHash();
+            Assert.Equal(baseline, new World(1, MapWithDeposits("stone_quarry_large 10 12")).ComputeHash());
+            Assert.NotEqual(baseline, new World(1, MapWithDeposits("iron_mine_large 10 12")).ComputeHash());
+            Assert.NotEqual(baseline, new World(1, MapWithDeposits("stone_quarry_large 12 10")).ComputeHash());
             Assert.NotEqual(baseline, new World(1, TestMaps.OpenLand).ComputeHash());
 
-            var withExtra = new World(1, MapWithDeposits("stone_quarry 10 12"));
+            var withExtra = new World(1, MapWithDeposits("stone_quarry_large 10 12"));
             withExtra.CreateDeposit(TestMaps.Data.GetDepositType("tree"), new TileCoord(30, 30));
             Assert.NotEqual(baseline, withExtra.ComputeHash());
         }
@@ -161,7 +161,7 @@ namespace Rts.Sim.Tests.GameWorld
         [Fact]
         public void Snapshot_PreservesDeposits()
         {
-            Map map = MapWithDeposits("stone_quarry 10 12", "dragonglass_vein 100 3");
+            Map map = MapWithDeposits("stone_quarry_large 10 12", "gold_mine_large 100 3");
             var world = new World(9, map);
             world.CreateTestUnit(1, FixVec2.FromInt(20, 20), Fix.Half);
 
@@ -169,7 +169,7 @@ namespace Rts.Sim.Tests.GameWorld
 
             Assert.Equal(world.ComputeHash(), loaded.ComputeHash());
             Assert.Equal(2, loaded.Deposits.Count);
-            Assert.Equal("dragonglass", loaded.Deposits[1].ResourceId);
+            Assert.Equal("wealth", loaded.Deposits[1].ResourceId);
             Assert.Equal(new TileCoord(100, 3), loaded.Deposits[1].Origin);
             Assert.Equal(3, loaded.Deposits[1].Height);
             Assert.True(loaded.TryGetDeposit(new EntityId(2), out _));

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Rts.Sim.Data;
 
 namespace Rts.Tools.MapGenerator
@@ -15,8 +16,13 @@ namespace Rts.Tools.MapGenerator
     /// ho přebrodí poloviční rychlostí, lodě v něm tvoří samostatnou oblast.</item>
     /// <item>Uprostřed hluboké jezero s ostrovem (dračí sklo jen pro vodní
     /// a hybridní jednotky).</item>
-    /// <item>Každý hráč má u základny všech 6 surovin; mezi příkopem a jezerem
-    /// leží 8 sporných ložisek bohatství.</item>
+    /// <item>Každý hráč má u základny stejnou STARTOVNÍ SADU
+    /// (<see cref="ResourceSites"/>), otočenou podle směru startu.</item>
+    /// <item>Mezi příkopem a jezerem leží 8 sporných klíčových míst (velký
+    /// zlatý důl + krystaly), každé stejně daleko od dvou sousedních startů;
+    /// krystaly na ostrově jsou stejně daleko od všech.</item>
+    /// <item>Expanze: malé doly a lomy, perly v příkopu, ryby na okraji
+    /// jezera a v rybnících.</item>
     /// </list>
     /// </remarks>
     internal static class EightPlayerMap
@@ -45,31 +51,44 @@ namespace Rts.Tools.MapGenerator
 
         private const double ContestedRadius = 95;
 
+        /// <summary>Poloměr kružnice, na které leží rybníky u základen.</summary>
+        private const double PondRadius = 232;
+
+        /// <summary>Úhlový posun rybníka od směru startu (radiány).</summary>
+        private const double PondAngleOffset = 0.21;
+
+        /// <summary>Poloměr rybníka v dlaždicích.</summary>
+        private const int PondSize = 5;
+
+        /// <summary>Kde leží malé doly a lomy expanze: poloměr a úhlový posun od směru startu.</summary>
+        private const double ExpansionRadius = 150;
+
+        private const double ExpansionAngleOffset = -0.25;
+
+        /// <summary>Střed příkopu (perly).</summary>
+        private const double MoatMiddleRadius = (MoatInnerRadius + MoatOuterRadius) / 2;
+
+        /// <summary>Jak daleko od zadaného bodu se hledá vhodná dlaždice pro perly a ryby.</summary>
+        private const int SearchRadius = 8;
+
         /// <summary>
-        /// Naleziště kolem základny jako (surovina, posun ven od středu, posun do boku).
-        /// Posuny se pro každého hráče otočí podle jeho směru – všichni mají stejné
-        /// rozložení. Typy ložisek a zásoby určuje <see cref="ResourceSites"/> a data.
+        /// Malá ložiska expanze: (typ, posun ven, posun do boku) od středu expanze
+        /// v místní soustavě hráče.
         /// </summary>
-        private static readonly (string Resource, int Out, int Side)[] BaseDeposits =
+        private static readonly (string Type, int Out, int Side)[] ExpansionDeposits =
         {
-            ("wealth", -14, 6),
-            ("wealth", -10, -12),
-            ("wood", 8, 14),
-            ("wood", 10, -10),
-            ("wood", 0, 18),
-            ("stone", -18, -2),
-            ("stone", 16, 6),
-            ("steel", 4, -18),
-            ("dragonglass", -4, -20),
-            ("food", -20, 14),
-            ("food", 18, -4),
+            ("gold_mine_small", 0, 0),
+            ("gold_mine_small", 0, 3),
+            ("stone_quarry_small", 3, -3),
+            ("stone_quarry_small", 6, -3),
+            ("iron_mine_small", -3, -3),
         };
 
         /// <summary>Vygeneruje mapu na plátno.</summary>
         /// <param name="data">Herní data (typy ložisek).</param>
         public static MapCanvas Build(GameData data)
         {
-            var canvas = new MapCanvas(Size, Size);
+            var canvas = new MapCanvas(Size, Size, data.Movement);
 
             for (int y = 0; y < Size; y++)
             {
@@ -108,9 +127,9 @@ namespace Rts.Tools.MapGenerator
             {
                 double angle = player * 2 * Math.PI / Players;
 
-                // Rybník kousek stranou od každé základny (pro vzhled a rozmanitost terénu).
-                double pondAngle = angle + 0.21;
-                canvas.DiscAt(Center + 232 * Math.Cos(pondAngle), Center + 232 * Math.Sin(pondAngle), 5, MapCanvas.Deep);
+                // Rybník kousek stranou od každé základny (ryby, rozmanitost terénu).
+                double pondAngle = angle + PondAngleOffset;
+                canvas.DiscAt(Center + PondRadius * Math.Cos(pondAngle), Center + PondRadius * Math.Sin(pondAngle), PondSize, MapCanvas.Deep);
 
                 (int sx, int sy) = Polar(angle, StartRadius);
                 canvas.Disc(sx, sy, StartClearRadius, MapCanvas.Land);
@@ -122,29 +141,72 @@ namespace Rts.Tools.MapGenerator
                 (int sx, int sy) = Polar(angle, StartRadius);
                 canvas.AddStart(player, sx, sy);
 
-                double ox = Math.Cos(angle);
-                double oy = Math.Sin(angle);
-                foreach ((string resource, int outward, int side) in BaseDeposits)
+                // Startovní sada: „ven“ = směr od středu mapy ke startu = úhel startu.
+                AddAll(canvas, ResourceSites.ForStart(data, sx, sy, angle));
+
+                // Klíčové místo mezi tímto a dalším hráčem (stejně daleko od obou):
+                // velký zlatý důl a dva krystaly dračího skla.
+                double keyAngle = angle + Math.PI / Players;
+                (int kx, int ky) = Polar(keyAngle, ContestedRadius);
+                canvas.AddDeposit(data.GetDepositType("gold_mine_large"), kx - 1, ky - 1);
+                (int c1x, int c1y) = Polar(keyAngle, ContestedRadius + 4);
+                (int c2x, int c2y) = Polar(keyAngle, ContestedRadius - 4);
+                canvas.AddDeposit(data.GetDepositType("dragonglass_crystal"), c1x, c1y);
+                canvas.AddDeposit(data.GetDepositType("dragonglass_crystal"), c2x, c2y);
+
+                // Expanze: malé doly a lomy.
+                double expansionAngle = angle + ExpansionAngleOffset;
+                (int ex, int ey) = Polar(expansionAngle, ExpansionRadius);
+                double ox = Math.Cos(expansionAngle);
+                double oy = Math.Sin(expansionAngle);
+                foreach ((string typeId, int outward, int side) in ExpansionDeposits)
                 {
-                    // Posun v místní soustavě hráče: „ven“ = (ox, oy), „do boku“ = (−oy, ox).
-                    int x = sx + (int)Math.Round(outward * ox - side * oy);
-                    int y = sy + (int)Math.Round(outward * oy + side * ox);
-                    AddSite(canvas, data, resource, x, y);
+                    int x = ex + (int)Math.Round(outward * ox - side * oy);
+                    int y = ey + (int)Math.Round(outward * oy + side * ox);
+                    canvas.AddDeposit(data.GetDepositType(typeId), x, y);
                 }
 
-                (int cx, int cy) = Polar(angle + Math.PI / Players, ContestedRadius);
-                AddSite(canvas, data, "wealth", cx, cy);
+                // Perly v příkopu (mělká voda).
+                AddNearest(canvas, data, "pearls", Polar(angle - 0.05, MoatMiddleRadius), (x, y) => canvas.Get(x, y) == MapCanvas.Shallow);
+                AddNearest(canvas, data, "pearls", Polar(angle + 0.05, MoatMiddleRadius), (x, y) => canvas.Get(x, y) == MapCanvas.Shallow);
+
+                // Ryby: hluboká voda na okraji jezera (soused mělčina) a rybníka (soused souš).
+                AddNearest(canvas, data, "fish", Polar(angle, LakeDeepRadius - 1), IsReachableDeepWater(canvas));
+                AddNearest(canvas, data, "fish", Polar(angle + PondAngleOffset, PondRadius - PondSize), IsReachableDeepWater(canvas));
             }
 
-            AddSite(canvas, data, "dragonglass", (int)Center - 5, (int)Center - 5);
-            AddSite(canvas, data, "dragonglass", (int)Center + 3, (int)Center + 3);
+            // Ostrov uprostřed: čtverec 2 × 2 krystalů přesně kolem středu mapy –
+            // stejně daleko od všech startů, ale jen pro vodní a hybridní jednotky.
+            for (int dy = -1; dy <= 0; dy++)
+            {
+                for (int dx = -1; dx <= 0; dx++)
+                {
+                    canvas.AddDeposit(data.GetDepositType("dragonglass_crystal"), (int)Center + dx, (int)Center + dy);
+                }
+            }
             return canvas;
         }
 
-        /// <summary>Přidá všechna ložiska naleziště suroviny s kotvou (x, y).</summary>
-        private static void AddSite(MapCanvas canvas, GameData data, string resource, int x, int y)
+        /// <summary>
+        /// Hluboká voda, která sousedí s mělčinou nebo souší – stavitel ryby
+        /// vyloví ze sousední dlaždice (CLAUDE.md, „Perly a ryby“).
+        /// </summary>
+        private static Func<int, int, bool> IsReachableDeepWater(MapCanvas canvas)
         {
-            foreach ((DepositTypeDef type, int px, int py) in ResourceSites.For(data, resource, x, y))
+            return (x, y) => canvas.Get(x, y) == MapCanvas.Deep && canvas.HasNeighbour(x, y, MapCanvas.Shallow, MapCanvas.Land);
+        }
+
+        /// <summary>Přidá ložisko 1×1 na volnou dlaždici nejblíž bodu, která splňuje podmínku.</summary>
+        private static void AddNearest(MapCanvas canvas, GameData data, string typeId, (int X, int Y) near, Func<int, int, bool> predicate)
+        {
+            (int x, int y) = canvas.FindNearest(near.X, near.Y, SearchRadius, (tx, ty) => predicate(tx, ty) && canvas.IsFree(tx, ty));
+            canvas.AddDeposit(data.GetDepositType(typeId), x, y);
+        }
+
+        /// <summary>Přidá všechna ložiska ze seznamu.</summary>
+        private static void AddAll(MapCanvas canvas, List<(DepositTypeDef Type, int X, int Y)> pieces)
+        {
+            foreach ((DepositTypeDef type, int px, int py) in pieces)
             {
                 canvas.AddDeposit(type, px, py);
             }

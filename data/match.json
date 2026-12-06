@@ -1,0 +1,14 @@
+{
+  "resource_richness": [
+    { "id": "low", "name": "Nízká", "percent": 50 },
+    { "id": "normal", "name": "Normální", "percent": 100 },
+    { "id": "high", "name": "Vysoká", "percent": 200 }
+  ],
+  "default_resource_richness": "normal",
+  "starting_resources": [
+    { "id": "low", "name": "Nízké", "percent": 50 },
+    { "id": "normal", "name": "Normální", "percent": 100 },
+    { "id": "high", "name": "Vysoké", "percent": 200 }
+  ],
+  "default_starting_resources": "normal"
+}

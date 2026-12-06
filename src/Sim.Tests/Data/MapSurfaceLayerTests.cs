@@ -69,8 +69,8 @@ namespace Rts.Sim.Tests.Data
             string original = File.ReadAllText(TestMaps.RepoMapPath(TestMaps.TwoPlayerMapFile));
             // Pozor na konce řádků: git na Windows může soubor převést na CRLF,
             // proto se „\r“ ořezává a nehledá se „[terrain]\n“ doslova.
-            string firstDeposit = original.Split('\n').First(line => line.StartsWith("gold_mine ", StringComparison.Ordinal)).TrimEnd('\r');
-            string otherType = original.Replace(firstDeposit, "steel_mine" + firstDeposit.Substring("gold_mine".Length), StringComparison.Ordinal);
+            string firstDeposit = original.Split('\n').First(line => line.StartsWith("gold_mine_large ", StringComparison.Ordinal)).TrimEnd('\r');
+            string otherType = original.Replace(firstDeposit, "iron_mine_large" + firstDeposit.Substring("gold_mine_large".Length), StringComparison.Ordinal);
 
             int terrainStart = original.IndexOf('\n', original.IndexOf("[terrain]", StringComparison.Ordinal)) + 1;
             Assert.Equal('.', original[terrainStart]);

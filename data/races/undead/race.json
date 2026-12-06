@@ -3,5 +3,7 @@
   "name": "Nemrtví",
   "description": "Hordy slabších a levnějších jednotek.",
   "main_building": "undead_main_building",
-  "builder": "undead_builder"
+  "builder": "undead_builder",
+  "resources": ["wealth", "wood", "stone", "steel", "dragonglass", "food"],
+  "starting_resources": { "wealth": 200, "wood": 100, "stone": 100, "steel": 0, "dragonglass": 0, "food": 100 }
 }

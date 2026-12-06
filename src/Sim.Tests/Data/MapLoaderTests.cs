@@ -37,7 +37,7 @@ namespace Rts.Sim.Tests.Data
             };
             builder.Starts.Add("1 120 190");
             builder.Deposits.Add("tree 10 20");
-            builder.Deposits.Add("dragonglass_vein 125 0");
+            builder.Deposits.Add("gold_mine_large 125 0");
 
             Map map = TestMaps.Parse(builder.Build());
 
@@ -193,16 +193,18 @@ namespace Rts.Sim.Tests.Data
 
         /// <summary>
         /// Ložiska: známý typ z <c>deposits.json</c>, celé uvnitř mapy (i vícedlaždicové),
-        /// řádek „typ x y“ (množství je v typu, ne v mapě).
+        /// řádek „typ x y“ nebo „typ x y zásoba“ (zásoba kladná, celé číslo).
         /// </summary>
         [Theory]
         [InlineData("gold 5 5", "neznámý typ ložiska \"gold\"")]
         [InlineData("wood 5 5", "neznámý typ ložiska \"wood\"")]
         [InlineData("tree -1 5", "přesahuje mapu")]
         [InlineData("tree 5 128", "přesahuje mapu")]
-        [InlineData("dragonglass_vein 126 5", "přesahuje mapu")]
+        [InlineData("gold_mine_large 126 5", "přesahuje mapu")]
         [InlineData("tree 5", "očekáváno \"typ x y\"")]
-        [InlineData("tree 5 5 100", "očekáváno \"typ x y\"")]
+        [InlineData("tree 5 5 100 7", "očekáváno \"typ x y\"")]
+        [InlineData("tree 5 5 lots", "očekáváno \"typ x y\"")]
+        [InlineData("tree 5 5 0", "zásoba 0 je mimo rozsah")]
         [InlineData("tree 5 1.5", "očekáváno \"typ x y\"")]
         public void InvalidDeposit_IsRejected(string line, string expected)
         {
@@ -213,15 +215,15 @@ namespace Rts.Sim.Tests.Data
 
         /// <summary>
         /// Překrývající se ložiska jsou chyba – i když se jen dotknou jednou
-        /// dlaždicí (lom 2 × 2 na [5, 5] zabírá i [6, 6]).
+        /// dlaždicí (lom 3 × 3 na [5, 5] zabírá i [7, 7]).
         /// </summary>
         [Fact]
         public void OverlappingDeposits_AreRejected()
         {
             var builder = new MapTextBuilder(Small, Small);
-            builder.Deposits.Add("stone_quarry 5 5");
-            builder.Deposits.Add("tree 6 6");
-            AssertMapError(builder.Build(), "se překrývá s jiným ložiskem na [6, 6]");
+            builder.Deposits.Add("stone_quarry_large 5 5");
+            builder.Deposits.Add("tree 7 7");
+            AssertMapError(builder.Build(), "se překrývá s jiným ložiskem na [7, 7]");
         }
 
         /// <summary>
@@ -232,7 +234,7 @@ namespace Rts.Sim.Tests.Data
         public void DepositOnStart_IsRejected()
         {
             var builder = new MapTextBuilder(Small, Small);
-            builder.Deposits.Add("gold_mine 0 0");
+            builder.Deposits.Add("gold_mine_large 0 0");
             AssertMapError(builder.Build(), "zakrývá startovní dlaždici [1, 1]");
         }
 

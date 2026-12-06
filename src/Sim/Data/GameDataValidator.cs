@@ -37,7 +37,7 @@ namespace Rts.Sim.Data
                 }
             }
 
-            // Typy ložisek: jedinečné id a existující surovina.
+            // Typy ložisek: jedinečné id, existující suroviny a terény.
             var depositIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (DepositTypeDef type in depositTypes)
             {
@@ -48,7 +48,20 @@ namespace Rts.Sim.Data
 
                 if (!resourceIds.Contains(type.ResourceId))
                 {
-                    errors.Add(GameDataLoader.DepositsFile, "ložisko \"" + type.Id + "\": neznámá surovina \"" + type.ResourceId + "\".");
+                    errors.Add(GameDataLoader.DepositsFile, "ložisko \"" + type.Id + "\": resource: neznámá surovina \"" + type.ResourceId + "\".");
+                }
+
+                if (!resourceIds.Contains(type.Yields))
+                {
+                    errors.Add(GameDataLoader.DepositsFile, "ložisko \"" + type.Id + "\": yields: neznámá surovina \"" + type.Yields + "\".");
+                }
+
+                foreach (string terrainId in type.AllowedTerrain)
+                {
+                    if (movement.IndexOfTerrain(terrainId) < 0)
+                    {
+                        errors.Add(GameDataLoader.DepositsFile, "ložisko \"" + type.Id + "\": allowed_terrain: neznámý terén \"" + terrainId + "\" (viz " + GameDataLoader.MovementFile + ").");
+                    }
                 }
             }
 
@@ -155,6 +168,57 @@ namespace Rts.Sim.Data
             foreach (RaceDef race in races)
             {
                 ValidateRace(race, unitsById, buildingsById, errors);
+                ValidateRaceResources(race, resourceIds, units, buildings, errors);
+            }
+        }
+
+        /// <summary>
+        /// Sada surovin rasy: suroviny existují v <c>resources.json</c> a ceny
+        /// jednotek a budov rasy používají jen suroviny z její sady (jinak by
+        /// rasa měla jednotku, kterou nikdy nezaplatí – HUD má jen 6 slotů).
+        /// </summary>
+        private static void ValidateRaceResources(
+            RaceDef race,
+            HashSet<string> resourceIds,
+            IReadOnlyList<UnitDef> units,
+            IReadOnlyList<BuildingDef> buildings,
+            DataErrorList errors)
+        {
+            var raceResources = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string resourceId in race.Resources)
+            {
+                raceResources.Add(resourceId);
+                if (!resourceIds.Contains(resourceId))
+                {
+                    errors.Add(race.SourceFile, "resources: neznámá surovina \"" + resourceId + "\".");
+                }
+            }
+
+            foreach (UnitDef unit in units)
+            {
+                if (unit.Race == race.Id)
+                {
+                    CheckCostInRaceSet(unit.Cost, raceResources, unit.SourceFile, errors);
+                }
+            }
+
+            foreach (BuildingDef building in buildings)
+            {
+                if (building.Race == race.Id)
+                {
+                    CheckCostInRaceSet(building.Cost, raceResources, building.SourceFile, errors);
+                }
+            }
+        }
+
+        private static void CheckCostInRaceSet(IReadOnlyList<ResourceAmount> cost, HashSet<string> raceResources, string sourceFile, DataErrorList errors)
+        {
+            foreach (ResourceAmount item in cost)
+            {
+                if (!raceResources.Contains(item.ResourceId))
+                {
+                    errors.Add(sourceFile, "cost: surovina \"" + item.ResourceId + "\" není v sadě surovin rasy (race.json, resources).");
+                }
             }
         }
 

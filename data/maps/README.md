@@ -34,9 +34,10 @@ players = 2          # 1 až 8 = počet řádků v [starts]
 1 215 207
 
 [deposits]
-# typ x y            (typ z data/deposits.json, x y = levý horní roh)
+# typ x y [zásoba]   (typ z data/deposits.json, x y = levý horní roh)
 tree 58 56
-gold_mine 70 40
+gold_mine_large 70 40
+gold_mine_small 90 44 450   ← nepovinná 4. hodnota přepíše zásobu typu
 
 [terrain]
 ................##~~WW~~...    ← height řádků po width znacích
@@ -56,8 +57,10 @@ gggggggggggggggrrsssmmss...    ← stejné rozměry
   `g` tráva, `s` poušť, `d` hlína, `n` sníh, `r` kamení, `m` bahno.
   Další grafické sekce (např. `[visual.decorations]`) jde přidat bez změny simulace.
 - **Ložiska:** typ (`data/deposits.json`) určuje surovinu, velikost
-  v dlaždicích (strom 1×1, důl 2×2, žilka dračího skla 3×3), počáteční
-  zásobu a chování po vyčerpání. Ložisko blokuje všechny své dlaždice
+  v dlaždicích (strom, keř, krystal, malé doly 1×1; velké doly a lomy 3×3),
+  výchozí zásobu (mapa ji smí přepsat 4. hodnotou), povolený terén
+  a chování po vyčerpání. Zásoba z mapy se při startu ještě vynásobí
+  bohatostí surovin z nastavení zápasu (`data/match.json`). Ložisko blokuje všechny své dlaždice
   pro pozemní, vodní i hybridní jednotky. Počáteční ložiska mapy znají
   všechny týmy od začátku (úkol 3.6).
 - V mřížkách **nejsou komentáře** (`#` je tam skála); prázdné řádky se ignorují.
@@ -68,4 +71,19 @@ gggggggggggggggrrsssmmss...    ← stejné rozměry
 Chyba zastaví načtení a hláška má tvar `soubor:řádek: popis`:
 velikost mimo 128–1024, špatná délka či počet řádků mřížky, neznámý znak
 terénu, neznámý typ ložiska, ložisko nebo start mimo mapu, ložisko
-přesahující mapu, překrývající se ložiska, ložisko na startovní dlaždici, chybějící / duplicitní / neznámá sekce, překlep v klíči hlavičky.
+přesahující mapu, překrývající se ložiska, ložisko na startovní dlaždici,
+ložisko na nepovoleném terénu (`allowed_terrain` – strom ve vodě, perly
+na souši…), zásoba mimo 1–1 000 000, chybějící / duplicitní / neznámá sekce,
+překlep v klíči hlavičky.
+
+**Varování** (mapa se načte, ale autor by je měl opravit; `Map.Warnings`):
+
+- **Úzký průchod (pravidlo C):** pozemní průchod užší než `min_passage_width`
+  z `movement.json`. Překážkou je neprůchozí terén a jen **trvalá** ložiska
+  (`on_depleted: remain`, tj. 3×3) – stromy a další ložiska 1×1 zmizí,
+  les tedy smí tvořit úzký průchod záměrně.
+- **Nerovné starty (férovost):** pro každou surovinu se sečte zásoba ložisek,
+  jejichž střed leží do `start_fairness.radius_tiles` od startu
+  (`deposits.json`). Liší-li se nejbohatší a nejchudší start o víc než
+  `tolerance_percent` % zásoby nejbohatšího, mapa dostane varování.
+  Porovnává se po surovinách – chybějící zlatý důl nevyváží pět stromů navíc.

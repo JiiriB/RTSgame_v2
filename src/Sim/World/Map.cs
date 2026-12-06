@@ -59,7 +59,8 @@ namespace Rts.Sim.GameWorld
             IReadOnlyList<TileCoord> startPositions,
             IReadOnlyList<MapDeposit> deposits,
             MovementRules movement,
-            IReadOnlyList<DepositTypeDef> depositTypes)
+            IReadOnlyList<DepositTypeDef> depositTypes,
+            StartFairnessRule startFairness)
         {
             if (!IsValidSide(width) || !IsValidSide(height))
             {
@@ -84,15 +85,25 @@ namespace Rts.Sim.GameWorld
             // proto se nikam neukládají (CLAUDE.md, sekce 2).
             Regions = ReachabilityRegions.Compute(this);
             Fingerprint = ComputeFingerprint();
-            Warnings = PassageWidthCheck.Find(this);
+            PassageWarnings = PassageWidthCheck.Find(this);
+            FairnessWarnings = StartFairnessCheck.Find(this, startFairness);
+            var warnings = new List<MapWarning>(PassageWarnings);
+            warnings.AddRange(FairnessWarnings);
+            Warnings = warnings;
         }
 
         /// <summary>
-        /// Varování validace mapy (zatím úzké průchody – pravidlo C). Mapa se
-        /// s nimi načte, ale autor by je měl opravit. Odvozeno z terénu,
-        /// není ve stavu hry.
+        /// Všechna varování validace mapy: úzké průchody (pravidlo C) a pak
+        /// nerovné starty (férovost). Mapa se s nimi načte, ale autor by je měl
+        /// opravit. Odvozeno z mapy, není ve stavu hry.
         /// </summary>
         public IReadOnlyList<MapWarning> Warnings { get; }
+
+        /// <summary>Varování pravidla C – průchody užší než minimální šířka.</summary>
+        public IReadOnlyList<MapWarning> PassageWarnings { get; }
+
+        /// <summary>Varování férovosti – suroviny v okruhu kolem startů se liší víc, než je povoleno.</summary>
+        public IReadOnlyList<MapWarning> FairnessWarnings { get; }
 
         /// <summary>Zobrazovaný název mapy.</summary>
         public string Name { get; }

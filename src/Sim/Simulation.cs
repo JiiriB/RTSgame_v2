@@ -87,6 +87,16 @@ namespace Rts.Sim
         }
 
         /// <summary>
+        /// Vytvoří simulaci s novým světem podle nastavení zápasu: týmy, rasy,
+        /// bohatost surovin a startovní suroviny
+        /// (viz <see cref="GameWorld.World(ulong, Map, Data.GameData, MatchSettings)"/>).
+        /// </summary>
+        public Simulation(ulong seed, Map map, Data.GameData data, MatchSettings settings)
+            : this(new World(seed, map, data, settings))
+        {
+        }
+
+        /// <summary>
         /// Vytvoří simulaci nad existujícím světem (např. načteným ze snapshotu).
         /// </summary>
         public Simulation(World world)

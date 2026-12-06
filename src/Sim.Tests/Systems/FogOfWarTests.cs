@@ -37,11 +37,11 @@ namespace Rts.Sim.Tests.Systems
 
         private static UnitDef Warrior => TestMaps.Data.GetUnit("elves_warrior");
 
-        private static DepositTypeDef Vein => TestMaps.Data.GetDepositType("dragonglass_vein");
+        private static DepositTypeDef Vein => TestMaps.Data.GetDepositType("gold_mine_large");
 
         private static DepositTypeDef Tree => TestMaps.Data.GetDepositType("tree");
 
-        /// <summary>Žilka 3 × 3 přes řádek <see cref="Row"/> (dlaždice 50–52 × 63–65).</summary>
+        /// <summary>Velký zlatý důl 3 × 3 (dříve „žilka“, odtud název) přes řádek <see cref="Row"/> (dlaždice 50–52 × 63–65).</summary>
         private static TileCoord VeinOrigin => new TileCoord(50, Row - 1);
 
         private static FixVec2 East => new TileCoord(100, Row).Center;
@@ -129,7 +129,7 @@ namespace Rts.Sim.Tests.Systems
         [Fact]
         public void TwoTeams_HaveDifferentKnowledgeOfSamePlace()
         {
-            var simulation = new Simulation(3, OpenMap(2, "dragonglass_vein 50 63"));
+            var simulation = new Simulation(3, OpenMap(2, "gold_mine_large 50 63"));
             World world = simulation.World;
             Entity watcher = world.CreateUnit(0, Warrior, new TileCoord(46, Row).Center);
             Entity runner0 = world.CreateUnit(0, Warrior, new TileCoord(20, Row).Center);
@@ -168,7 +168,7 @@ namespace Rts.Sim.Tests.Systems
         [Fact]
         public void ObstacleRemovedInFog_IsAvoided_UntilTeamSeesThePlace()
         {
-            var simulation = new Simulation(4, OpenMap(1, "dragonglass_vein 50 63"));
+            var simulation = new Simulation(4, OpenMap(1, "gold_mine_large 50 63"));
             World world = simulation.World;
             Entity unit = world.CreateUnit(0, Warrior, new TileCoord(10, Row).Center);
             ResourceDeposit vein = world.Deposits[0];
@@ -323,7 +323,7 @@ namespace Rts.Sim.Tests.Systems
         [Fact]
         public void Hash_IncludesKnowledgeAndExploredTiles()
         {
-            var known = new World(8, OpenMap(1, "dragonglass_vein 50 63"));
+            var known = new World(8, OpenMap(1, "gold_mine_large 50 63"));
             var unknown = new World(8, OpenMap(1));
             unknown.CreateDeposit(Vein, VeinOrigin);
             Assert.Equal(known.Deposits[0].Id, unknown.Deposits[0].Id);
@@ -347,7 +347,7 @@ namespace Rts.Sim.Tests.Systems
         [Fact]
         public void Snapshot_PreservesKnowledge_AndContinuesIdentically()
         {
-            Map map = OpenMap(2, "dragonglass_vein 40 63");
+            Map map = OpenMap(2, "gold_mine_large 40 63");
             Simulation original = CreateFogScenario(map, out _);
             for (int tick = 0; tick < 120; tick++)
             {
@@ -382,7 +382,7 @@ namespace Rts.Sim.Tests.Systems
         [Fact]
         public void FogScenario_IsDeterministic()
         {
-            Map map = OpenMap(2, "dragonglass_vein 40 63");
+            Map map = OpenMap(2, "gold_mine_large 40 63");
             Simulation first = CreateFogScenario(map, out ResourceDeposit lateFirst);
             Simulation second = CreateFogScenario(map, out ResourceDeposit lateSecond);
             for (int tick = 0; tick < 1200; tick++)

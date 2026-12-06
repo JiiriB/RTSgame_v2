@@ -64,10 +64,15 @@ namespace Rts.Tools.MapGenerator
         private readonly List<string> depositLines = new List<string>();
         private readonly SortedDictionary<int, (int X, int Y)> starts = new SortedDictionary<int, (int X, int Y)>();
         private readonly HashSet<(int X, int Y)> depositTiles = new HashSet<(int X, int Y)>();
+        private readonly MovementRules movement;
 
         /// <summary>Vytvoří plátno vyplněné souší.</summary>
-        public MapCanvas(int width, int height)
+        /// <param name="width">Šířka v dlaždicích.</param>
+        /// <param name="height">Výška v dlaždicích.</param>
+        /// <param name="movement">Pravidla pohybu – převod znaků terénu na id (povolený terén ložisek).</param>
+        public MapCanvas(int width, int height, MovementRules movement)
         {
+            this.movement = movement;
             Width = width;
             Height = height;
             terrain = new char[width * height];
@@ -164,10 +169,75 @@ namespace Rts.Tools.MapGenerator
             starts.Add(player, (x, y));
         }
 
+        /// <summary>Id typu terénu dlaždice podle <c>movement.json</c>.</summary>
+        public string TerrainId(int x, int y)
+        {
+            return movement.TryGetTerrainBySymbol(Get(x, y), out int index)
+                ? movement.TerrainTypes[index].Id
+                : throw new InvalidOperationException("Neznámý znak terénu \"" + Get(x, y) + "\".");
+        }
+
+        /// <summary>True, pokud dlaždice leží na mapě, není na ní ložisko ani start.</summary>
+        public bool IsFree(int x, int y)
+        {
+            return x >= 0 && y >= 0 && x < Width && y < Height
+                && !depositTiles.Contains((x, y)) && !starts.ContainsValue((x, y));
+        }
+
+        /// <summary>
+        /// Najde dlaždici nejblíž (x, y) do vzdálenosti <paramref name="maxRadius"/>,
+        /// která splňuje <paramref name="predicate"/>. Při shodě vzdálenosti
+        /// vyhraje první po řádcích. Když žádná není, vyhodí výjimku (chyba generátoru).
+        /// </summary>
+        public (int X, int Y) FindNearest(int x, int y, int maxRadius, Func<int, int, bool> predicate)
+        {
+            (int X, int Y) best = (-1, -1);
+            int bestDistance = int.MaxValue;
+            for (int ty = y - maxRadius; ty <= y + maxRadius; ty++)
+            {
+                for (int tx = x - maxRadius; tx <= x + maxRadius; tx++)
+                {
+                    int distance = ((tx - x) * (tx - x)) + ((ty - y) * (ty - y));
+                    if (distance < bestDistance && tx >= 0 && ty >= 0 && tx < Width && ty < Height && predicate(tx, ty))
+                    {
+                        best = (tx, ty);
+                        bestDistance = distance;
+                    }
+                }
+            }
+
+            return bestDistance != int.MaxValue
+                ? best
+                : throw new InvalidOperationException("U [" + x + ", " + y + "] není vhodná dlaždice.");
+        }
+
+        /// <summary>
+        /// True, pokud některý z 8 sousedů dlaždice má terén <paramref name="a"/>
+        /// nebo <paramref name="b"/> (mimo mapu se nepočítá).
+        /// </summary>
+        public bool HasNeighbour(int x, int y, char a, char b)
+        {
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = x + dx;
+                    int ny = y + dy;
+                    if ((dx != 0 || dy != 0) && nx >= 0 && ny >= 0 && nx < Width && ny < Height && (Get(nx, ny) == a || Get(nx, ny) == b))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Přidá ložisko typu <paramref name="type"/> s levým horním rohem (x, y).
-        /// Kontroluje, že CELÉ leží na souši a nepřekrývá jiné ložisko ani
-        /// start – chyba generátoru se tak ukáže hned.
+        /// Kontroluje, že CELÉ leží na povoleném terénu (<c>allowed_terrain</c>)
+        /// a nepřekrývá jiné ložisko ani start – chyba generátoru se tak ukáže
+        /// hned, ne až při validaci mapy.
         /// </summary>
         public void AddDeposit(DepositTypeDef type, int x, int y)
         {
@@ -175,9 +245,9 @@ namespace Rts.Tools.MapGenerator
             {
                 for (int tx = x; tx < x + type.Width; tx++)
                 {
-                    if (tx < 0 || ty < 0 || tx >= Width || ty >= Height || Get(tx, ty) != Land)
+                    if (tx < 0 || ty < 0 || tx >= Width || ty >= Height || !type.AllowsTerrain(TerrainId(tx, ty)))
                     {
-                        throw new InvalidOperationException("Ložisko " + type.Id + " na [" + x + ", " + y + "] neleží celé na souši.");
+                        throw new InvalidOperationException("Ložisko " + type.Id + " na [" + x + ", " + y + "] neleží celé na povoleném terénu.");
                     }
 
                     if (starts.ContainsValue((tx, ty)) || !depositTiles.Add((tx, ty)))
