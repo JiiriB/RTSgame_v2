@@ -128,6 +128,19 @@ namespace Rts.Sim.GameWorld
             }
         }
 
+        /// <summary>
+        /// Vrátí hráči celou cenu <paramref name="cost"/> (zrušení položky fronty
+        /// výroby, zničení budovy s frontou – úkol 4.4: 100 %).
+        /// </summary>
+        /// <exception cref="ArgumentException">Když surovina ceny není v sadě hráče (zaplatit ji nemohl).</exception>
+        internal void Refund(IReadOnlyList<ResourceAmount> cost)
+        {
+            foreach (ResourceAmount item in cost)
+            {
+                Add(item.ResourceId, item.Amount);
+            }
+        }
+
         /// <summary>Lineární hledání – sada má 6 položek, slovník by byl pomalejší.</summary>
         private int IndexOf(string resourceId)
         {

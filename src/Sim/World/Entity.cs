@@ -107,6 +107,32 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         public int MoveOrderId { get; private set; }
 
+        /// <summary>
+        /// Skupina cílových míst (úkol 4.4): jednotky se stejnou skupinou sdílejí
+        /// šestiúhelníkovou mřížku míst u cíle (3.2, 3.6–3.10) a navzájem se
+        /// poznají jako „dorazivší spoluhráč“ (záloha 3.9). U běžného rozkazu je
+        /// to číslo rozkazu (<see cref="MoveOrderId"/>); jednotky poslané na bod
+        /// shromáždění mají každá vlastní rozkaz, ale společnou skupinu budovy
+        /// (<see cref="Building.RallyArrivalGroup"/>). Dorazivší jednotka si ji
+        /// nechá jako číslo rozkazu; 0 = žádný rozkaz.
+        /// </summary>
+        /// <remarks>
+        /// Proč zvlášť od <see cref="MoveOrderId"/>: číslo rozkazu řídí přednost
+        /// (pravidlo B – dřívější rozkaz má přednost), a to má zůstat po jednotkách;
+        /// rozmístění u cíle má být společné pro všechny jednotky z jedné budovy.
+        /// </remarks>
+        public int ArrivalGroupId { get; private set; }
+
+        /// <summary>
+        /// Typ jednotky z herních dat, nebo null u entity vytvořené bez dat
+        /// (<see cref="World.CreateEntity(int, FixVec2, Fix, int, Fix)"/> v testech
+        /// pohybu). Podle typu se počítá populace hráče (úkol 4.4).
+        /// </summary>
+        public Data.UnitDef? UnitType { get; internal set; }
+
+        /// <summary>Populace jednotky (<c>population</c> z dat); 0 u entity bez typu.</summary>
+        public int Population => UnitType?.Population ?? 0;
+
         /// <summary>Skupina s flow fieldem (<see cref="MoveGroup.Id"/>), nebo 0 mimo režim <see cref="MoveMode.FlowField"/>.</summary>
         public int MoveGroupId { get; private set; }
 
@@ -199,6 +225,7 @@ namespace Rts.Sim.GameWorld
             ResetMovement();
             MoveMode = MoveMode.Direct;
             MoveOrderId = orderId;
+            ArrivalGroupId = orderId;
             MoveTarget = target;
         }
 
@@ -211,6 +238,7 @@ namespace Rts.Sim.GameWorld
             ResetMovement();
             MoveMode = MoveMode.Path;
             MoveOrderId = orderId;
+            ArrivalGroupId = orderId;
             MoveTarget = target;
             ReplacePath(waypoints);
         }
@@ -221,6 +249,7 @@ namespace Rts.Sim.GameWorld
             ResetMovement();
             MoveMode = MoveMode.FlowField;
             MoveOrderId = orderId;
+            ArrivalGroupId = orderId;
             MoveTarget = target;
             MoveGroupId = groupId;
         }
@@ -244,6 +273,16 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         internal void SetArrival(FixVec2 center, int slotCount, Fix spacing)
         {
+            SetArrival(center, slotCount, spacing, MoveOrderId);
+        }
+
+        /// <summary>
+        /// Jako <see cref="SetArrival(FixVec2, int, Fix)"/>, ale se zadanou skupinou
+        /// cílových míst (bod shromáždění, úkol 4.4).
+        /// </summary>
+        internal void SetArrival(FixVec2 center, int slotCount, Fix spacing, int arrivalGroupId)
+        {
+            ArrivalGroupId = arrivalGroupId;
             ArrivalCenter = center;
             SlotCount = slotCount;
             SlotSpacing = spacing;
@@ -287,9 +326,11 @@ namespace Rts.Sim.GameWorld
         internal void Arrive(bool keepSlot)
         {
             int order = MoveOrderId;
+            int group = ArrivalGroupId;
             int slot = keepSlot ? SlotIndex : NoSlot;
             ResetMovement();
             MoveOrderId = order;
+            ArrivalGroupId = group;
             SlotIndex = slot;
         }
 
@@ -397,6 +438,7 @@ namespace Rts.Sim.GameWorld
             MoveMode = MoveMode.None;
             MoveTarget = FixVec2.Zero;
             MoveOrderId = 0;
+            ArrivalGroupId = 0;
             MoveGroupId = 0;
             path = Array.Empty<TileCoord>();
             pathHash = ComputePathHash(path);
@@ -467,6 +509,8 @@ namespace Rts.Sim.GameWorld
             hasher.Add((int)MoveMode);
             hasher.Add(MoveTarget);
             hasher.Add(MoveOrderId);
+            hasher.Add(ArrivalGroupId);
+            hasher.Add(UnitType?.Id ?? string.Empty);
             hasher.Add(MoveGroupId);
             hasher.Add(PathIndex);
             hasher.Add(path.Length);
@@ -505,6 +549,8 @@ namespace Rts.Sim.GameWorld
             writer.Write(MoveTarget.X.Raw);
             writer.Write(MoveTarget.Y.Raw);
             writer.Write(MoveOrderId);
+            writer.Write(ArrivalGroupId);
+            writer.Write(UnitType?.Id ?? string.Empty);
             writer.Write(MoveGroupId);
             writer.Write(PathIndex);
             writer.Write(path.Length);
@@ -551,6 +597,8 @@ namespace Rts.Sim.GameWorld
             var mode = (MoveMode)reader.ReadByte();
             var moveTarget = new FixVec2(Fix.FromRaw(reader.ReadInt64()), Fix.FromRaw(reader.ReadInt64()));
             int orderId = reader.ReadInt32();
+            int arrivalGroupId = reader.ReadInt32();
+            string unitTypeId = reader.ReadString();
             int groupId = reader.ReadInt32();
             int pathIndex = reader.ReadInt32();
             int pathLength = reader.ReadInt32();
@@ -565,6 +613,8 @@ namespace Rts.Sim.GameWorld
                 && movementIndex < map.Movement.MovementTypes.Count
                 && mode >= MoveMode.None && mode <= MoveMode.FlowField
                 && orderId >= 0
+                && arrivalGroupId >= 0
+                && (orderId == 0) == (arrivalGroupId == 0)
                 && pathLength >= 0
                 && pathLength <= map.Width * map.Height;
 
@@ -639,16 +689,25 @@ namespace Rts.Sim.GameWorld
                 throw new InvalidDataException("Snapshot: entita " + id + " má nesouhlasný stav pohybu.");
             }
 
+            Data.UnitDef? unitType = null;
+            if (unitTypeId.Length > 0)
+            {
+                unitType = map.FindUnitType(unitTypeId)
+                    ?? throw new InvalidDataException("Snapshot: entita " + id + " má neznámý typ jednotky \"" + unitTypeId + "\".");
+            }
+
             Gatherer? gatherer = reader.ReadBoolean() ? Gatherer.ReadFrom(reader, map) : null;
             Constructor? constructor = reader.ReadBoolean() ? Constructor.ReadFrom(reader, map) : null;
 
             return new Entity(id, ownerId, position, moveSpeed, movementIndex, collisionRadius, sightRange)
             {
+                UnitType = unitType,
                 Gatherer = gatherer,
                 Constructor = constructor,
                 MoveMode = mode,
                 MoveTarget = moveTarget,
                 MoveOrderId = orderId,
+                ArrivalGroupId = arrivalGroupId,
                 MoveGroupId = groupId,
                 path = waypoints,
                 pathHash = ComputePathHash(waypoints),

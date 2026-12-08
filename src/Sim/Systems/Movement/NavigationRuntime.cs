@@ -28,8 +28,8 @@ namespace Rts.Sim.Systems.Movement
     {
         private readonly Dictionary<int, FlowField> flowFields = new Dictionary<int, FlowField>();
 
-        /// <summary>Cache rozložení cílových míst: klíč <see cref="SlotKey"/> → rozložení.</summary>
-        private readonly Dictionary<long, FixVec2[]> slotLayouts = new Dictionary<long, FixVec2[]>();
+        /// <summary>Cache rozložení cílových míst: klíč <see cref="SlotKey"/> → rozložení a parametry, ze kterých vzniklo.</summary>
+        private readonly Dictionary<long, CachedLayout> slotLayouts = new Dictionary<long, CachedLayout>();
 
         /// <summary>Obsazenost míst v tomto kroku (spočítá se líně při prvním dotazu na klíč).</summary>
         private readonly Dictionary<long, SlotOccupancy> occupancy = new Dictionary<long, SlotOccupancy>();
@@ -67,8 +67,9 @@ namespace Rts.Sim.Systems.Movement
         public FixVec2[] Positions { get; private set; } = Array.Empty<FixVec2>();
 
         /// <summary>
-        /// Pro každou jednotku číslo rozkazu, který už SPLNILA (stojí a dorazila),
-        /// zachycené na začátku kroku; 0 = žádný nebo se ještě pohybuje.
+        /// Pro každou jednotku skupina cílových míst (<see cref="Entity.ArrivalGroupId"/>)
+        /// rozkazu, který už SPLNILA (stojí a dorazila), zachycená na začátku
+        /// kroku; 0 = žádný nebo se ještě pohybuje.
         /// </summary>
         public int[] ArrivedOrders { get; private set; } = Array.Empty<int>();
 
@@ -125,7 +126,7 @@ namespace Rts.Sim.Systems.Movement
         public List<int> YieldRequests { get; } = new List<int>();
 
         /// <summary>
-        /// Číslo rozkazu → kolik jeho jednotek už dorazilo (na začátku kroku).
+        /// Skupina cílových míst → kolik jejích jednotek už dorazilo (na začátku kroku).
         /// Jen pro vyhledávání, nikdy se přes něj neiteruje.
         /// </summary>
         public Dictionary<int, int> ArrivedCounts { get; } = new Dictionary<int, int>();
@@ -164,12 +165,13 @@ namespace Rts.Sim.Systems.Movement
         }
 
         /// <summary>
-        /// Klíč cílových míst: rozkaz + způsob pohybu (jeden rozkaz má pro každý
-        /// způsob pohybu vlastní místa – loď nestojí na souši).
+        /// Klíč cílových míst: skupina cílových míst (<see cref="Entity.ArrivalGroupId"/>,
+        /// u běžného rozkazu = číslo rozkazu) + způsob pohybu (jeden rozkaz má pro
+        /// každý způsob pohybu vlastní místa – loď nestojí na souši).
         /// </summary>
-        public static long SlotKey(int orderId, int movementIndex)
+        public static long SlotKey(int arrivalGroupId, int movementIndex)
         {
-            return ((long)orderId << 16) | (uint)movementIndex;
+            return ((long)arrivalGroupId << 16) | (uint)movementIndex;
         }
 
         /// <summary>
@@ -179,16 +181,25 @@ namespace Rts.Sim.Systems.Movement
         /// <see cref="Entity.SlotSpacing"/>). Odvozená data: po načtení hry se
         /// spočítají znovu a vyjdou bit po bitu stejně.
         /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS: rozložení musí záviset JEN na parametrech jednotky, ne na
+        /// tom, co je zrovna v cache (po načtení hry je cache prázdná). U běžného
+        /// rozkazu mají všechny jednotky skupiny stejné parametry. U bodu
+        /// shromáždění (úkol 4.4) přicházejí jednotky postupně a střed se jim
+        /// mohl vyřešit jinak (tým mezitím uviděl novou překážku) – proto se
+        /// v cache kontrolují i parametry a při neshodě se rozložení spočítá znovu.
+        /// </remarks>
         public FixVec2[] GetSlotLayout(Entity entity)
         {
-            long key = SlotKey(entity.MoveOrderId, entity.MovementIndex);
-            if (!slotLayouts.TryGetValue(key, out FixVec2[]? layout))
+            long key = SlotKey(entity.ArrivalGroupId, entity.MovementIndex);
+            if (!slotLayouts.TryGetValue(key, out CachedLayout? cached) || !cached.Matches(entity))
             {
-                layout = ArrivalSlots.Generate(Map, entity.MovementIndex, airLayer[entity.MovementIndex], entity.ArrivalCenter, entity.SlotCount, entity.SlotSpacing);
-                slotLayouts[key] = layout;
+                FixVec2[] layout = ArrivalSlots.Generate(Map, entity.MovementIndex, airLayer[entity.MovementIndex], entity.ArrivalCenter, entity.SlotCount, entity.SlotSpacing);
+                cached = new CachedLayout(entity.ArrivalCenter, entity.SlotCount, entity.SlotSpacing, layout);
+                slotLayouts[key] = cached;
             }
 
-            return layout;
+            return cached.Layout;
         }
 
         /// <summary>
@@ -205,7 +216,7 @@ namespace Rts.Sim.Systems.Movement
         /// </remarks>
         public SlotOccupancy GetOccupancy(IReadOnlyList<Entity> entities, Entity entity, FixVec2[] layout)
         {
-            long key = SlotKey(entity.MoveOrderId, entity.MovementIndex);
+            long key = SlotKey(entity.ArrivalGroupId, entity.MovementIndex);
             if (occupancy.TryGetValue(key, out SlotOccupancy? result))
             {
                 return result;
@@ -214,8 +225,13 @@ namespace Rts.Sim.Systems.Movement
             result = new SlotOccupancy(layout.Length);
             foreach (Entity other in entities)
             {
-                if (other.SlotIndex >= 0 && other.SlotIndex < layout.Length
-                    && other.MoveOrderId == entity.MoveOrderId && other.MovementIndex == entity.MovementIndex)
+                if (other.ArrivalGroupId != entity.ArrivalGroupId || other.MovementIndex != entity.MovementIndex)
+                {
+                    continue;
+                }
+
+                result.MemberCount++;
+                if (other.SlotIndex >= 0 && other.SlotIndex < layout.Length)
                 {
                     result.Occupy(other.SlotIndex);
                 }
@@ -248,7 +264,7 @@ namespace Rts.Sim.Systems.Movement
             {
                 if (entity.HasMoveTarget)
                 {
-                    used.Add(SlotKey(entity.MoveOrderId, entity.MovementIndex));
+                    used.Add(SlotKey(entity.ArrivalGroupId, entity.MovementIndex));
                 }
             }
 
@@ -314,5 +330,32 @@ namespace Rts.Sim.Systems.Movement
         {
             flowFields.Remove(groupId);
         }
+    
+        /// <summary>Rozložení cílových míst v cache spolu s parametry, ze kterých vzniklo.</summary>
+        private sealed class CachedLayout
+        {
+            public CachedLayout(FixVec2 center, int count, Fix spacing, FixVec2[] layout)
+            {
+                Center = center;
+                Count = count;
+                Spacing = spacing;
+                Layout = layout;
+            }
+
+            public FixVec2 Center { get; }
+
+            public int Count { get; }
+
+            public Fix Spacing { get; }
+
+            public FixVec2[] Layout { get; }
+
+            /// <summary>Vzniklo rozložení ze stejných parametrů, jaké má jednotka?</summary>
+            public bool Matches(Entity entity)
+            {
+                return Center == entity.ArrivalCenter && Count == entity.SlotCount && Spacing == entity.SlotSpacing;
+            }
+        }
     }
+
 }

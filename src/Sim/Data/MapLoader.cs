@@ -119,7 +119,7 @@ namespace Rts.Sim.Data
             List<MapDeposit> depositList = deposits == null ? new List<MapDeposit>() : ReadDeposits(deposits, width, height, startPositions, terrainData, data, source, errors);
 
             errors.ThrowIfAny();
-            return new Map(name, width, height, terrainData!, startPositions, depositList, data.Movement, data.DepositTypes, data.Buildings, data.StartFairness);
+            return new Map(name, width, height, terrainData!, startPositions, depositList, data.Movement, data.DepositTypes, data.Buildings, data.Units, data.StartFairness);
         }
 
         /// <summary>Najde povinnou sekci; když chybí, zapíše chybu.</summary>

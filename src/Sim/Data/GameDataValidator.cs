@@ -117,6 +117,14 @@ namespace Rts.Sim.Data
                     }
                 }
 
+                foreach (string resourceId in unit.CanGather)
+                {
+                    if (!resourceIds.Contains(resourceId))
+                    {
+                        errors.Add(unit.SourceFile, "can_gather: neznámá surovina \"" + resourceId + "\".");
+                    }
+                }
+
                 foreach (string buildingId in unit.CanBuild)
                 {
                     if (!buildingsById.TryGetValue(buildingId, out BuildingDef? building))

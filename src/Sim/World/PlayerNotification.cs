@@ -23,6 +23,13 @@ namespace Rts.Sim.GameWorld
             Message = message;
         }
 
+        /// <summary>Vytvoří hlášku o výrobě (úkol 4.4) s důvodem <paramref name="problem"/>.</summary>
+        public PlayerNotification(int playerId, int tick, NotificationKind kind, ProductionProblem problem, string message)
+            : this(playerId, tick, kind, BuildProblem.None, message)
+        {
+            ProductionProblem = problem;
+        }
+
         /// <summary>Hráč, kterému hláška patří.</summary>
         public int PlayerId { get; }
 
@@ -34,6 +41,9 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>Důvod (u stavby), jinak <see cref="BuildProblem.None"/>.</summary>
         public BuildProblem Problem { get; }
+
+        /// <summary>Důvod (u výroby, úkol 4.4), jinak <see cref="GameWorld.ProductionProblem.None"/>.</summary>
+        public ProductionProblem ProductionProblem { get; }
 
         /// <summary>Text pro hráče.</summary>
         public string Message { get; }

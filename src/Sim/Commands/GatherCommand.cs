@@ -118,10 +118,19 @@ namespace Rts.Sim.Commands
             return known != null && known.IsGatherableDeposit ? known : null;
         }
 
-        /// <summary>Je jednotka vlastním stavitelem hráče?</summary>
+        /// <summary>
+        /// Je jednotka vlastním stavitelem hráče, který surovinu ložiska umí těžit
+        /// (<c>can_gather</c>, úkol 4.4)? Entita bez typu z dat umí vše.
+        /// </summary>
         private bool IsOwnBuilder(World world, EntityId id)
         {
-            return world.TryGetEntity(id, out Entity? unit) && unit.OwnerId == PlayerId && unit.Gatherer != null;
+            if (!world.TryGetEntity(id, out Entity? unit) || unit.OwnerId != PlayerId || unit.Gatherer == null)
+            {
+                return false;
+            }
+
+            KnownObject? deposit = KnownDeposit(world);
+            return unit.UnitType == null || deposit == null || unit.UnitType.CanGatherResource(deposit.DepositType!.ResourceId);
         }
     }
 }

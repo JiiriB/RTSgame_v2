@@ -49,6 +49,24 @@ namespace Rts.Sim.Systems.Movement
         /// <param name="target">Cílový bod (uvnitř mapy).</param>
         public static void Issue(World world, IReadOnlyList<Entity> units, FixVec2 target)
         {
+            IssueCore(world, units, target, null);
+        }
+
+        /// <summary>
+        /// Pošle jednu nově vyrobenou jednotku na bod shromáždění (úkol 4.4):
+        /// dostane VLASTNÍ rozkaz (vlastní <see cref="Entity.MoveOrderId"/> – přednost
+        /// podle pravidla B se řídí pořadím výroby), ale cílová místa sdílí se všemi
+        /// jednotkami téhož bodu (<paramref name="arrival"/>), takže se u bodu
+        /// rozmístí do společné mřížky a nevytlačují se navzájem ze středu.
+        /// </summary>
+        public static void IssueRally(World world, Entity unit, FixVec2 target, SharedArrival arrival)
+        {
+            IssueCore(world, new[] { unit }, target, arrival);
+        }
+
+        /// <summary>Společný výkon <see cref="Issue(World, IReadOnlyList{Entity}, FixVec2)"/> a <see cref="IssueRally"/>.</summary>
+        private static void IssueCore(World world, IReadOnlyList<Entity> units, FixVec2 target, SharedArrival? shared)
+        {
             int orderId = world.AllocateMoveOrderId();
             TileCoord requestedTile = TileCoord.FromPosition(target);
             Map map = world.Map;
@@ -72,13 +90,15 @@ namespace Rts.Sim.Systems.Movement
                     continue;
                 }
 
-                Fix spacing = SlotSpacing(sameMovement);
+                Fix spacing = shared?.Spacing ?? SlotSpacing(sameMovement);
+                int slotCount = shared?.SlotCount ?? sameMovement.Count;
+                int arrivalGroup = shared?.GroupId ?? orderId;
                 if (!movementTypes[movementIndex].UsesPathfinding)
                 {
                     foreach (Entity unit in sameMovement)
                     {
                         unit.StartDirect(orderId, target);
-                        unit.SetArrival(target, sameMovement.Count, spacing);
+                        unit.SetArrival(target, slotCount, spacing, arrivalGroup);
                     }
 
                     continue;
@@ -111,7 +131,7 @@ namespace Rts.Sim.Systems.Movement
                 {
                     if (unit.HasMoveTarget)
                     {
-                        unit.SetArrival(center, sameMovement.Count, spacing);
+                        unit.SetArrival(center, slotCount, spacing, arrivalGroup);
                     }
                 }
             }

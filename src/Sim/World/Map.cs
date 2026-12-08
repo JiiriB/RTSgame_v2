@@ -61,6 +61,7 @@ namespace Rts.Sim.GameWorld
             MovementRules movement,
             IReadOnlyList<DepositTypeDef> depositTypes,
             IReadOnlyList<BuildingDef> buildingTypes,
+            IReadOnlyList<UnitDef> unitTypes,
             StartFairnessRule startFairness)
         {
             if (!IsValidSide(width) || !IsValidSide(height))
@@ -82,6 +83,7 @@ namespace Rts.Sim.GameWorld
             Movement = movement;
             DepositTypes = depositTypes;
             BuildingTypes = buildingTypes;
+            UnitTypes = unitTypes;
 
             // Odvozená data: spočítají se vždy znovu ze stejného vstupu,
             // proto se nikam neukládají (CLAUDE.md, sekce 2).
@@ -155,6 +157,26 @@ namespace Rts.Sim.GameWorld
         public BuildingDef? FindBuildingType(string id)
         {
             foreach (BuildingDef type in BuildingTypes)
+            {
+                if (string.Equals(type.Id, id, StringComparison.Ordinal))
+                {
+                    return type;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Typy jednotek z herních dat (úkol 4.4). Stejně jako u budov kvůli
+        /// snapshotu: jednotka a položka fronty výroby se ukládají jen s id typu.
+        /// </summary>
+        public IReadOnlyList<UnitDef> UnitTypes { get; }
+
+        /// <summary>Najde typ jednotky podle id, nebo null.</summary>
+        public UnitDef? FindUnitType(string id)
+        {
+            foreach (UnitDef type in UnitTypes)
             {
                 if (string.Equals(type.Id, id, StringComparison.Ordinal))
                 {

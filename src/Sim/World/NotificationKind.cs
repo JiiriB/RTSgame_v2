@@ -11,5 +11,15 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>Stavba byla dokončena.</summary>
         BuildCompleted,
+
+        /// <summary>
+        /// Hotová jednotka čeká v budově (úkol 4.4): nemůže vyjít, nebo by překročila
+        /// limit populace. Důvod v <see cref="PlayerNotification.ProductionProblem"/>.
+        /// Přijde jen jednou za čekání, ne každý krok.
+        /// </summary>
+        ProductionBlocked,
+
+        /// <summary>Budova vyrobila jednotku (úkol 4.4).</summary>
+        UnitProduced,
     }
 }

@@ -27,7 +27,7 @@ resources.json                 suroviny
 combat.json                    typy útoku, typy brnění, násobitele
 movement.json                  typy terénu, způsoby pohybu, násobitele rychlosti
 deposits.json                  typy ložisek surovin, férovost startů
-match.json                     volby nastavení zápasu (bohatost, startovní suroviny)
+match.json                     volby nastavení zápasu (bohatost, startovní suroviny, limit populace)
 surfaces.json                  povrchy terénu (JEN grafika, simulace je nečte)
 maps/*.map                     mapy (formát viz maps/README.md)
 abilities/<id>.json            schopnosti (formát viz abilities/README.md)
@@ -103,6 +103,7 @@ dat, hráči ho nemusí mít stejný.
 | `resource_richness` | volby `{ "id", "name", "percent" }` – násobí zásobu všech ložisek při startu |
 | `starting_resources` | volby `{ "id", "name", "percent" }` – násobí `starting_resources` rasy |
 | `default_resource_richness`, `default_starting_resources` | id výchozí volby |
+| `population_limit` | limit populace jednoho hráče (součet `population` jeho jednotek), 200 |
 
 Násobí se celočíselně a zaokrouhluje dolů (5 × 50 % = 2); zásoba ložiska
 neklesne pod 1. Nekonečné suroviny záměrně nejsou.
@@ -140,6 +141,7 @@ neklesne pod 1. Nekonečné suroviny záměrně nejsou.
 | `gather_rate` | zlomek | **jen builder**: surovin za krok |
 | `carry_capacity` | celé | **jen builder**: nosnost |
 | `can_build` | `[id]` | **jen builder**: budovy vlastní rasy |
+| `can_gather` | `[id]` | **jen builder, nepovinné**: suroviny, které umí těžit; chybí / prázdné = všechny |
 | `visual` | objekt | `shape` (`box`/`capsule`/`cylinder`/`sphere`), `color` `#RRGGBB`, nepovinně `scene` `res://…` |
 
 ## Budova (`buildings/<id>.json`)

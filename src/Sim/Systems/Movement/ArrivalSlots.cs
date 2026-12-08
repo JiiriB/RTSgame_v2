@@ -179,12 +179,18 @@ namespace Rts.Sim.Systems.Movement
         /// <param name="center">Střed rozkazu.</param>
         /// <param name="knownObstacles">Známé překážky týmu, nebo null (letci).</param>
         /// <param name="mapWidth">Šířka mapy (index dlaždice v <paramref name="knownObstacles"/>).</param>
+        /// <param name="candidateCount">
+        /// Kolik prvních (nejbližších ke středu) míst připadá v úvahu – u běžného
+        /// rozkazu všechna, u sdílené skupiny bodu shromáždění jen tolik, kolik má
+        /// skupina jednotek (úkol 4.4).
+        /// </param>
         /// <returns>Index místa, nebo <see cref="Entity.NoSlot"/>, když je vše obsazené.</returns>
-        public static int Choose(FixVec2[] slots, bool[] occupied, FixVec2 unitPosition, FixVec2 center, int[]? knownObstacles, int mapWidth)
+        public static int Choose(FixVec2[] slots, bool[] occupied, FixVec2 unitPosition, FixVec2 center, int[]? knownObstacles, int mapWidth, int candidateCount)
         {
             int best = Entity.NoSlot;
             long bestCost = long.MaxValue;
-            for (int i = 0; i < slots.Length; i++)
+            int count = System.Math.Min(candidateCount, slots.Length);
+            for (int i = 0; i < count; i++)
             {
                 if (occupied[i])
                 {

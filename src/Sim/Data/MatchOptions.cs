@@ -19,8 +19,10 @@ namespace Rts.Sim.Data
             IReadOnlyList<PercentOption> resourceRichness,
             string defaultResourceRichness,
             IReadOnlyList<PercentOption> startingResources,
-            string defaultStartingResources)
+            string defaultStartingResources,
+            int populationLimit)
         {
+            PopulationLimit = populationLimit;
             ResourceRichness = resourceRichness;
             DefaultResourceRichness = defaultResourceRichness;
             StartingResources = startingResources;
@@ -38,6 +40,13 @@ namespace Rts.Sim.Data
 
         /// <summary>Id výchozích startovních surovin.</summary>
         public string DefaultStartingResources { get; }
+
+        /// <summary>
+        /// Limit populace jednoho hráče (<c>population_limit</c>, CLAUDE.md:
+        /// 200). Součet <c>population</c> všech jednotek hráče ho nesmí
+        /// překročit – hlídá ho výroba (úkol 4.4).
+        /// </summary>
+        public int PopulationLimit { get; }
 
         /// <summary>Najde volbu bohatosti podle id, nebo null.</summary>
         public PercentOption? FindResourceRichness(string id) => Find(ResourceRichness, id);
@@ -73,8 +82,9 @@ namespace Rts.Sim.Data
             string defaultRichness = ReadDefault(reader, "default_resource_richness", richness);
             List<PercentOption> starting = ReadOptions(reader, "starting_resources");
             string defaultStarting = ReadDefault(reader, "default_starting_resources", starting);
+            int populationLimit = reader.ReadInt("population_limit", 1, DataLimits.MaxPopulationLimit);
             reader.EnsureNoUnknownKeys();
-            return new MatchOptions(richness, defaultRichness, starting, defaultStarting);
+            return new MatchOptions(richness, defaultRichness, starting, defaultStarting, populationLimit);
         }
 
         private static List<PercentOption> ReadOptions(JsonObjectReader reader, string key)

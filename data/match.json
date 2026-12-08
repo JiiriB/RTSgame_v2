@@ -10,5 +10,6 @@
     { "id": "normal", "name": "Normální", "percent": 100 },
     { "id": "high", "name": "Vysoké", "percent": 200 }
   ],
-  "default_starting_resources": "normal"
+  "default_starting_resources": "normal",
+  "population_limit": 200
 }

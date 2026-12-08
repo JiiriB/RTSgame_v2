@@ -155,6 +155,11 @@ namespace Rts.Sim
             MovementSystem.Step(World);
             GatheringSystem.Step(World);
             ConstructionSystem.Step(World);
+
+            // Výroba po stavbě (budova dokončená v tomto kroku může začít vyrábět
+            // až příště – fronta se do ní zadává až po dokončení) a před viditelností,
+            // aby nová jednotka viděla hned ve svém prvním kroku.
+            ProductionSystem.Step(World);
             VisionSystem.Step(World);
 
             World.CurrentTick = checked(tick + 1);

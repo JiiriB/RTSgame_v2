@@ -323,7 +323,7 @@ namespace Rts.Sim.Tests.Systems
 
             simulation.Order(tick => new MoveCommand(1, tick, scout.Id, new TileCoord(20, 51).Center));
             simulation.RunUntil(() => !scout.HasMoveTarget, 400, "průzkumník odejde");
-            world.RemoveBuilding(barracks.Id);
+            world.DestroyBuilding(barracks.Id);
 
             Assert.Null(world.Fog.GetKnowledge(world.TeamOf(0)).Find(barracks.Id));
             Assert.NotNull(world.Fog.GetKnowledge(world.TeamOf(1)).Find(barracks.Id));

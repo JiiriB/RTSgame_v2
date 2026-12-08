@@ -25,6 +25,12 @@ namespace Rts.Sim.Data
         /// <summary>Nejvyšší populace jedné jednotky = limit populace hráče (CLAUDE.md, sekce 4).</summary>
         public const int MaxPopulation = 200;
 
+        /// <summary>
+        /// Nejvyšší limit populace hráče v <c>match.json</c> (<c>population_limit</c>).
+        /// Pojistka proti překlepu; skutečný limit (200) je v datech.
+        /// </summary>
+        public const int MaxPopulationLimit = 10_000;
+
         /// <summary>Nejvyšší přidaná populace z jedné budovy.</summary>
         public const int MaxPopulationProvided = 200;
 

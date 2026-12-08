@@ -16,7 +16,7 @@ namespace Rts.Sim.Data
     public sealed class UnitDef
     {
         /// <summary>Pole povolená jen pro roli <c>builder</c>.</summary>
-        private static readonly string[] BuilderOnlyKeys = { "gather_rate", "carry_capacity", "can_build" };
+        private static readonly string[] BuilderOnlyKeys = { "gather_rate", "carry_capacity", "can_build", "can_gather" };
 
         /// <summary>Převod textu v datech na <see cref="UnitRole"/>.</summary>
         private static readonly KeyValuePair<string, UnitRole>[] RoleNames =
@@ -119,6 +119,41 @@ namespace Rts.Sim.Data
         /// <summary>Budovy, které umí postavit (id budov vlastní rasy).</summary>
         public IReadOnlyList<string> CanBuild { get; init; } = Array.Empty<string>();
 
+        /// <summary>
+        /// Suroviny, které stavitel umí těžit (<c>can_gather</c>, nepovinné, úkol 4.4).
+        /// Prázdný seznam = všechny suroviny (dnešní stavitelé obou ras). Pole je
+        /// připravené pro pozdější jednotky, které těží jen něco (rybářská loď,
+        /// hybridní stavitel – TASKS.md E.4).
+        /// </summary>
+        public IReadOnlyList<string> CanGather { get; init; } = Array.Empty<string>();
+
+        /// <summary>
+        /// True, pokud jednotka umí těžit surovinu <paramref name="resourceId"/>:
+        /// je to stavitel a surovina je v <see cref="CanGather"/> (nebo je seznam prázdný).
+        /// </summary>
+        public bool CanGatherResource(string resourceId)
+        {
+            if (Role != UnitRole.Builder)
+            {
+                return false;
+            }
+
+            if (CanGather.Count == 0)
+            {
+                return true;
+            }
+
+            foreach (string id in CanGather)
+            {
+                if (string.Equals(id, resourceId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         // --- Vizuál ---
 
         /// <summary>Vzhled (jen pro prezentaci).</summary>
@@ -162,6 +197,7 @@ namespace Rts.Sim.Data
                 GatherRate = role == UnitRole.Builder ? reader.ReadFix("gather_rate", Fix.Epsilon, DataLimits.MaxGatherRate) : Fix.Zero,
                 CarryCapacity = role == UnitRole.Builder ? reader.ReadInt("carry_capacity", 1, DataLimits.MaxResourceAmount) : 0,
                 CanBuild = role == UnitRole.Builder ? reader.ReadIdList("can_build") : Array.Empty<string>(),
+                CanGather = role == UnitRole.Builder && reader.Has("can_gather") ? reader.ReadIdList("can_gather") : Array.Empty<string>(),
                 Visual = ReadVisual(reader),
             };
 

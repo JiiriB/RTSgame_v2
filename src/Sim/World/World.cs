@@ -64,8 +64,17 @@ namespace Rts.Sim.GameWorld
         /// Verze 9: rasy a zásoby surovin hráčů (úkol 4.1).
         /// Verze 10: budovy, budovy ve znalosti týmů, těžba stavitelů (úkol 4.2).
         /// Verze 11: stav a průběh stavby budov, stavba stavitelů (úkol 4.3).
+        /// Verze 12: limit populace, typ jednotky a skupina cílových míst entit,
+        /// fronta výroby a bod shromáždění budov (úkol 4.4).
         /// </summary>
-        private const int SnapshotVersion = 11;
+        private const int SnapshotVersion = 12;
+
+        /// <summary>
+        /// Limit populace světa vytvořeného BEZ herních dat (testy pohybu). Ve hře
+        /// se limit bere z <c>match.json</c> (<see cref="MatchOptions.PopulationLimit"/>);
+        /// hodnota je stejná jako v CLAUDE.md (200), aby se testy chovaly jako hra.
+        /// </summary>
+        private const int DefaultPopulationLimit = 200;
 
         /// <summary>Bohatost surovin „beze změny“ (100 %) – svět vytvořený bez nastavení zápasu.</summary>
         private const int NeutralPercent = 100;
@@ -131,6 +140,12 @@ namespace Rts.Sim.GameWorld
         /// smí stavět a vyrábět) a uložená hra ji musí obnovit.
         /// </summary>
         private readonly string[] playerRaces = EmptyRaces();
+
+        /// <summary>
+        /// Limit populace hráče (úkol 4.4). Nastavení zápasu z dat – ve stavu je,
+        /// protože snapshot se načítá bez herních dat a výroba podle něj rozhoduje.
+        /// </summary>
+        public int PopulationLimit { get; private set; } = DefaultPopulationLimit;
 
         /// <summary>Nejdelší id rasy, které snapshot přijme (pojistka proti poškozenému souboru).</summary>
         private const int MaxSnapshotRaceIdLength = 64;
@@ -228,6 +243,7 @@ namespace Rts.Sim.GameWorld
                 throw new ArgumentException("Hráčů je " + settings.Players.Count + ", mapa má jen " + map.PlayerCount + " startů.", nameof(settings));
             }
 
+            PopulationLimit = data.Match.PopulationLimit;
             PercentOption richness = data.Match.FindResourceRichness(settings.ResourceRichness)
                 ?? throw new ArgumentException("Neznámá bohatost surovin \"" + settings.ResourceRichness + "\".", nameof(settings));
             PercentOption starting = data.Match.FindStartingResources(settings.StartingResources)
@@ -332,6 +348,12 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>Přidá hlášku pro hráče (výstup kroku, ne stav).</summary>
         internal void Notify(int playerId, NotificationKind kind, BuildProblem problem, string message)
+        {
+            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, problem, message));
+        }
+
+        /// <summary>Přidá hlášku o výrobě (úkol 4.4) s důvodem <paramref name="problem"/>.</summary>
+        internal void Notify(int playerId, NotificationKind kind, ProductionProblem problem, string message)
         {
             notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, problem, message));
         }
@@ -522,6 +544,7 @@ namespace Rts.Sim.GameWorld
             }
 
             Entity entity = CreateEntity(ownerId, position, unit.MoveSpeed, movementIndex, unit.CollisionRadius, unit.SightRange);
+            entity.UnitType = unit;
             if (unit.Role == UnitRole.Builder)
             {
                 // Komponenta těžby jen pro stavitele (úkol 4.2).
@@ -722,12 +745,45 @@ namespace Rts.Sim.GameWorld
         }
 
         /// <summary>
-        /// Odstraní budovu (zbořená, zničená; zatím jen testy – souboj přijde
-        /// v úkolu 5.x) a uvolní její dlaždice. Tým vlastníka to ví hned,
-        /// nepřítel si budovu pamatuje, dokud místo neuvidí.
+        /// Zničí budovu (úkol 4.4; souboj ji bude volat od úkolu 5.1): vlastníkovi
+        /// se vrátí 100 % ceny VŠECH položek fronty výroby (i rozpracované), fronta
+        /// i bod shromáždění zaniknou s budovou a dlaždice se uvolní. Tým
+        /// vlastníka to ví hned, nepřítel si budovu pamatuje, dokud místo neuvidí.
+        /// </summary>
+        /// <remarks>
+        /// Cenu stavby rozestavěné budovy nevrací – co se stane se surovinami
+        /// zničené stavby, zatím není rozhodnuto (zrušení stavby vlastníkem je
+        /// jiná věc, CLAUDE.md „Zrušení rozestavěné budovy“).
+        /// Stavitelé, kteří u budovy stavěli nebo do ní nosili suroviny, na její
+        /// zmizení reagují ve svých systémech (budovu podle ID nenajdou).
+        /// </remarks>
+        /// <exception cref="ArgumentException">Když budova neexistuje.</exception>
+        public void DestroyBuilding(EntityId id)
+        {
+            if (!buildingsById.TryGetValue(id, out Building? building))
+            {
+                throw new ArgumentException("Budova " + id + " neexistuje.", nameof(id));
+            }
+
+            // DETERMINISMUS: vrací se v pořadí fronty; sčítání je komutativní,
+            // ale pevné pořadí drží výsledek zřejmý i při případném přetečení.
+            PlayerResources resources = playerResources[building.OwnerId];
+            foreach (ProductionItem item in building.ProductionQueue)
+            {
+                resources.Refund(item.UnitType.Cost);
+            }
+
+            RemoveBuilding(id);
+        }
+
+        /// <summary>
+        /// Odstraní budovu z mapy a uvolní její dlaždice – BEZ vracení surovin
+        /// z fronty výroby (to dělá <see cref="DestroyBuilding"/>, kterou má
+        /// používat hra). Tým vlastníka to ví hned, nepřítel si budovu pamatuje,
+        /// dokud místo neuvidí.
         /// </summary>
         /// <exception cref="ArgumentException">Když budova neexistuje.</exception>
-        public void RemoveBuilding(EntityId id)
+        internal void RemoveBuilding(EntityId id)
         {
             if (!buildingsById.TryGetValue(id, out Building? building))
             {
@@ -741,6 +797,66 @@ namespace Rts.Sim.GameWorld
                 obstacles.Clear(building.Origin, building.Width, building.Height);
                 Systems.VisionSystem.OnRealityChanged(this, building.Origin, building.Width, building.Height, TeamOf(building.OwnerId));
             }
+        }
+
+        /// <summary>
+        /// Populace hráče = součet <c>population</c> jeho EXISTUJÍCÍCH jednotek
+        /// (úkol 4.4: jednotka se započítá až ve chvíli, kdy skutečně vznikne).
+        /// </summary>
+        /// <remarks>
+        /// Odvozená hodnota – počítá se z jednotek, takže se nemůže rozejít se
+        /// skutečností (zánik jednotky, převod vlastníka). VÝKON: O(počet entit),
+        /// volá se jen při zařazení do fronty a dokončení jednotky.
+        /// </remarks>
+        /// <exception cref="ArgumentOutOfRangeException">Pro neplatné číslo hráče.</exception>
+        public int GetPopulation(int playerId)
+        {
+            if (!IsValidPlayer(playerId))
+            {
+                throw new ArgumentOutOfRangeException(nameof(playerId), "Neplatné číslo hráče " + playerId + ".");
+            }
+
+            int total = 0;
+            foreach (Entity entity in entities)
+            {
+                if (entity.OwnerId == playerId)
+                {
+                    total += entity.Population;
+                }
+            }
+
+            return total;
+        }
+
+        /// <summary>
+        /// Populace REZERVOVANÁ ve frontách výroby hráče: součet <c>population</c>
+        /// všech položek front jeho budov (i rozpracovaných a čekajících na výstup).
+        /// Zařazení do fronty kontroluje populaci + rezervu + novou jednotku
+        /// proti limitu (rozhodnutí úkolu 4.4).
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">Pro neplatné číslo hráče.</exception>
+        public int GetReservedPopulation(int playerId)
+        {
+            if (!IsValidPlayer(playerId))
+            {
+                throw new ArgumentOutOfRangeException(nameof(playerId), "Neplatné číslo hráče " + playerId + ".");
+            }
+
+            int total = 0;
+            foreach (Building building in buildings)
+            {
+                if (building.OwnerId != playerId)
+                {
+                    continue;
+                }
+
+                foreach (ProductionItem item in building.ProductionQueue)
+                {
+                    total += item.UnitType.Population;
+                }
+            }
+
+            return total;
         }
 
         /// <summary>
@@ -1001,6 +1117,7 @@ namespace Rts.Sim.GameWorld
             hasher.Add(nextEntityId);
             hasher.Add(nextMoveOrderId);
             hasher.Add(Random.State);
+            hasher.Add(PopulationLimit);
 
             foreach (int team in teams)
             {
@@ -1068,6 +1185,7 @@ namespace Rts.Sim.GameWorld
             writer.Write(nextEntityId);
             writer.Write(nextMoveOrderId);
             writer.Write(Random.State);
+            writer.Write(PopulationLimit);
 
             foreach (int team in teams)
             {
@@ -1151,8 +1269,9 @@ namespace Rts.Sim.GameWorld
             int nextId = reader.ReadInt32();
             int nextOrderId = reader.ReadInt32();
             ulong randomState = reader.ReadUInt64();
+            int populationLimit = reader.ReadInt32();
 
-            if (tick < 0 || nextId < 1 || nextOrderId < 1)
+            if (tick < 0 || nextId < 1 || nextOrderId < 1 || populationLimit < 1 || populationLimit > DataLimits.MaxPopulationLimit)
             {
                 throw new InvalidDataException("Snapshot obsahuje neplatnou hlavičku.");
             }
@@ -1162,6 +1281,7 @@ namespace Rts.Sim.GameWorld
                 CurrentTick = tick,
                 nextEntityId = nextId,
                 nextMoveOrderId = nextOrderId,
+                PopulationLimit = populationLimit,
             };
 
             for (int player = 0; player < world.teams.Length; player++)
@@ -1225,7 +1345,7 @@ namespace Rts.Sim.GameWorld
                 }
 
                 // Rozkaz z budoucnosti nebo odkaz na neexistující skupinu = poškozená data.
-                if (entity.MoveOrderId >= nextOrderId
+                if (entity.MoveOrderId >= nextOrderId || entity.ArrivalGroupId >= nextOrderId
                     || (entity.MoveMode == MoveMode.FlowField && !world.moveGroupsById.ContainsKey(entity.MoveGroupId)))
                 {
                     throw new InvalidDataException("Snapshot: entita " + entity.Id + " odkazuje na neexistující rozkaz nebo skupinu.");
@@ -1283,6 +1403,12 @@ namespace Rts.Sim.GameWorld
                 if (!world.IsAreaFree(building.Origin, building.Width, building.Height))
                 {
                     throw new InvalidDataException("Snapshot má budovu překrývající jiný objekt.");
+                }
+
+                // Skupina cílových míst bodu shromáždění je z řady čísel rozkazů.
+                if (building.RallyArrivalGroup >= nextOrderId)
+                {
+                    throw new InvalidDataException("Snapshot: budova " + building.Id + " odkazuje na skupinu míst z budoucnosti.");
                 }
 
                 if (building.IsPlaced)

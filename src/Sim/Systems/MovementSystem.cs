@@ -91,7 +91,9 @@ namespace Rts.Sim.Systems
                 navigation.YieldRequester[i] = YieldPass.NoRequester;
                 navigation.YieldState[i] = 0;
                 maxSpeed = Fix.Max(maxSpeed, entity.MoveSpeed);
-                arrivedOrders[i] = entity.HasMoveTarget ? 0 : entity.MoveOrderId;
+                // Dorazivší se počítají po skupinách cílových míst (u běžného rozkazu
+                // = číslo rozkazu, u bodu shromáždění společná skupina budovy).
+                arrivedOrders[i] = entity.HasMoveTarget ? 0 : entity.ArrivalGroupId;
                 maxRadius = Fix.Max(maxRadius, entity.CollisionRadius);
 
                 if (arrivedOrders[i] != 0)
@@ -356,7 +358,16 @@ namespace Rts.Sim.Systems
             // Pravidlo 3.10: jen místa, která tým nezná jako zakrytá objektem
             // (rozložení míst je statické, znalost se filtruje až tady).
             int[] known = world.KnownObstacles(world.TeamOf(entity.OwnerId));
-            int slot = ArrivalSlots.Choose(layout, occupancy.Occupied, entity.Position, entity.ArrivalCenter, navigation.IsAirLayer(entity.MovementIndex) ? null : known, world.Map.Width);
+            // Sdílená skupina bodu shromáždění (úkol 4.4, skupina ≠ rozkaz) má míst
+            // „do zásoby“ (limit populace), jednotky ale přicházejí postupně. Bez
+            // omezení by výběr elipsou (3.8) dal přicházející jednotce i vzdálené
+            // místo na spojnici k ní a shluk by se natáhl do řady směrem k budově
+            // (zjištěno testem). Proto se vybírá jen z prvních N míst, kde N = počet
+            // jednotek skupiny – jako u běžného rozkazu, který má právě tolik míst.
+            int candidates = entity.ArrivalGroupId != entity.MoveOrderId
+                ? System.Math.Min(layout.Length, occupancy.MemberCount)
+                : layout.Length;
+            int slot = ArrivalSlots.Choose(layout, occupancy.Occupied, entity.Position, entity.ArrivalCenter, navigation.IsAirLayer(entity.MovementIndex) ? null : known, world.Map.Width, candidates);
             if (slot == Entity.NoSlot)
             {
                 // Vše obsazené – jít dál ke středu, zastaví ji záloha 3.9 u shluku.
@@ -389,7 +400,7 @@ namespace Rts.Sim.Systems
         /// </summary>
         private static bool IsInsideArrivedCluster(NavigationRuntime navigation, Entity entity)
         {
-            if (entity.SlotCount == 0 || !navigation.ArrivedCounts.TryGetValue(entity.MoveOrderId, out int arrived))
+            if (entity.SlotCount == 0 || !navigation.ArrivedCounts.TryGetValue(entity.ArrivalGroupId, out int arrived))
             {
                 return false;
             }
@@ -675,7 +686,7 @@ namespace Rts.Sim.Systems
         /// <param name="maxRadius">Největší poloměr kolize.</param>
         private static bool TouchesArrivedOrderMate(IReadOnlyList<Entity> entities, NavigationRuntime navigation, int index, Entity entity, Fix maxRadius)
         {
-            int order = entity.MoveOrderId;
+            int order = entity.ArrivalGroupId;
             if (order == 0 || !navigation.ArrivedCounts.ContainsKey(order))
             {
                 return false;
