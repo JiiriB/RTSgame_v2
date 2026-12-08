@@ -207,26 +207,8 @@ návrat vedle stojícího nepřítele (nepřítel se nehne), determinismus. Poro
 délka překryvu, zablokované jednotka-kroky).*
 
 
-**3.8 Uváznutí davu v lomeném průchodu šířky 2**
-Kontext: nalezeno v úkolu 4.1. Na mapě „Brody“ tvořila jižní mělčina jezera
-přechod přes koryto řeky široký 2 dlaždice, který se lomí do „esíčka“
-(dlaždice [139, 151] je hluboká voda, flow field tam vede ze [138, 151]
-na sever a teprve pak na východ). Dav 200 bojovníků (poloměr ½) se v ohbí
-zasekl napořád: vedoucí jednotka stojí ve vnitřním rohu a musí krokem
-na sever trochu doleva, spoluhráč vlevo vedle ní míří na střed téže
-dlaždice [138, 150]. Obě se tvrdě blokují (vzdálenost ≈ 1,0 = součet
-poloměrů). `MutualQueueBreakTicks` zruší jen čekání ve frontě
-(`IsQueuedInNarrowPassage`), fyzický střet zůstane, a 49 jednotek stálo
-přes 6 000 kroků s `BlockedTicks` > 1 600. Pravidlo C šířku 2 dovoluje,
-takže jde o chybu pohybu, ne mapy. Mapa byla v 4.1 upravena (mělčina
-jezera poloměr 28 → přechod ≥ 3), aby test davu nezávisel na této chybě.
-Zadání: *Oprav pohyb tak, aby skupina jednoho rozkazu prošla lomeným
-průchodem šířky 2 bez uváznutí (např. při vzájemném zablokování ustoupí
-jednotka s vyšším `EntityId` stranou / dozadu, nebo flow field v ohbí
-míří na dlaždici za ohybem). Žádná jednotka nesmí čekat věčně.
-Testy: syntetická mapa s „esíčkem“ šířky 2 (stejná geometrie jako výše),
-dav 200 projde a ustálí se; stávající testy chodeb, mezery a hustoty
-beze změny; determinismus.*
+**3.8 Uváznutí davu v lomeném průchodu šířky 2** → přesunuto do úkolu **5.0**
+(rozhodnutí 12/2026: řeší se před soubojem, po úkolu 4.4).
 
 ---
 
@@ -347,16 +329,166 @@ kasárna bojovníky a střelce. Kontrola surovin (všech 6, včetně jídla)
 a limitu populace 200. Suroviny se odečtou při zařazení do fronty.
 Zrušení položky ve frontě vrací 100 % surovin (rozhodnuto).*
 
-*Testy: zařazení odečte přesnou cenu všech surovin; bez dostatku
-suroviny se zařazení odmítne; limit populace 200 (jednotka, která by
-ho překročila, se nezařadí / nedokončí – rozhodni a zdůvodni);
-zrušení vrátí suroviny; se startovními surovinami (normální) jde
-vyrobit tolik stavitelů, kolik dovolí bohatství a jídlo z dat;
-determinismus a uložení s rozpracovanou frontou.*
+*Dále (rozhodnuto 12/2026):*
+1. *Zničení budovy s frontou: když je budova zničena, všechny jednotky
+   ve frontě (i ta rozpracovaná) vrátí hráči 100 % svých surovin a fronta
+   zanikne spolu s budovou. Souboj přijde až v 5.1 – připrav proto obecné
+   zničení budovy (např. `World.DestroyBuilding`), které 5.1 použije;
+   v testech ho volej přímo.*
+2. *Výstup jednotky z budovy: když je jednotka hotová, zkontroluje se, zda
+   může vyjít – musí existovat volná dlaždice sousedící s budovou
+   (průchozí pro její způsob pohybu, bez budovy, ložiska a bez jednotky,
+   do které by se zanořila). Pokud žádná volná není, jednotka **nevznikne**,
+   výroba zůstane na 100 % a čeká, dokud se některá sousední dlaždice
+   neuvolní; další položky fronty mezitím také čekají. Hráč dostane hlášku
+   (např. „Jednotka nemůže opustit budovu“) – jen jednou, ne každý krok.
+   Volná dlaždice se vybírá deterministicky: nejbližší k bodu shromáždění,
+   není-li nastaven, pevné pořadí kolem budovy; shodu rozhoduje pořadí
+   dlaždic. Populace se započítá až ve chvíli, kdy jednotka skutečně vznikne.*
+3. *Bod shromáždění: hráč může budově nastavit bod shromáždění
+   (`SetRallyPointCommand`, i do mlhy války; zrušení = nastavit „žádný“).
+   - Bez bodu shromáždění nová jednotka zůstane stát na dlaždici, kde
+     vznikla (to je její stanoviště).
+   - S bodem shromáždění dostane nová jednotka po vzniku rozkaz pohybu
+     na zadané místo a platí pro ni všechna standardní pravidla pohybu
+     (hledání cesty podle znalosti týmu, cílová místa, uhýbání, pravidlo B…).
+     Každá hotová jednotka dostane vlastní rozkaz (vlastní `MoveOrderId`).
+   - Bod shromáždění je součást stavu budovy (hash, snapshot) a zanikne
+     se zničením budovy.
+   - Bod shromáždění na ložisku (rozhodnuto): jednotka se snaží dostat
+     co nejblíže k bodu shromáždění (standardní pravidla pohybu). Pokud
+     jednotka umí danou surovinu těžit (stavitel), automaticky zahájí
+     těžbu tohoto ložiska podle pravidel těžby (úkol 4.2 – `max_workers`,
+     čekání na místo, hledání dalšího ložiska po vyčerpání, odnesení
+     nákladu…). Jednotka, která těžit neumí (bojovník, střelec), jen dojde
+     k ložisku a zůstane stát. Bod se váže na ložisko: když ložisko mezitím
+     zmizí (vytěženo, podle znalosti týmu), bod zůstane na jeho místě jako
+     obyčejný bod na zemi.*
+
+*Testy:*
+- *fronta: zařazení odečte přesnou cenu všech surovin; bez dostatku suroviny
+  se zařazení odmítne; limit populace 200 (jednotka, která by ho překročila,
+  se nezařadí / nedokončí – rozhodni a zdůvodni); zrušení vrátí 100 %;
+  se startovními surovinami (normální) jde vyrobit tolik stavitelů, kolik
+  dovolí bohatství a jídlo z dat,*
+- *zničení budovy: suroviny všech položek fronty (i rozpracované) se vrátí
+  přesně; fronta i bod shromáždění zmizí; zničení budovy bez fronty nic
+  nevrací,*
+- *výstup: budova obklopená ze všech stran (jednotkami, ložisky, terénem)
+  – jednotka nevznikne, výroba čeká na 100 %, populace se nezapočítá,
+  hláška přijde jednou; po uvolnění jedné dlaždice jednotka vznikne právě
+  tam; následující položka fronty mezitím nezačne vznikat,*
+- *bod shromáždění: bez bodu jednotka stojí, kde vznikla; s bodem dojde
+  na místo (i přes mlhu, podle znalosti týmu); víc jednotek se u bodu
+  rozmístí podle cílových míst; vznikne na dlaždici nejbližší k bodu;
+  přenastavení bodu ovlivní jen nově vyrobené jednotky,*
+- *bod shromáždění na ložisku: nový stavitel začne těžit (dodrží
+  `max_workers` – šestý stavitel u dolu čeká, jak určuje 4.2); bojovník
+  dojde k ložisku a stojí; bod na ložisku, které mezitím zmizí, se chová
+  jako bod na zemi; stavitel s bodem na ložisku jiné suroviny, než umí
+  těžit (pokud by takový existoval), jen dojde a stojí,*
+- *determinismus a uložení s rozpracovanou frontou, s čekající hotovou
+  jednotkou a s nastaveným bodem shromáždění.*
 
 ---
 
 ## Fáze 5 – Souboj
+
+**5.0 Uváznutí ve skupině – přednost podle postupu na trase + míření podle flow fieldu**
+(Provést hned po úkolu 4.4, před 5.1 – souboj, útok za pohybu i AI stojí
+na pohybu a zaseknutá armáda by se v nich hledala mnohem hůř.)
+
+Kontext (nalezeno v úkolu 4.1, původně úkol 3.8): na mapě „Brody“ tvořila
+jižní mělčina jezera přechod přes koryto řeky široký 2 dlaždice, lomený
+do „esíčka“ (dlaždice [139, 151] je hluboká voda, flow field vede ze
+[138, 151] na sever a teprve pak na východ). Dav 200 bojovníků (poloměr ½)
+se v ohbí zasekl napořád: vedoucí jednotka stojí ve vnitřním rohu a musí
+krokem na sever trochu doleva, spoluhráč vlevo vedle ní míří na střed téže
+dlaždice [138, 150]. Obě se tvrdě blokují (vzdálenost ≈ 1,0 = součet
+poloměrů). `MutualQueueBreakTicks` zruší jen čekání ve frontě, fyzický
+střet zůstane; 49 jednotek stálo přes 6 000 kroků. Mapa byla v 4.1
+provizorně upravena (mělčina jezera poloměr 28 → přechod ≥ 3).
+
+Příčiny:
+1. jednotky míří na **střed sousední dlaždice** – v ohybu se trasy
+   sousedních jednotek sbíhají do jednoho bodu,
+2. pro fyzický střet dvou jednotek **téhož rozkazu** neexistuje pravidlo,
+   kdo uhne (pravidlo B řeší různé rozkazy, 3.11 / 3.12 jen frontu) –
+   vztah „kdo komu uhne“ není antisymetrický, a tak vzniká deadlock.
+
+Zadání: *Oprav pohyb kombinací dvou mechanismů:*
+
+*A) Přednost v rámci skupiny podle postupu na trase (hlavní řešení)*
+- *Platí pro dvě jednotky **téhož rozkazu** (`MoveOrderId`), které se
+  vzájemně blokují (krok obou je ořezaný o tu druhou) a žádná se
+  `GroupYieldDetectTicks` kroků nepřiblížila k cíli (hodnota v datech,
+  návrh 5 kroků).*
+- *Přednost má jednotka **blíž k cíli podle ceny cesty** – u flow fieldu
+  hodnota pole na její dlaždici, u jednotky s vlastní cestou A* zbývající
+  délka cesty. Při shodě rozhoduje nižší `EntityId`. Funkce priority musí
+  být jedna a sdílená, aby vztah byl vždy antisymetrický.*
+- *Jednotka bez přednosti **uhne**: nejdřív stranou (kolmo na směr
+  jednotky s předností, na volnější stranu), když to nejde, o krok zpět
+  (po ½, ¼ … kroku jako u pravidla 4.7b). Po uvolnění pokračuje v cestě.
+  Uhnutí může vyvolat řetěz (jednotka za ní uhne také) – řetěz se šíří
+  jen směrem od cíle, takže nemůže vzniknout cyklus.*
+- *Stav uhýbání (kdo komu, od kdy) je součást stavu: hash i snapshot.*
+- *Sjednoť s pravidlem 3.12 (`MutualQueueBreakTicks`): rozbití vzájemného
+  čekání ve frontě používá stejnou funkci priority (cena cesty, pak
+  `EntityId`) místo samotného `EntityId`.*
+
+*B) Míření podle směru flow fieldu (doplněk – méně střetů v ohybech)*
+- *Jednotka na flow fieldu nemíří na střed sousední dlaždice, ale na bod
+  ve vzdálenosti `SteerLookaheadTiles` (v datech, návrh 1,5 dlaždice)
+  ve směru pole od své **skutečné pozice** (směr pole se interpoluje
+  z okolních dlaždic, celočíselně ve fixed-pointu).*
+- *Bod se použije, jen když k němu vede volná přímka bez řezání rohů
+  (stejná kontrola jako vyhlazení cesty 2.10); jinak se zkracuje až
+  na střed sousední dlaždice (dnešní chování).*
+- *Jednotky s vlastní cestou A* používají stávající vyhlazení cesty 2.10.*
+
+*Vazby na stávající pravidla (nesmí se změnit):*
+- *pravidlo B (různé rozkazy): beze změny – A se týká jen téhož rozkazu,*
+- *nepřátelé: tvrdé blokování 4.4 / 4.5 beze změny – A ani B na ně
+  nepůsobí, zablokovaná skupina dál tlačí,*
+- *stojící spojenci: uhýbání a návrat 4.1–4.3 a 4.8 beze změny – jednotka,
+  která uhne podle A, je jdoucí jednotka a stanoviště si nezakládá,*
+- *zástup v úzkém průchodu 3.11: zůstává – A řeší fyzický střet, 3.11
+  pořadí ve frontě; obě používají stejnou funkci priority,*
+- *cílová místa 3.6–3.10: A platí jen ve fázi cesty; ve fázi příchodu
+  (jednotka už má cílové místo) dál platí 3.9,*
+- *pojistky 4.9 / 4.9a: uhýbání podle A je „čekání kvůli spojencům“
+  a spadá pod strop 4.9a,*
+- *létající jednotky: A ani B se jich netýká (vlastní vrstva kolizí),*
+- *zákaz trvalého překryvu a test hustoty: beze změny.*
+
+*Testy:*
+- *původní chyba: syntetická mapa s „esíčkem“ šířky 2 (stejná geometrie
+  jako výše) – dav 200 projde a ustálí se; žádná jednotka nečeká věčně,*
+- *ohyb vytvořený ze stromů a ohyb vytvořený budovou (situace, které
+  pravidlo C nezachytí) – dav projde,*
+- *skupiny po 2, 5 a 20 jednotkách v ohybu šířky 2 i 3,*
+- *priorita: jednotka blíž k cíli nikdy neustupuje jednotce za sebou;
+  při shodné ceně rozhodne `EntityId`; vztah je antisymetrický (test
+  na všech dvojicích z náhodného davu),*
+- *A bez B a B bez A (přepínač v testu): A samo zabrání uváznutí,
+  B samo sníží počet střetů – vypiš počet aktivací A v obou případech,*
+- *B: jednotka nemíří přes roh skály (žádné řezání rohů), na rovné
+  ploše se trasa nezmění,*
+- *vazby: pravidlo B mezi dvěma rozkazy funguje jako dřív; nepřátelský
+  zátaras se neprolomí; chodba plná stojících spojenců (3.4) projde a ti
+  se vrátí; test hustoty, chodby a mezery beze změny; zástup 3.11 dál
+  funguje; jednotka uhýbající podle A nezaloží stanoviště,*
+- *mapa „Brody“ vrácená do původní podoby (mělčina jezera jako před
+  úkolem 4.1) – test davu projde,*
+- *determinismus a uložení / načtení uprostřed uhýbání (stejný hash
+  v každém kroku).*
+
+*Měření: doba ustálení, medián a maximum vzdálenosti od cíle a počet
+zablokovaných jednotka-kroků na testu davu 200 (mapa Brody původní
+i upravená), v esíčku a v chodbě široké 2 (20 proti 20) – před a po.
+Vypiš tabulku a porovnej se 3.5.*
+
 
 **5.1 Útok a smrt**
 Zadání: *Implementuj `AttackCommand`, automatické vyhledání cíle v dosahu,
@@ -467,6 +599,49 @@ zastaví simulaci, v multiplayeru jen otevře menu (hra běží dál).*
 
 ## Fáze 7 – Výkon a replay
 
+**7.0 Sektory pro hledání cesty (HPA*)**
+Kontext: po úkolu 3.3 se běžné případy vejdou do rozpočtu, ale nejhorší
+případ ne – jedna skupina rozptýlená přes mapu 512×512 ~60 ms a 8 hráčů
+útočících přes celou mapu ve stejném kroku ~440 ms (rozpočet celého kroku
+je 20 ms). Předčasné ukončení Dijkstry tu nepomůže, protože jednotky jsou
+opravdu daleko.
+Zadání: *Implementuj hierarchické hledání cesty se sektory:*
+- *mapa se rozdělí na sektory (velikost v datech, návrh 16×16 dlaždic),
+  na hranicích sektorů se najdou průchody (portály) a předpočítají ceny
+  mezi portály uvnitř sektoru – vznikne malý abstraktní graf,*
+- *graf je zvlášť pro každý způsob pohybu (ground, naval, hybrid)
+  a vychází ze **znalosti týmu** (úkol 3.6), ne ze skutečnosti,*
+- *dlouhá cesta: A* na abstraktním grafu najde trasu přes sektory,
+  flow field se počítá **jen v sektorech na trase** (k dalšímu portálu);
+  pole sektorů se ukládají do cache a sdílejí mezi skupinami téhož týmu,*
+- *krátké cesty dál řeší stávající A* / flow field s předčasným ukončením,*
+- *změna dynamické vrstvy (stavba, zničení budovy, vykácení stromu,
+  zmizení ložiska) přepočítá jen dotčené sektory a jejich portály,
+  deterministicky,*
+- *abstraktní graf i cache jsou odvozená data – nejsou v hashi ani
+  v uložené hře, po načtení se spočítají znovu se stejným výsledkem,*
+- *označ místa `// VÝKON: závisí na velikosti mapy`.*
+
+*Testy: cesta přes sektory je nejvýš o X % delší než optimální (X navrhni
+a zdůvodni, porovnej s úplným A*); nedosažitelný cíl; budova postavená
+přes portál uzavře průchod a trasa se změní (tým stavitele hned, nepřítel
+až v dohledu); vykácený les otevře nový portál; přepočítají se jen dotčené
+sektory; determinismus; uložení a načtení uprostřed dlouhého přesunu
+(stejný hash v každém kroku).*
+
+*Měření v Release na `test_8p_512.map` – stejné scénáře jako v úkolu 3.3
+(blízko cíle, střední vzdálenost, rozptýlená skupina, 8 hráčů k sousednímu
+a k protějšímu startu), před a po. Vypiš tabulku (ms, počet zpracovaných
+dlaždic) a čas přepočtu sektorů po stavbě budovy. Cíl: nejhorší případ
+8 hráčů přes celou mapu pod 20 ms za krok. Pokud nestačí, navrhni
+rozložení výpočtu do více kroků (počítané v dlaždicích, ne v čase).*
+
+*Doladění prahu pro flow field (z úkolů 3.1/3.2, zatím PROVIZORNÍ 8 jednotek):
+po zavedení sektorů změř pro skupiny o 1, 2, 4, 6, 8, 12, 16 a 24 jednotkách
+a pro krátkou, střední a dlouhou vzdálenost čas „A* pro každou jednotku“
+proti „jeden flow field“. Vypiš tabulku a navrhni nový práh (případně
+různý pro krátké a dlouhé cesty). Hodnota zůstává v datech.*
+
 **7.1 Zátěžový test**
 Zadání: *Headless benchmark: 8 hráčů × 200 populace v boji, na mapě
 256×256 i 512×512. Změř průměrnou a maximální délku kroku simulace,
@@ -528,6 +703,21 @@ rozdělí do pruhů (každá drží svou stranu) místo couvání podle pravidla
 Kritérium úspěchu: v chodbě široké 2 dlaždice se skupiny po 5 i 20 jednotkách
 minou bez couvání (v úkolu 3.5 pozdější skupina po 5 couvala asi
 o 4 dlaždice). Determinismus, srovnávací tabulka s 3.5.*
+
+**P.5 Test pravidla 4.9 (pojistka návratu na stanoviště)**
+Kontext: pravidlo 4.9 (10 s zablokované cesty domů → stanoviště = aktuální
+pozice) je naprogramované od úkolu 3.5, ale nemá vlastní test – v úkolu 3.5
+se nepodařilo sestavit čistý scénář (se spojenci zasáhne 4.8, s nepřáteli
+chyba z úkolu 3.7). Do té doby nekonečné čekání jistí strop 4.9a (2 min).
+Odloženo rozhodnutím 12/2026; pokud se 3.7 bude dělat dřív, přidej test
+rovnou tam.
+Zadání: *Napiš test pravidla 4.9. Navrhovaný scénář: jednotka uhne skupině
+procházející chodbou; za ní chodbu uzavřou stojící nepřátelé (nestojí
+na stanovišti, jen v cestě k němu); po 10 s zablokované cesty se stanovištěm
+stane aktuální pozice a jednotka se přestane vracet. Kontrolní test:
+volná chůze domů limit neubírá (jednotka, která jde domů dlouho, ale bez
+zablokování, stanoviště nezapomene). Ověř, že test selže, když se pojistka
+4.9 vypne. Determinismus.*
 
 ---
 

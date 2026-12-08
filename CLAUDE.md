@@ -238,7 +238,10 @@ budova** a přijímá všechny suroviny.
 **Hledání dalšího ložiska:** když je ložisko vyčerpané (nebo zmizelo),
 stavitel hledá nejbližší ložisko **stejné suroviny** jen v okruhu svého
 `sight_range` od své aktuální pozice, podle **znalosti týmu** (ne
-skutečnosti). Když žádné nenajde, zůstane stát a čeká na příkaz.
+skutečnosti). Když žádné nenajde, **nejdřív odnese náklad do skladu**
+(je-li nějaký), pak **čeká u skladu** na další příkaz a hráč dostane
+hlášku (např. „Stavitel nemá co těžit“). Bez nákladu jde rovnou ke skladu.
+(Rozhodnuto 12/2026, nahrazuje „zůstane stát i s nákladem“ z úkolu 4.2.)
 
 **Počet stavitelů u ložiska (`max_workers`)** určuje velikost ložiska:
 1×1 → 1, 2×2 → 3, 3×3 → 5. Stavitel těží ze sousední dlaždice ložiska;
@@ -312,7 +315,7 @@ další stavitelé nad limit čekají nebo jdou k jinému ložisku stejné surov
   Ocel a dračí sklo jsou vždy 0. Částky jsou v datech.
 - Násobení se počítá celočíselně (deterministicky).
 
-**Rozhodnutí úkolu 4.1 (k potvrzení):**
+**Rozhodnutí úkolu 4.1 (potvrzeno 12/2026):**
 - Startovní suroviny („normální“) jsou v `race.json` rasy (`starting_resources`),
   protože sadu surovin určuje rasa; volby nízké / normální / vysoké
   a bohatost surovin jsou procenta v `/data/match.json`.
@@ -321,8 +324,9 @@ další stavitelé nad limit čekají nebo jdou k jinému ložisku stejné surov
 - Mapa smí přepsat zásobu ložiska 4. hodnotou řádku: `typ x y zásoba`.
 - Bohatost se násobí celočíselně a zaokrouhluje dolů; zásoba ložiska
   po vynásobení neklesne pod 1 (jinak by bylo vyčerpané už na startu).
-- Férovost startů: PROVIZORNÍ okruh 30 dlaždic a tolerance 10 %
-  (`start_fairness` v `deposits.json`). Porovnává se **po surovinách**
+- Férovost startů (potvrzeno): okruh 30 dlaždic a tolerance 10 %
+  (`start_fairness` v `deposits.json`) – obě hodnoty jsou v datech
+  a dají se kdykoli upravit bez změny kódu. Porovnává se **po surovinách**
   (ne jeden součet), ložisko patří ke startu podle svého středu.
 - Rasa hráče je součást stavu (hash, snapshot) – budou na ní záviset
   stavba a výroba.
@@ -331,7 +335,7 @@ další stavitelé nad limit čekají nebo jdou k jinému ložisku stejné surov
   stejně daleko od dvou sousedních startů a rozmístěná souměrně, takže
   každý start má ke krystalům stejné vzdálenosti.
 
-**Rozhodnutí úkolu 4.2 (k potvrzení):**
+**Rozhodnutí úkolu 4.2 (potvrzeno 12/2026):**
 - Sklad je **hotová budova** (`World.CreateBuilding`): blokuje dlaždice, má
   dohled, je ve znalosti týmů (vlastník ji zná vždy, nepřítel až v dohledu),
   v hashi i snapshotu. Stavění, cenu, životy a pravidla terénu pro budovy
@@ -344,9 +348,11 @@ další stavitelé nad limit čekají nebo jdou k jinému ložisku stejné surov
 - Těží se, jen když stavitel **stojí** na dlaždici u ložiska; odsunutý
   spojencem těžbu přeruší a po návratu pokračuje.
 - Náklad se odevzdá, jakmile stavitel vstoupí na dlaždici sousedící se skladem
-  (i za chůze). Sklad = jen **vlastní** budova, ne spojenecká.
-- Stavitel po vyčerpání bez dalšího ložiska v dohledu zůstane stát
-  **i s nákladem** (neodnese ho – doslova „zůstane stát a čeká na příkaz“).
+  (i za chůze). Sklad = jen **vlastní** budova, ne spojenecká (potvrzeno
+  12/2026 – každý hráč má vlastní ekonomiku).
+- ~~Stavitel po vyčerpání bez dalšího ložiska zůstane stát i s nákladem.~~
+  ZMĚNĚNO (rozhodnuto 12/2026): nejdřív odnese náklad do skladu, pak čeká
+  u skladu a hráč dostane hlášku – viz „Hledání dalšího ložiska“.
 - Příkaz k těžbě jiné suroviny náklad **vysype**; pohyb a zastavení těžbu
   zruší, náklad zůstane.
 - Příkaz k těžbě se ověřuje podle znalosti týmu (neznámé ložisko nejde zadat).
@@ -362,11 +368,22 @@ velký zlatý důl, G = 51 kroků): vzdálenost 3 / 6 / 12 / 20 → 96,8 / 73,2 
 stavitel odevzdává už na hraně dlaždice u skladu). Pozor: `gather_rate` „1/5“
 je ve fixed-pointu 0,1992, takže G vyjde 51 místo 50 kroků.
 
-**Rozhodnutí úkolu 4.3 (k potvrzení):**
-- Kdo staví (potvrzeno): stavba postupuje, jen když u ní stojí stavitel;
-  každý stavitel přidá 1 krok práce za krok (PROVIZORNÍ lineárně, bez
-  stropu – omezuje jen počet dlaždic kolem budovy). Opuštěnou stavbu dokončí
-  kterýkoli vlastní stavitel příkazem `ContinueBuildCommand`.
+**Rozhodnutí úkolu 4.3 (potvrzeno 12/2026):**
+- Kdo staví (potvrzeno): stavba postupuje, jen když u ní stojí stavitel.
+  Opuštěnou stavbu dokončí kterýkoli vlastní stavitel příkazem
+  `ContinueBuildCommand`.
+- **Víc stavitelů na jedné stavbě (rozhodnuto 12/2026, nahrazuje lineární
+  přínos bez stropu):**
+  - na jedné budově staví **nejvýš 5 stavitelů** současně (hodnota v datech);
+    další stavitelé **čekají u stavby**, a jakmile se místo uvolní
+    (některý z pěti odejde), nejbližší čekající nastoupí (potvrzeno),
+  - **klesající přínos:** 1. stavitel přidá 100 %, 2. 50 %, 3. 33 %,
+    4. 25 %, 5. 20 % (harmonická řada 1/n). Pět stavitelů staví
+    ~2,28× rychleji než jeden.
+  - DETERMINISMUS: počítej celočíselně – práce v jednotkách 1/60 kroku
+    (60 = nejmenší společný násobek 1–5): stavitelé přidají za krok
+    60 / 30 / 20 / 15 / 12 jednotek (5 stavitelů = 137). Čas stavby
+    v datech (kroky) se při porovnání násobí 60. Žádné zaokrouhlování.
 - Budovy mají v datech `allowed_terrain` (zatím všechny jen `land`).
 - Krok 1 (zadání) se řídí **znalostí týmu** (nepřátelská budova v mlze příkaz
   neodmítne – odmítnutí by prozradilo, co je v mlze); krok 3 (příchod)
@@ -376,14 +393,52 @@ je ve fixed-pointu 0,1992, takže G vyjde 51 místo 50 kroků.
 - Po zahájení vzniknou **základy**: suroviny jsou odečtené, ale plocha ještě
   neblokuje, dokud z ní vlastní a spojenecké jednotky neodejdou na nejbližší
   volné místo (tam je i nové stanoviště). Vstoupí-li na základy nepřítel,
-  stavba čeká, dokud neodejde (PROVIZORNÍ – bez časového limitu).
+  stavba čeká, dokud neodejde (potvrzeno – bez časového limitu).
 - Rozestavěná budova blokuje a vidí; sklad je jen **hotová** budova.
 - Hlášky hráči (odmítnutý příkaz, „Stavba nebyla zahájena“, „Stavba
   dokončena“) jsou výstup kroku (`World.Notifications`), ne stav – nejsou
   v hashi ani v uložené hře.
 - Pohyb / zastavení stavbu zruší (stavba zůstane rozestavěná); těžba
   a stavba se navzájem ruší.
-- Zrušení stavby s vrácením surovin zatím není.
+- **Zrušení rozestavěné budovy (rozhodnuto 12/2026):** vlastník může
+  stavbu zrušit (`CancelBuildCommand`). Vrátí se **fixně 50 %** ceny
+  každé suroviny, zaokrouhleno dolů (celočíselně). Platí od chvíle, kdy
+  byly suroviny odečtené (základy i rozestavěná budova), bez ohledu
+  na průběh stavby. Budova zmizí, dlaždice se uvolní (změna dynamické
+  vrstvy – nepřítel se o ní dozví až v dohledu), stavitelé u ní přestanou
+  stavět a zůstanou stát. Před odečtením surovin (stavitel jde na místo)
+  se zrušení rovná zrušení příkazu – nic se nevrací, protože nic nebylo
+  odečteno.
+
+**Rozhodnutí úkolu 4.4 – výroba jednotek (k potvrzení):**
+- Fronta výroby je stav budovy (hash, snapshot). Vyrábí jen **hotová** budova,
+  vždy první položka; 1 krok = 1 krok průběhu, hotovo při `build_time`.
+- Položka fronty má vlastní číslo; `CancelProductionCommand` ruší podle čísla,
+  ne indexu (v lockstepu by se index mezitím mohl posunout). Vrací 100 %.
+- **Limit populace** (`population_limit` v `/data/match.json`, 200) se hlídá
+  **při zařazení**: populace existujících jednotek + rezervace všech front
+  hráče + nová jednotka ≤ limit. Do populace se jednotka započítá až vznikem.
+  Při dokončení se limit kontroluje znovu jen jako pojistka (převzaté
+  jednotky) – jednotka pak čeká na 100 % jako u blokovaného výstupu.
+- `World.DestroyBuilding` vrátí 100 % ceny všech položek fronty; cenu stavby
+  rozestavěné budovy nevrací (pro zničení zatím nerozhodnuto, viz 5.1).
+- Výstup: dlaždice v 8-okolí budovy (i rohy); pevné pořadí bez bodu
+  shromáždění = spodní řada zleva doprava, pravý sloupec zdola nahoru,
+  horní řada zprava doleva, levý sloupec shora dolů. Jednotka se nesmí
+  zanořit do jednotky téže vrstvy kolizí (dotyk je v pořádku).
+- Hlášky výroby (`ProductionBlocked`, `UnitProduced`, odmítnutí) jsou výstup
+  kroku; „jen jednou“ hlídá stav budovy `Hold` (je v hashi i snapshotu).
+- Bod shromáždění: každé nastavení dostane **skupinu cílových míst**
+  (`ArrivalGroupId`, z řady čísel rozkazů). Jednotky téhož bodu mají každá
+  vlastní `MoveOrderId` (pravidlo B), ale sdílí mřížku cílových míst
+  (rozteč podle největší vyráběné jednotky, místa se vybírají jen z prvních
+  N, N = počet jednotek skupiny – shluk se plní od středu). U běžného
+  rozkazu je `ArrivalGroupId` = `MoveOrderId`, chování se nemění.
+- Bod na ložisku = střed ložiska. Stavitel ložisko těží, jen když ho tým
+  zná, podle znalosti v něm něco je a surovinu umí těžit; jinak jde na bod.
+- Nepovinné pole jednotky `can_gather` (seznam surovin, prázdné = vše) –
+  připraveno pro jednotky, které těží jen něco; platí i pro `GatherCommand`.
+- PROVIZORNÍ: nejdelší fronta 50 položek (jen technická pojistka).
 
 **Pozdější ekonomické mechaniky** (do prototypu nepatří, viz TASKS.md E.1–E.4):
 zvěř a lov, zpracování oceli a dračího skla ve specializovaných budovách,
