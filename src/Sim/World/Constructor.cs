@@ -12,8 +12,10 @@ namespace Rts.Sim.GameWorld
     /// jednu práci – zadání stavby ruší těžbu a naopak.
     /// </summary>
     /// <remarks>
-    /// Stavba má dvě fáze stavitele: cesta na místo (<see cref="ConstructPhase.ToSite"/>)
-    /// a stavění (<see cref="ConstructPhase.Building"/>). Dokud stavba není zahájená,
+    /// Stavba má tři fáze stavitele: cesta na místo (<see cref="ConstructPhase.ToSite"/>),
+    /// stavění (<see cref="ConstructPhase.Building"/>) a čekání u stavby, na které
+    /// už staví nejvíc stavitelů (<see cref="ConstructPhase.Waiting"/>, úkol 4.5).
+    /// Dokud stavba není zahájená,
     /// stavitel zná jen plánovaný typ a místo (<see cref="BuildingTypeId"/>,
     /// <see cref="SiteOrigin"/>); po zahájení ji odkazuje přes <see cref="SiteId"/>
     /// (<see cref="EntityId"/>, ne objekt – CLAUDE.md, „Serializovatelný stav“).
@@ -55,6 +57,9 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>Kolikrát po sobě stavitel nedošel, kam šel (pojistka jako u těžby).</summary>
         public int Retries { get; internal set; }
+
+        /// <summary>True, pokud je stavitel u zahájené stavby – staví, nebo čeká na místo.</summary>
+        public bool IsAtSite => Phase == ConstructPhase.Building || Phase == ConstructPhase.Waiting;
 
         /// <summary>True, pokud umí postavit budovu <paramref name="buildingId"/>.</summary>
         public bool CanBuildType(string buildingId)
@@ -146,11 +151,11 @@ namespace Rts.Sim.GameWorld
             };
 
             bool idle = constructor.Phase == ConstructPhase.Idle;
-            bool valid = constructor.Phase >= ConstructPhase.Idle && constructor.Phase <= ConstructPhase.Building
+            bool valid = constructor.Phase >= ConstructPhase.Idle && constructor.Phase <= ConstructPhase.Waiting
                 && Array.TrueForAll(ids, id => id.Length <= MaxSnapshotListLength && map.FindBuildingType(id) != null)
                 && idle == (constructor.BuildingTypeId.Length == 0)
                 && (idle || (map.FindBuildingType(constructor.BuildingTypeId) != null && map.IsInside(constructor.SiteOrigin) && map.IsInside(constructor.WorkTile)))
-                && (constructor.Phase != ConstructPhase.Building || constructor.SiteId.IsValid)
+                && (!constructor.IsAtSite || constructor.SiteId.IsValid)
                 && constructor.Retries >= 0;
             if (!valid)
             {

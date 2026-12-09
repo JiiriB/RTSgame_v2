@@ -229,6 +229,11 @@ namespace Rts.Sim.Tests.Systems
         /// stavitel přestane těžit (jiný důl v dohledu není) a příkaz k těžbě
         /// vyčerpaného dolu se odmítne.
         /// </summary>
+        /// <remarks>
+        /// Upraveno v úkolu 4.5: dřív stavitel zůstal stát i s nákladem 7. Podle
+        /// nového pravidla („Hledání dalšího ložiska“, rozhodnuto 12/2026) náklad
+        /// odnese do skladu a čeká u něj – test proto čeká na odevzdání.
+        /// </remarks>
         [Fact]
         public void DepletedLargeMine_Remains_AndYieldsNothing()
         {
@@ -241,14 +246,17 @@ namespace Rts.Sim.Tests.Systems
             ResourceDeposit mine = world.Deposits[0];
 
             simulation.Order(tick => new GatherCommand(0, tick, builder.Id, mine.Id));
+            int start = world.Stock("wealth");
             simulation.RunUntil(() => mine.IsDepleted, 200, "důl se vyčerpá");
+            Assert.Equal(GatherPhase.ToStorage, builder.Gatherer!.Phase);
+            simulation.RunUntil(() => builder.Gatherer.Phase == GatherPhase.Idle, 300, "náklad odevzdán");
             simulation.Run(50);
 
             Assert.True(world.TryGetDeposit(mine.Id, out _));
             Assert.Equal(0, mine.Amount);
             Assert.True(world.Obstacles.IsBlocked(51, 51));
-            Assert.Equal(7, builder.Gatherer!.CarriedAmount);
-            Assert.Equal(GatherPhase.Idle, builder.Gatherer.Phase);
+            Assert.Equal(0, builder.Gatherer.CarriedAmount);
+            Assert.Equal(start + 7, world.Stock("wealth"));
             Assert.Equal(0, world.Fog.GetKnowledge(world.TeamOf(0)).Find(mine.Id)!.Amount);
             Assert.False(new GatherCommand(0, world.CurrentTick, builder.Id, mine.Id).IsValid(world));
         }
@@ -279,8 +287,8 @@ namespace Rts.Sim.Tests.Systems
 
         /// <summary>
         /// Hranice dohledu: ložisko, jehož dlaždice má střed přesně na kruhu
-        /// <c>sight_range</c>, stavitel najde; o dlaždici dál už ne – zůstane stát
-        /// a čeká na příkaz.
+        /// <c>sight_range</c>, stavitel najde; o dlaždici dál už ne – nemá co
+        /// těžit, a tak odnese náklad do skladu (úkol 4.5; dřív zůstal stát na místě).
         /// </summary>
         [Theory]
         [InlineData(0, true)]
@@ -311,12 +319,16 @@ namespace Rts.Sim.Tests.Systems
             }
             else
             {
-                Assert.Equal(GatherPhase.Idle, builder.Gatherer!.Phase);
-                Assert.Equal(new TileCoord(51, 50), TileCoord.FromPosition(builder.Position));
+                // Úkol 4.5: místo stání na místě poslední cesta do skladu (bez ložiska).
+                Assert.Equal(GatherPhase.ToStorage, builder.Gatherer!.Phase);
+                Assert.False(builder.Gatherer.DepositId.IsValid);
             }
         }
 
-        /// <summary>Ložisko JINÉ suroviny (keř s plody vedle) stavitel dřeva ignoruje a zůstane stát.</summary>
+        /// <summary>
+        /// Ložisko JINÉ suroviny (keř s plody vedle) stavitel dřeva ignoruje.
+        /// Úkol 4.5: místo stání odnáší dřevo do skladu (dřív zůstal stát).
+        /// </summary>
         [Fact]
         public void NextDeposit_OfOtherResource_IsIgnored()
         {
@@ -330,7 +342,9 @@ namespace Rts.Sim.Tests.Systems
 
             simulation.Order(tick => new GatherCommand(0, tick, builder.Id, world.Deposits[0].Id));
             simulation.RunUntil(() => world.Deposits.Count == 1, 200, "strom zmizí");
-            Assert.Equal(GatherPhase.Idle, builder.Gatherer!.Phase);
+            Assert.Equal(GatherPhase.ToStorage, builder.Gatherer!.Phase);
+            Assert.False(builder.Gatherer.DepositId.IsValid);
+            Assert.Equal("wood", builder.Gatherer.CarriedResource);
         }
 
         /// <summary>

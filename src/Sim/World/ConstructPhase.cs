@@ -12,7 +12,14 @@ namespace Rts.Sim.GameWorld
         /// <summary>Jde na místo stavby (stavba ještě nemusí být zahájená).</summary>
         ToSite = 1,
 
-        /// <summary>Stojí u zahájené stavby a staví.</summary>
+        /// <summary>Stojí u zahájené stavby a staví (drží jedno z míst <see cref="World.MaxBuildersPerSite"/>).</summary>
         Building = 2,
+
+        /// <summary>
+        /// Čeká u zahájené stavby, protože na ní už staví nejvíc stavitelů
+        /// (úkol 4.5). Je to stojící jednotka – uhýbá spojencům (3.4). Když
+        /// se místo uvolní, nastoupí nejbližší čekající.
+        /// </summary>
+        Waiting = 3,
     }
 }

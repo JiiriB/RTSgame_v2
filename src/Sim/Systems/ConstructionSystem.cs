@@ -15,10 +15,27 @@ namespace Rts.Sim.Systems
     /// <remarks>
     /// <para>
     /// <b>Kdo staví (rozhodnutí 4.3):</b> stavba postupuje, jen když u ní stojí
-    /// stavitel; každý stavitel u stavby přidá 1 „krok práce“ za krok
-    /// (2 stavitelé = 2× rychleji, PROVIZORNÍ lineárně). Hotovo při
-    /// <c>build_time</c>. Stavitel, který odejde, stavbu zastaví; dokončit ji
-    /// může kterýkoli vlastní stavitel (<see cref="Commands.ContinueBuildCommand"/>).
+    /// stavitel. Stavitel, který odejde, stavbu zastaví; dokončit ji může
+    /// kterýkoli vlastní stavitel (<see cref="Commands.ContinueBuildCommand"/>).
+    /// </para>
+    /// <para>
+    /// <b>Víc stavitelů – klesající přínos (úkol 4.5).</b> Na stavbě pracuje
+    /// nejvýš <see cref="World.MaxBuildersPerSite"/> stavitelů (5, z dat); k-tý
+    /// z nich přidá 1/k „kroku práce“ (harmonická řada). Aby nebylo potřeba
+    /// zaokrouhlovat, počítá se práce v jednotkách 1/60 kroku
+    /// (<see cref="WorkUnitsPerTick"/>): 60 je nejmenší společný násobek čísel
+    /// 1–5, takže přínosy 60 / 30 / 20 / 15 / 12 jsou celá čísla. Stavba je hotová
+    /// při <c>build_time</c> × 60. Přínos závisí JEN na počtu stavitelů – kdo je
+    /// „první“, nehraje roli (součet je pro stejný počet vždy stejný).
+    /// </para>
+    /// <para>
+    /// <b>Místa a čekání.</b> Místo na stavbě drží stavitel ve fázi
+    /// <see cref="ConstructPhase.Building"/> – i když ho na chvíli odsunul
+    /// spojenec. Kdo přijde k plné stavbě, čeká u ní (<see cref="ConstructPhase.Waiting"/>,
+    /// stojící jednotka). Na konci kroku se volná místa obsadí NEJBLIŽŠÍMI
+    /// čekajícími (vzdálenost ke středu budovy, shodu rozhoduje nižší
+    /// <c>EntityId</c>). Místa se neukládají zvlášť, odvozují se z fází
+    /// stavitelů (jeden zdroj pravdy – jako rezervace u ložisek).
     /// </para>
     /// <para>
     /// <b>Základy a vyklizení plochy.</b> Po zahájení vzniknou základy
@@ -35,7 +52,8 @@ namespace Rts.Sim.Systems
     /// </para>
     /// <para>
     /// DETERMINISMUS: stavitelé i budovy v pořadí ID, pracovní dlaždice
-    /// v pevném pořadí, vše celočíselně.
+    /// v pevném pořadí, výběr čekajícího podle vzdálenosti a pak ID, vše
+    /// celočíselně (žádné zlomky – proto jednotky 1/60).
     /// </para>
     /// </remarks>
     public static class ConstructionSystem
@@ -43,7 +61,25 @@ namespace Rts.Sim.Systems
         /// <summary>Kolikrát po sobě smí stavitel nedojít na místo, než úkol vzdá (jako u těžby).</summary>
         public const int MaxRetries = 3;
 
-        /// <summary>Jeden krok stavby: stavitelé (cesta, zahájení, práce), pak budovy (vyklizení, dokončení).</summary>
+        /// <summary>
+        /// Jednotek práce v jednom „kroku práce“ (práce jednoho stavitele za krok).
+        /// 60 = nejmenší společný násobek 1, 2, 3, 4, 5 (i 6), takže přínos k-tého
+        /// stavitele 60 / k je vždy celé číslo. Proto je
+        /// <see cref="Data.DataLimits.MaxBuildersPerSite"/> nejvýš 6.
+        /// </summary>
+        public const int WorkUnitsPerTick = 60;
+
+        /// <summary>
+        /// Kolik procent zaplacené ceny vrátí zrušení rozestavěné budovy
+        /// (CLAUDE.md, „Zrušení rozestavěné budovy“: fixně 50 %, zaokrouhleno dolů).
+        /// </summary>
+        public const int CancelRefundPercent = 50;
+
+        /// <summary>
+        /// Jeden krok stavby: stavitelé (cesta, zahájení, práce, čekání) a pak
+        /// budovy (vyklizení plochy, obsazení volných míst čekajícími, přičtení
+        /// práce, dokončení).
+        /// </summary>
         public static void Step(World world)
         {
             IReadOnlyList<Entity> entities = world.Entities;
@@ -56,14 +92,20 @@ namespace Rts.Sim.Systems
                     continue;
                 }
 
-                if (constructor.Phase == ConstructPhase.ToSite)
+                switch (constructor.Phase)
                 {
-                    StepToSite(world, entity, constructor);
+                    case ConstructPhase.ToSite:
+                        StepToSite(world, entity, constructor);
+                        break;
+                    case ConstructPhase.Building:
+                        StepBuilding(world, entity, constructor);
+                        break;
+                    case ConstructPhase.Waiting:
+                        StepWaiting(world, entity, constructor);
+                        break;
                 }
-                else
-                {
-                    StepBuilding(world, entity, constructor);
-                }
+
+                CountAtSite(world, constructor);
             }
 
             // Budovy: zahájení stavby výše jen přidává na konec seznamu, pořadí ID platí.
@@ -75,10 +117,124 @@ namespace Rts.Sim.Systems
                 {
                     TryClearPlot(world, building);
                 }
-                else if (building.State == BuildingState.UnderConstruction && building.BuildProgress >= building.Type.BuildTime)
+
+                FillFreeSlots(world, building);
+                if (building.State == BuildingState.UnderConstruction)
                 {
-                    building.State = BuildingState.Complete;
-                    world.Notify(building.OwnerId, NotificationKind.BuildCompleted, BuildProblem.None, "Stavba dokončena: " + building.Type.Name + ".");
+                    // Práce se přičítá najednou za všechny stavitele – přínos závisí
+                    // jen na jejich POČTU, ne na pořadí (úkol 4.5).
+                    building.BuildProgress = System.Math.Min(building.RequiredWork, building.BuildProgress + WorkPerTick(building.WorkersThisTick, world.MaxBuildersPerSite));
+                    if (building.BuildProgress >= building.RequiredWork)
+                    {
+                        building.State = BuildingState.Complete;
+                        world.Notify(building.OwnerId, NotificationKind.BuildCompleted, BuildProblem.None, "Stavba dokončena: " + building.Type.Name + ".");
+                    }
+                }
+
+                // Pomocná počitadla nejsou stav – mezi kroky musí být vždy nulová.
+                building.SlotHoldersThisTick = 0;
+                building.WaitersThisTick = 0;
+                building.WorkersThisTick = 0;
+            }
+        }
+
+        /// <summary>
+        /// Práce, kterou za jeden krok odvede <paramref name="builders"/> stavitelů
+        /// (v jednotkách 1/60 kroku): 60 + 30 + 20 + 15 + 12… = Σ 60 / k pro
+        /// k = 1 … min(<paramref name="builders"/>, <paramref name="maxBuilders"/>).
+        /// </summary>
+        /// <remarks>
+        /// Příklad: 1 → 60, 2 → 90, 3 → 110, 4 → 125, 5 → 137 (5 stavitelů
+        /// ≈ 2,28× rychleji než jeden). Dělení je vždy beze zbytku
+        /// (<see cref="WorkUnitsPerTick"/>), takže se nic nezaokrouhluje.
+        /// </remarks>
+        public static int WorkPerTick(int builders, int maxBuilders)
+        {
+            int count = System.Math.Min(builders, maxBuilders);
+            int work = 0;
+            for (int k = 1; k <= count; k++)
+            {
+                work += WorkUnitsPerTick / k;
+            }
+
+            return work;
+        }
+
+        /// <summary>
+        /// Stavba zmizela (zničena – <see cref="World.DestroyBuilding"/>, nebo
+        /// zrušena – <see cref="Cancel"/>): všichni stavitelé, kteří na ní
+        /// pracovali, čekali u ní nebo k ní šli, přestanou a zůstanou stát na
+        /// místě bez úkolu (rozhodnuto 12/2026).
+        /// </summary>
+        internal static void ReleaseBuilders(World world, Building site)
+        {
+            foreach (Entity entity in world.Entities)
+            {
+                Constructor? constructor = entity.Constructor;
+                if (constructor != null && constructor.Phase != ConstructPhase.Idle && IsHeadingTo(entity, constructor, site))
+                {
+                    constructor.ClearTask();
+                    entity.Stop();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Najde vlastní NEDOKONČENOU stavbu hráče <paramref name="playerId"/> typu
+        /// <paramref name="buildingTypeId"/> s rohem <paramref name="origin"/>, nebo null.
+        /// </summary>
+        public static Building? FindOwnSite(World world, int playerId, string buildingTypeId, TileCoord origin)
+        {
+            foreach (Building building in world.Buildings)
+            {
+                if (building.OwnerId == playerId && !building.IsComplete && building.Origin == origin && building.Type.Id == buildingTypeId)
+                {
+                    return building;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>True, pokud nějaký vlastní stavitel jde na plánovanou (ještě nezahájenou) stavbu.</summary>
+        public static bool HasPlannedSite(World world, int playerId, string buildingTypeId, TileCoord origin)
+        {
+            foreach (Entity entity in world.Entities)
+            {
+                if (IsPlanned(entity, playerId, buildingTypeId, origin))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Zrušení stavby (<see cref="Commands.CancelBuildCommand"/>). Je-li stavba
+        /// zahájená (základy nebo rozestavěná budova – suroviny už byly odečtené),
+        /// vrátí se <see cref="CancelRefundPercent"/> % ZAPLACENÉ ceny každé
+        /// suroviny zaokrouhleno dolů, budova zmizí a stavitelé zůstanou stát.
+        /// Není-li ještě zahájená (stavitelé jdou na místo), jde jen o zrušení
+        /// příkazu – stavitelé zastaví a nic se nevrací, protože nic nebylo odečteno.
+        /// </summary>
+        internal static void Cancel(World world, int playerId, string buildingTypeId, TileCoord origin)
+        {
+            Building? site = FindOwnSite(world, playerId, buildingTypeId, origin);
+            if (site != null)
+            {
+                world.GetResources(playerId).Refund(CostRecord.Percent(site.PaidCost, CancelRefundPercent));
+                ReleaseBuilders(world, site);
+                world.RemoveBuilding(site.Id);
+                return;
+            }
+
+            foreach (Entity entity in world.Entities)
+            {
+                if (IsPlanned(entity, playerId, buildingTypeId, origin))
+                {
+                    entity.Constructor!.ClearTask();
+                    entity.Stop();
                 }
             }
         }
@@ -149,10 +305,23 @@ namespace Rts.Sim.Systems
                     return;
                 }
 
-                constructor.Phase = ConstructPhase.Building;
                 constructor.SiteId = site.Id;
                 constructor.Retries = 0;
-                StepBuilding(world, entity, constructor);
+
+                // Volné místo bez čekajících → rovnou stavět. Čekají-li už jiní,
+                // přidá se k nim: volné místo na konci kroku dostane NEJBLIŽŠÍ
+                // čekající (pravidlo úkolu 4.5), ne ten, kdo zrovna přišel.
+                CountSite(world, site, entity, out int holders, out int waiters);
+                if (holders < world.MaxBuildersPerSite && waiters == 0)
+                {
+                    constructor.Phase = ConstructPhase.Building;
+                    StepBuilding(world, entity, constructor);
+                }
+                else
+                {
+                    constructor.Phase = ConstructPhase.Waiting;
+                }
+
                 return;
             }
 
@@ -172,47 +341,221 @@ namespace Rts.Sim.Systems
                 return;
             }
 
-            // Krok 4: odečíst přesně cenu a založit stavbu.
+            // Krok 4: odečíst přesně cenu a založit stavbu; budova si zaplacenou
+            // částku uloží (zrušení vrací 50 % z ní, úkol 4.5).
             world.GetResources(entity.OwnerId).Spend(type.Cost);
-            Building started = world.StartConstruction(entity.OwnerId, type, constructor.SiteOrigin);
+            Building started = world.StartConstruction(entity.OwnerId, type, constructor.SiteOrigin, type.Cost);
             constructor.Phase = ConstructPhase.Building;
             constructor.SiteId = started.Id;
             constructor.Retries = 0;
+
+            // Ostatní stavitelé téhož plánu (stejný příkaz) se ke stavbě vážou hned:
+            // zrušení či zničení stavby je pak zastaví a nezaloží novou stavbu.
+            foreach (Entity other in world.Entities)
+            {
+                if (other != entity && IsPlanned(other, entity.OwnerId, type.Id, constructor.SiteOrigin))
+                {
+                    other.Constructor!.SiteId = started.Id;
+                }
+            }
         }
 
         /// <summary>
-        /// Stavění: stojí-li stavitel u stavby, která už blokuje plochu, přidá
-        /// 1 krok práce. Hotová nebo zmizelá stavba → konec; odsunutý stavitel
-        /// se vrátí (stanoviště), nebo si zvolí jinou dlaždici u plochy.
+        /// Stavění: stojí-li stavitel u stavby, která už blokuje plochu, započítá
+        /// se mezi pracující tohoto kroku (práci přičte budova najednou, viz
+        /// <see cref="WorkPerTick"/>). Hotová nebo zmizelá stavba → konec.
+        /// Odsunutý stavitel místo na stavbě DRŽÍ: vrací se na stanoviště, nebo
+        /// si zvolí jinou dlaždici u plochy (nejvýš <see cref="MaxRetries"/>×).
         /// </summary>
         private static void StepBuilding(World world, Entity entity, Constructor constructor)
         {
-            if (!world.TryGetBuilding(constructor.SiteId, out Building? site) || site.IsComplete || site.OwnerId != entity.OwnerId)
+            if (!TryGetOwnSite(world, entity, constructor, out Building? site))
             {
                 constructor.ClearTask();
                 return;
             }
 
-            if (entity.HasMoveTarget)
+            if (!StayAtSite(world, entity, constructor, site))
             {
                 return;
+            }
+
+            if (site.State == BuildingState.UnderConstruction)
+            {
+                site.WorkersThisTick++;
+            }
+        }
+
+        /// <summary>
+        /// Čekání u plné stavby (úkol 4.5): stavitel stojí u ní (uhýbá spojencům
+        /// jako každá stojící jednotka). Místo mu přidělí <see cref="FillFreeSlots"/>.
+        /// Hotová nebo zmizelá stavba → konec čekání.
+        /// </summary>
+        private static void StepWaiting(World world, Entity entity, Constructor constructor)
+        {
+            if (!TryGetOwnSite(world, entity, constructor, out Building? site))
+            {
+                constructor.ClearTask();
+                return;
+            }
+
+            StayAtSite(world, entity, constructor, site);
+        }
+
+        /// <summary>
+        /// Drží stavitele u stavby: jde-li nebo se vrací na stanoviště, čeká se;
+        /// stojí-li jinde (odsunul ho přicházející spojenec), jde zpět na dlaždici
+        /// u plochy – po <see cref="MaxRetries"/> neúspěších úkol vzdá.
+        /// </summary>
+        /// <returns>True, pokud stavitel stojí u plochy.</returns>
+        private static bool StayAtSite(World world, Entity entity, Constructor constructor, Building site)
+        {
+            if (entity.HasMoveTarget)
+            {
+                return false;
             }
 
             if (!IsAdjacent(TileCoord.FromPosition(entity.Position), site.Origin, site.Width, site.Height))
             {
-                if (!entity.HasHome)
+                if (!entity.HasHome && CountRetry(constructor))
                 {
-                    constructor.Phase = ConstructPhase.ToSite;
                     GoToWorkTile(world, entity, constructor, site.Type);
                 }
 
+                return false;
+            }
+
+            constructor.Retries = 0;
+            return true;
+        }
+
+        /// <summary>Vlastní nedokončená stavba stavitele (podle <see cref="Constructor.SiteId"/>).</summary>
+        private static bool TryGetOwnSite(World world, Entity entity, Constructor constructor, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Building? site)
+        {
+            return world.TryGetBuilding(constructor.SiteId, out site) && !site.IsComplete && site.OwnerId == entity.OwnerId;
+        }
+
+        /// <summary>
+        /// Započítá stavitele u jeho stavby do pomocných počitadel kroku: drží místo
+        /// (<see cref="ConstructPhase.Building"/>), nebo čeká (<see cref="ConstructPhase.Waiting"/>).
+        /// </summary>
+        private static void CountAtSite(World world, Constructor constructor)
+        {
+            if (!constructor.IsAtSite || !world.TryGetBuilding(constructor.SiteId, out Building? site))
+            {
                 return;
             }
 
-            if (site.State == BuildingState.UnderConstruction && site.BuildProgress < site.Type.BuildTime)
+            if (constructor.Phase == ConstructPhase.Building)
             {
-                site.BuildProgress++;
+                site.SlotHoldersThisTick++;
             }
+            else
+            {
+                site.WaitersThisTick++;
+            }
+        }
+
+        /// <summary>
+        /// Spočítá stavitele stavby <paramref name="site"/> (kromě <paramref name="self"/>):
+        /// kolik drží místo a kolik čeká. Prochází všechny entity – volá se jen
+        /// při příchodu stavitele ke stavbě, ne každý krok.
+        /// </summary>
+        private static void CountSite(World world, Building site, Entity self, out int holders, out int waiters)
+        {
+            holders = 0;
+            waiters = 0;
+            foreach (Entity other in world.Entities)
+            {
+                Constructor? c = other.Constructor;
+                if (other == self || c == null || c.SiteId != site.Id)
+                {
+                    continue;
+                }
+
+                if (c.Phase == ConstructPhase.Building)
+                {
+                    holders++;
+                }
+                else if (c.Phase == ConstructPhase.Waiting)
+                {
+                    waiters++;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Volná místa na stavbě obsadí čekající stavitelé – vždy ten NEJBLIŽŠÍ
+        /// ke středu budovy; shodu vzdáleností rozhoduje nižší <c>EntityId</c>
+        /// (úkol 4.5). Nastoupivší staví od příštího kroku.
+        /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS: entity se procházejí v pořadí ID a nahrazuje se jen
+        /// OSTŘE bližší – při shodě vyhraje dřív nalezený, tedy nižší ID.
+        /// Vzdálenost je druhá mocnina v surových jednotkách fixed-pointu (long).
+        /// </remarks>
+        private static void FillFreeSlots(World world, Building site)
+        {
+            int free = world.MaxBuildersPerSite - site.SlotHoldersThisTick;
+            int waiting = site.WaitersThisTick;
+            if (site.IsComplete)
+            {
+                return;
+            }
+
+            // Střed obdélníku v surových jednotkách: roh + polovina rozměru.
+            long centerX = ((long)site.Origin.X * Core.Fix.Scale) + ((long)site.Width * Core.Fix.Scale / 2);
+            long centerY = ((long)site.Origin.Y * Core.Fix.Scale) + ((long)site.Height * Core.Fix.Scale / 2);
+            while (free > 0 && waiting > 0)
+            {
+                Constructor? best = null;
+                long bestDistance = long.MaxValue;
+                foreach (Entity entity in world.Entities)
+                {
+                    Constructor? c = entity.Constructor;
+                    if (c == null || c.Phase != ConstructPhase.Waiting || c.SiteId != site.Id)
+                    {
+                        continue;
+                    }
+
+                    long dx = entity.Position.X.Raw - centerX;
+                    long dy = entity.Position.Y.Raw - centerY;
+                    long distance = (dx * dx) + (dy * dy);
+                    if (distance < bestDistance)
+                    {
+                        best = c;
+                        bestDistance = distance;
+                    }
+                }
+
+                if (best == null)
+                {
+                    return;
+                }
+
+                best.Phase = ConstructPhase.Building;
+                best.Retries = 0;
+                free--;
+                waiting--;
+            }
+        }
+
+        /// <summary>Patří stavitel ke stavbě <paramref name="site"/> – podle ID, nebo jako plán téhož typu na stejném místě?</summary>
+        private static bool IsHeadingTo(Entity entity, Constructor constructor, Building site)
+        {
+            return constructor.SiteId == site.Id
+                || IsPlanned(entity, site.OwnerId, site.Type.Id, site.Origin);
+        }
+
+        /// <summary>
+        /// Jde stavitel hráče <paramref name="playerId"/> na plánovanou, dosud
+        /// nezahájenou stavbu typu <paramref name="buildingTypeId"/> s rohem <paramref name="origin"/>?
+        /// </summary>
+        private static bool IsPlanned(Entity entity, int playerId, string buildingTypeId, TileCoord origin)
+        {
+            Constructor? c = entity.Constructor;
+            return c != null && entity.OwnerId == playerId && c.Phase == ConstructPhase.ToSite && !c.SiteId.IsValid
+                && c.SiteOrigin == origin && c.BuildingTypeId == buildingTypeId;
         }
 
         /// <summary>
@@ -273,7 +616,8 @@ namespace Rts.Sim.Systems
         }
 
         /// <summary>
-        /// Je jednotka stavitelem této stavby, který u ní stojí a staví? Takový
+        /// Je jednotka stavitelem této stavby, který u ní stojí a staví (nebo čeká
+        /// na místo, úkol 4.5)? Takový
         /// plochu neblokuje – stojí na dlaždici vedle ní a jeho kruh smí do plochy
         /// mírně zasahovat (větší poloměr). Stavitel téže stavby, který přes
         /// plochu teprve jde, ji ale blokuje jako kdokoli jiný.
@@ -281,7 +625,7 @@ namespace Rts.Sim.Systems
         private static bool IsWorkingOn(Entity unit, Building building)
         {
             Constructor? constructor = unit.Constructor;
-            return constructor != null && constructor.Phase == ConstructPhase.Building && constructor.SiteId == building.Id
+            return constructor != null && constructor.IsAtSite && constructor.SiteId == building.Id
                 && !building.Covers(TileCoord.FromPosition(unit.Position));
         }
 

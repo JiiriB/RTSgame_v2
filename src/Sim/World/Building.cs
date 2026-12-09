@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Rts.Sim.Core;
 using Rts.Sim.Data;
+using Rts.Sim.Systems;
 
 namespace Rts.Sim.GameWorld
 {
@@ -21,20 +23,11 @@ namespace Rts.Sim.GameWorld
     /// </remarks>
     public sealed class Building
     {
-        /// <summary>
-        /// Nejdelší fronta výroby jedné budovy. PROVIZORNÍ technická pojistka
-        /// (jako <c>MoveCommand.MaxUnits</c>): frontu ve skutečnosti omezují
-        /// suroviny (cena se platí při zařazení) a limit populace; tohle jen
-        /// brání upravenému klientovi zahltit stav. Herní limit (např. 5 jako
-        /// v jiných RTS) zatím nebyl rozhodnut.
-        /// </summary>
-        public const int MaxQueueLength = 50;
-
         /// <summary>Fronta výroby: první položka se právě vyrábí.</summary>
         private readonly List<ProductionItem> queue = new List<ProductionItem>();
 
         /// <summary>Vytvoří budovu. Volá jen <see cref="World"/> (vytvoření, načtení).</summary>
-        internal Building(EntityId id, int ownerId, BuildingDef type, TileCoord origin, BuildingState state, int buildProgress)
+        internal Building(EntityId id, int ownerId, BuildingDef type, TileCoord origin, BuildingState state, int buildProgress, IReadOnlyList<ResourceAmount> paidCost)
         {
             Id = id;
             OwnerId = ownerId;
@@ -42,6 +35,7 @@ namespace Rts.Sim.GameWorld
             Origin = origin;
             State = state;
             BuildProgress = buildProgress;
+            PaidCost = CostRecord.Copy(paidCost);
         }
 
         /// <summary>Jedinečné ID budovy (společná řada s jednotkami a ložisky).</summary>
@@ -60,11 +54,36 @@ namespace Rts.Sim.GameWorld
         public BuildingState State { get; internal set; }
 
         /// <summary>
-        /// Odvedená práce na stavbě v „krocích stavitele“: každý stavitel, který
-        /// v kroku u stavby pracuje, přidá 1. Hotovo při <see cref="BuildingDef.BuildTime"/>.
-        /// U hotové budovy = <see cref="BuildingDef.BuildTime"/>.
+        /// Odvedená práce na stavbě v jednotkách 1/60 „kroku práce“ (úkol 4.5):
+        /// stavitelé u stavby přidají za krok 60 / 30 / 20 / 15 / 12 jednotek
+        /// (<see cref="ConstructionSystem.WorkPerTick"/>). Hotovo při
+        /// <see cref="RequiredWork"/> = <c>build_time</c> × 60; u hotové budovy právě tolik.
         /// </summary>
         public int BuildProgress { get; internal set; }
+
+        /// <summary>Práce potřebná k dokončení: <c>build_time</c> × <see cref="ConstructionSystem.WorkUnitsPerTick"/>.</summary>
+        public int RequiredWork => Type.BuildTime * ConstructionSystem.WorkUnitsPerTick;
+
+        /// <summary>
+        /// Skutečně zaplacená cena stavby (úkol 4.5) – z ní se počítá vrácení
+        /// 50 % při zrušení. Budova postavená mimo stavbu (start zápasu, testy)
+        /// nic nezaplatila: prázdný seznam.
+        /// </summary>
+        public IReadOnlyList<ResourceAmount> PaidCost { get; }
+
+        /// <summary>
+        /// POMOCNÉ POČITADLO kroku stavby (ne stav): kolik stavitelů drží místo
+        /// na stavbě. <see cref="ConstructionSystem"/> ho během kroku naplní
+        /// a na jeho konci vynuluje – mezi kroky je vždy 0, proto není v hashi
+        /// ani ve snapshotu.
+        /// </summary>
+        internal int SlotHoldersThisTick { get; set; }
+
+        /// <summary>Pomocné počitadlo kroku (ne stav): kolik stavitelů čeká u stavby na místo.</summary>
+        internal int WaitersThisTick { get; set; }
+
+        /// <summary>Pomocné počitadlo kroku (ne stav): kolik stavitelů v tomto kroku skutečně staví.</summary>
+        internal int WorkersThisTick { get; set; }
 
         /// <summary>Fronta výroby (úkol 4.4) – první položka se vyrábí, ostatní čekají.</summary>
         public IReadOnlyList<ProductionItem> ProductionQueue => queue;
@@ -135,10 +154,10 @@ namespace Rts.Sim.GameWorld
                 && tile.Y >= Origin.Y && tile.Y < Origin.Y + Height;
         }
 
-        /// <summary>Zařadí jednotku na konec fronty (cenu platí volající).</summary>
-        internal ProductionItem Enqueue(UnitDef unitType)
+        /// <summary>Zařadí jednotku na konec fronty se zaplacenou cenou <paramref name="paidCost"/> (odečítá volající).</summary>
+        internal ProductionItem Enqueue(UnitDef unitType, IReadOnlyList<ResourceAmount> paidCost)
         {
-            var item = new ProductionItem(NextProductionItemId, unitType);
+            var item = new ProductionItem(NextProductionItemId, unitType, paidCost);
             NextProductionItemId = checked(NextProductionItemId + 1);
             queue.Add(item);
             return item;
@@ -203,6 +222,7 @@ namespace Rts.Sim.GameWorld
             hasher.Add(Origin.Y);
             hasher.Add((int)State);
             hasher.Add(BuildProgress);
+            CostRecord.AddToHash(ref hasher, PaidCost);
 
             // Výroba a bod shromáždění (úkol 4.4).
             hasher.Add(queue.Count);
@@ -210,6 +230,7 @@ namespace Rts.Sim.GameWorld
             {
                 hasher.Add(item.Id);
                 hasher.Add(item.UnitType.Id);
+                CostRecord.AddToHash(ref hasher, item.PaidCost);
             }
 
             hasher.Add(ProductionProgress);
@@ -231,12 +252,14 @@ namespace Rts.Sim.GameWorld
             writer.Write(Origin.Y);
             writer.Write((byte)State);
             writer.Write(BuildProgress);
+            CostRecord.Write(writer, PaidCost);
 
             writer.Write(queue.Count);
             foreach (ProductionItem item in queue)
             {
                 writer.Write(item.Id);
                 writer.Write(item.UnitType.Id);
+                CostRecord.Write(writer, item.PaidCost);
             }
 
             writer.Write(ProductionProgress);
@@ -254,8 +277,11 @@ namespace Rts.Sim.GameWorld
         /// v typech mapy. Kontroluje vnitřní soulad fronty a bodu shromáždění
         /// (čísel skupin cílových míst kontroluje <see cref="World"/>).
         /// </summary>
+        /// <param name="reader">Zdroj dat snapshotu.</param>
+        /// <param name="map">Mapa s typy budov a jednotek.</param>
+        /// <param name="queueLimit">Nejdelší fronta výroby (<see cref="World.ProductionQueueLimit"/> ze snapshotu).</param>
         /// <exception cref="InvalidDataException">Při neznámém typu, neplatném hráči, poloze mimo mapu nebo nesouhlasné frontě.</exception>
-        internal static Building ReadFrom(BinaryReader reader, Map map)
+        internal static Building ReadFrom(BinaryReader reader, Map map, int queueLimit)
         {
             var id = new EntityId(reader.ReadInt32());
             int ownerId = reader.ReadInt32();
@@ -263,22 +289,24 @@ namespace Rts.Sim.GameWorld
             var origin = new TileCoord(reader.ReadInt32(), reader.ReadInt32());
             var state = (BuildingState)reader.ReadByte();
             int progress = reader.ReadInt32();
+            IReadOnlyList<ResourceAmount> paid = CostRecord.Read(reader);
 
             BuildingDef? type = map.FindBuildingType(typeId);
+            int required = type == null ? 0 : type.BuildTime * ConstructionSystem.WorkUnitsPerTick;
             if (!id.IsValid || type == null || !World.IsValidPlayer(ownerId)
                 || !map.IsInside(origin)
                 || !map.IsInside(origin.X + type.Width - 1, origin.Y + type.Height - 1)
                 || state < BuildingState.Foundation || state > BuildingState.Complete
-                || progress < 0 || progress > type.BuildTime
-                || (state == BuildingState.Complete) != (progress == type.BuildTime)
+                || progress < 0 || progress > required
+                || (state == BuildingState.Complete) != (progress == required)
                 || (state == BuildingState.Foundation && progress != 0))
             {
                 throw new InvalidDataException("Snapshot obsahuje neplatnou budovu " + id + ".");
             }
 
-            var building = new Building(id, ownerId, type, origin, state, progress);
+            var building = new Building(id, ownerId, type, origin, state, progress, paid);
             int queueLength = reader.ReadInt32();
-            if (queueLength < 0 || queueLength > MaxQueueLength || (queueLength > 0 && state != BuildingState.Complete))
+            if (queueLength < 0 || queueLength > queueLimit || (queueLength > 0 && state != BuildingState.Complete))
             {
                 throw new InvalidDataException("Snapshot: budova " + id + " má neplatnou frontu výroby.");
             }
@@ -288,12 +316,13 @@ namespace Rts.Sim.GameWorld
             {
                 int itemId = reader.ReadInt32();
                 UnitDef? unitType = map.FindUnitType(reader.ReadString());
+                IReadOnlyList<ResourceAmount> itemPaid = CostRecord.Read(reader);
                 if (itemId <= previousItem || unitType == null || !Produces(type, unitType.Id))
                 {
                     throw new InvalidDataException("Snapshot: budova " + id + " má neplatnou položku fronty výroby.");
                 }
 
-                building.queue.Add(new ProductionItem(itemId, unitType));
+                building.queue.Add(new ProductionItem(itemId, unitType, itemPaid));
                 previousItem = itemId;
             }
 
@@ -334,7 +363,7 @@ namespace Rts.Sim.GameWorld
         {
             foreach (string produced in type.Produces)
             {
-                if (string.Equals(produced, unitId, System.StringComparison.Ordinal))
+                if (string.Equals(produced, unitId, StringComparison.Ordinal))
                 {
                     return true;
                 }

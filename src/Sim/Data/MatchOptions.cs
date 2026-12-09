@@ -20,9 +20,13 @@ namespace Rts.Sim.Data
             string defaultResourceRichness,
             IReadOnlyList<PercentOption> startingResources,
             string defaultStartingResources,
-            int populationLimit)
+            int populationLimit,
+            int maxBuildersPerSite,
+            int productionQueueLimit)
         {
             PopulationLimit = populationLimit;
+            MaxBuildersPerSite = maxBuildersPerSite;
+            ProductionQueueLimit = productionQueueLimit;
             ResourceRichness = resourceRichness;
             DefaultResourceRichness = defaultResourceRichness;
             StartingResources = startingResources;
@@ -47,6 +51,19 @@ namespace Rts.Sim.Data
         /// překročit – hlídá ho výroba (úkol 4.4).
         /// </summary>
         public int PopulationLimit { get; }
+
+        /// <summary>
+        /// Kolik stavitelů smí na jedné budově stavět současně
+        /// (<c>max_builders_per_site</c>, úkol 4.5: 5). Další čekají u stavby.
+        /// Nejvýš <see cref="DataLimits.MaxBuildersPerSite"/> (dělitelnost 60).
+        /// </summary>
+        public int MaxBuildersPerSite { get; }
+
+        /// <summary>
+        /// Nejdelší fronta výroby jedné budovy včetně rozpracované položky
+        /// (<c>production_queue_limit</c>, úkol 4.5: 5).
+        /// </summary>
+        public int ProductionQueueLimit { get; }
 
         /// <summary>Najde volbu bohatosti podle id, nebo null.</summary>
         public PercentOption? FindResourceRichness(string id) => Find(ResourceRichness, id);
@@ -83,8 +100,10 @@ namespace Rts.Sim.Data
             List<PercentOption> starting = ReadOptions(reader, "starting_resources");
             string defaultStarting = ReadDefault(reader, "default_starting_resources", starting);
             int populationLimit = reader.ReadInt("population_limit", 1, DataLimits.MaxPopulationLimit);
+            int maxBuilders = reader.ReadInt("max_builders_per_site", 1, DataLimits.MaxBuildersPerSite);
+            int queueLimit = reader.ReadInt("production_queue_limit", 1, DataLimits.MaxProductionQueueLimit);
             reader.EnsureNoUnknownKeys();
-            return new MatchOptions(richness, defaultRichness, starting, defaultStarting, populationLimit);
+            return new MatchOptions(richness, defaultRichness, starting, defaultStarting, populationLimit, maxBuilders, queueLimit);
         }
 
         private static List<PercentOption> ReadOptions(JsonObjectReader reader, string key)

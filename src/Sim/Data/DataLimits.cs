@@ -31,6 +31,22 @@ namespace Rts.Sim.Data
         /// </summary>
         public const int MaxPopulationLimit = 10_000;
 
+        /// <summary>
+        /// Nejvyšší počet stavitelů na jedné stavbě (<c>max_builders_per_site</c>,
+        /// úkol 4.5). NENÍ to jen pojistka: přínos k-tého stavitele je
+        /// 60 / k jednotek práce (<see cref="Systems.ConstructionSystem.WorkUnitsPerTick"/>)
+        /// a 60 je beze zbytku dělitelné jen čísly 1 až 6. Víc stavitelů by
+        /// vyžadovalo jiný základ (nejmenší společný násobek 1…n), jinak by se
+        /// dělení zaokrouhlovalo.
+        /// </summary>
+        public const int MaxBuildersPerSite = 6;
+
+        /// <summary>
+        /// Nejdelší fronta výroby budovy v <c>match.json</c> (<c>production_queue_limit</c>).
+        /// Pojistka proti překlepu a zahlcení stavu; herní limit (5) je v datech.
+        /// </summary>
+        public const int MaxProductionQueueLimit = 50;
+
         /// <summary>Nejvyšší přidaná populace z jedné budovy.</summary>
         public const int MaxPopulationProvided = 200;
 

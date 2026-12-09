@@ -11,5 +11,7 @@
     { "id": "high", "name": "Vysoké", "percent": 200 }
   ],
   "default_starting_resources": "normal",
-  "population_limit": 200
+  "population_limit": 200,
+  "max_builders_per_site": 5,
+  "production_queue_limit": 5
 }

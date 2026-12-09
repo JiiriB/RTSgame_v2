@@ -22,8 +22,18 @@ namespace Rts.Sim.Systems
     ///       │                       ▼                                            │
     ///       └──── volné místo ── hledání dalšího ložiska ◀─────────────────────────┘
     ///                              │ žádné volné, ale plné v dohledu → WaitingForSlot
-    ///                              └ žádné → Idle (stojí a čeká na příkaz)
+    ///                              └ žádné → s nákladem ToStorage (bez ložiska) → odevzdá → Idle u skladu
+    ///                                        bez nákladu → jde ke skladu → Idle u skladu
+    ///                                        bez skladu → Idle na místě i s nákladem
     /// </code>
+    /// <para>
+    /// <b>Nemá co těžit (úkol 4.5, rozhodnuto 12/2026).</b> Když stavitel po
+    /// vyčerpání ložiska nenajde v dohledu další ložisko stejné suroviny, nejdřív
+    /// odnese náklad (i částečný) do nejbližšího vlastního skladu, pak u skladu
+    /// čeká na příkaz; hráč dostane JEDNU hlášku. Cesta „naposledy do skladu“ je
+    /// fáze <see cref="GatherPhase.ToStorage"/> s prázdným
+    /// <see cref="Gatherer.DepositId"/> – po odevzdání se nikam nevrací.
+    /// </para>
     /// <para>
     /// <b>Pohyb dělá pohybový systém.</b> Těžba jen vydá stejný rozkaz, jaký by
     /// vydal hráč (<see cref="MoveOrderPlanner.Issue"/>), a čeká, až jednotka
@@ -312,7 +322,9 @@ namespace Rts.Sim.Systems
 
         /// <summary>
         /// Odevzdá náklad hráči a pošle stavitele zpět: k jeho ložisku, a když
-        /// to už podle znalosti neexistuje, k nejbližšímu ložisku stejné suroviny v dohledu.
+        /// to už podle znalosti neexistuje, k nejbližšímu ložisku stejné suroviny
+        /// v dohledu. Byla-li to poslední cesta (stavitel nemá co těžit, prázdné
+        /// <see cref="Gatherer.DepositId"/>), zůstane stát u skladu.
         /// </summary>
         private static void Deliver(World world, Entity entity, Gatherer gatherer)
         {
@@ -321,6 +333,13 @@ namespace Rts.Sim.Systems
             gatherer.StorageId = EntityId.None;
             gatherer.Retries = 0;
             entity.Stop();
+
+            if (!gatherer.DepositId.IsValid)
+            {
+                // Hláška už přišla při rozhodnutí (GiveUp) – tady jen konec práce.
+                gatherer.ClearTask();
+                return;
+            }
 
             KnownObject? deposit = KnownDeposit(world, entity, gatherer);
             if (deposit != null)
@@ -365,7 +384,7 @@ namespace Rts.Sim.Systems
         /// Ložisko stavitele zmizelo nebo je vyčerpané (podle znalosti týmu).
         /// Stavitel hledá nejbližší ložisko STEJNÉ suroviny jen v okruhu svého
         /// dohledu od aktuální pozice; plný náklad nejdřív odnese. Když nenajde
-        /// nic, zůstane stát a čeká na příkaz (náklad si nechá).
+        /// nic, odnese náklad do skladu a čeká u něj (<see cref="GiveUp"/>).
         /// </summary>
         private static void OnDepositLost(World world, Entity entity, Gatherer gatherer)
         {
@@ -373,7 +392,7 @@ namespace Rts.Sim.Systems
             KnownObject? next = free ?? full;
             if (next == null)
             {
-                gatherer.ClearTask();
+                GiveUp(world, entity, gatherer);
                 return;
             }
 
@@ -390,6 +409,56 @@ namespace Rts.Sim.Systems
             {
                 Wait(world, entity, gatherer, next);
             }
+        }
+
+        /// <summary>
+        /// Stavitel nemá co těžit (úkol 4.5): hláška hráči (jednou – stavitel
+        /// pak už nemá úkol, takže se rozhodnutí neopakuje) a:
+        /// <list type="bullet">
+        /// <item>s nákladem (plným i částečným) jde do nejbližšího vlastního skladu,
+        /// který surovinu přijímá, odevzdá a zůstane u něj stát;</item>
+        /// <item>bez nákladu jde rovnou ke skladu a čeká tam na příkaz;</item>
+        /// <item>bez vhodného skladu zůstane stát na místě i s nákladem
+        /// (PROVIZORNÍ) – hláška to uvede.</item>
+        /// </list>
+        /// </summary>
+        private static void GiveUp(World world, Entity entity, Gatherer gatherer)
+        {
+            Building? storage = FindStorage(world, entity, gatherer);
+            TileCoord? tile = storage == null ? null : ChooseRingTile(world, entity, storage.Origin, storage.Width, storage.Height, null);
+            if (storage == null || tile == null)
+            {
+                gatherer.ClearTask();
+                world.Notify(entity.OwnerId, NotificationKind.NothingToGatherNoStorage, BuildProblem.None, "Stavitel nemá co těžit a nemá kam odnést náklad.");
+                return;
+            }
+
+            world.Notify(entity.OwnerId, NotificationKind.NothingToGather, BuildProblem.None, "Stavitel nemá co těžit.");
+            bool atStorage = IsAdjacent(TileCoord.FromPosition(entity.Position), storage.Origin, storage.Width, storage.Height);
+            if (gatherer.CarriedAmount == 0)
+            {
+                gatherer.ClearTask();
+                if (!atStorage)
+                {
+                    IssueMove(world, entity, tile.Value);
+                }
+
+                return;
+            }
+
+            // Poslední cesta do skladu: bez ložiska, po odevzdání se nikam nevrací (Deliver).
+            gatherer.DepositId = EntityId.None;
+            gatherer.Phase = GatherPhase.ToStorage;
+            gatherer.StorageId = storage.Id;
+            gatherer.WorkTile = default;
+            gatherer.Progress = Fix.Zero;
+            if (atStorage)
+            {
+                Deliver(world, entity, gatherer);
+                return;
+            }
+
+            IssueMove(world, entity, tile.Value);
         }
 
         /// <summary>

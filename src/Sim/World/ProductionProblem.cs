@@ -21,7 +21,7 @@ namespace Rts.Sim.GameWorld
         /// <summary>Jednotka by i s frontami překročila limit populace.</summary>
         PopulationLimit,
 
-        /// <summary>Fronta budovy je plná (<see cref="Building.MaxQueueLength"/>).</summary>
+        /// <summary>Fronta budovy je plná (<see cref="World.ProductionQueueLimit"/> položek, úkol 4.5).</summary>
         QueueFull,
 
         /// <summary>Položka fronty neexistuje (už se dokončila nebo byla zrušena).</summary>

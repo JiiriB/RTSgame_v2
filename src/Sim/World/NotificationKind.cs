@@ -21,5 +21,19 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>Budova vyrobila jednotku (úkol 4.4).</summary>
         UnitProduced,
+
+        /// <summary>
+        /// „Stavitel nemá co těžit“ (úkol 4.5): po vyčerpání ložiska nenašel
+        /// v dohledu další ložisko stejné suroviny. Odnese náklad do skladu
+        /// a čeká u něj. Přijde jednou za událost, ne každý krok.
+        /// </summary>
+        NothingToGather,
+
+        /// <summary>
+        /// „Stavitel nemá co těžit a nemá kam odnést náklad“ (úkol 4.5): jako
+        /// <see cref="NothingToGather"/>, ale hráč nemá vhodný sklad – stavitel
+        /// zůstane stát i s nákladem (PROVIZORNÍ).
+        /// </summary>
+        NothingToGatherNoStorage,
     }
 }

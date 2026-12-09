@@ -104,6 +104,8 @@ dat, hráči ho nemusí mít stejný.
 | `starting_resources` | volby `{ "id", "name", "percent" }` – násobí `starting_resources` rasy |
 | `default_resource_richness`, `default_starting_resources` | id výchozí volby |
 | `population_limit` | limit populace jednoho hráče (součet `population` jeho jednotek), 200 |
+| `max_builders_per_site` | kolik stavitelů staví na jedné budově současně (úkol 4.5), 5; další čekají u stavby. Nejvýš 6 – přínos k-tého stavitele je 60 / k jednotek práce |
+| `production_queue_limit` | nejdelší fronta výroby jedné budovy včetně rozpracované položky (úkol 4.5), 5 |
 
 Násobí se celočíselně a zaokrouhluje dolů (5 × 50 % = 2); zásoba ložiska
 neklesne pod 1. Nekonečné suroviny záměrně nejsou.

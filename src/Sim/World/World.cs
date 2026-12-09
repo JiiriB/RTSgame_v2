@@ -66,8 +66,10 @@ namespace Rts.Sim.GameWorld
         /// Verze 11: stav a průběh stavby budov, stavba stavitelů (úkol 4.3).
         /// Verze 12: limit populace, typ jednotky a skupina cílových míst entit,
         /// fronta výroby a bod shromáždění budov (úkol 4.4).
+        /// Verze 13: nejvíc stavitelů na stavbě a délka fronty výroby, zaplacená
+        /// cena položek fronty a stavby, průběh stavby v jednotkách 1/60 kroku (úkol 4.5).
         /// </summary>
-        private const int SnapshotVersion = 12;
+        private const int SnapshotVersion = 13;
 
         /// <summary>
         /// Limit populace světa vytvořeného BEZ herních dat (testy pohybu). Ve hře
@@ -75,6 +77,12 @@ namespace Rts.Sim.GameWorld
         /// hodnota je stejná jako v CLAUDE.md (200), aby se testy chovaly jako hra.
         /// </summary>
         private const int DefaultPopulationLimit = 200;
+
+        /// <summary>Nejvíc stavitelů na stavbě ve světě BEZ herních dat – stejně jako v <c>match.json</c> (5).</summary>
+        private const int DefaultMaxBuildersPerSite = 5;
+
+        /// <summary>Nejdelší fronta výroby ve světě BEZ herních dat – stejně jako v <c>match.json</c> (5).</summary>
+        private const int DefaultProductionQueueLimit = 5;
 
         /// <summary>Bohatost surovin „beze změny“ (100 %) – svět vytvořený bez nastavení zápasu.</summary>
         private const int NeutralPercent = 100;
@@ -146,6 +154,19 @@ namespace Rts.Sim.GameWorld
         /// protože snapshot se načítá bez herních dat a výroba podle něj rozhoduje.
         /// </summary>
         public int PopulationLimit { get; private set; } = DefaultPopulationLimit;
+
+        /// <summary>
+        /// Kolik stavitelů smí stavět na jedné budově současně (úkol 4.5,
+        /// <see cref="MatchOptions.MaxBuildersPerSite"/>). Další čekají u stavby.
+        /// Pravidlo zápasu – ve stavu je ze stejného důvodu jako <see cref="PopulationLimit"/>.
+        /// </summary>
+        public int MaxBuildersPerSite { get; private set; } = DefaultMaxBuildersPerSite;
+
+        /// <summary>
+        /// Nejdelší fronta výroby jedné budovy včetně rozpracované položky
+        /// (úkol 4.5, <see cref="MatchOptions.ProductionQueueLimit"/>).
+        /// </summary>
+        public int ProductionQueueLimit { get; private set; } = DefaultProductionQueueLimit;
 
         /// <summary>Nejdelší id rasy, které snapshot přijme (pojistka proti poškozenému souboru).</summary>
         private const int MaxSnapshotRaceIdLength = 64;
@@ -244,6 +265,8 @@ namespace Rts.Sim.GameWorld
             }
 
             PopulationLimit = data.Match.PopulationLimit;
+            MaxBuildersPerSite = data.Match.MaxBuildersPerSite;
+            ProductionQueueLimit = data.Match.ProductionQueueLimit;
             PercentOption richness = data.Match.FindResourceRichness(settings.ResourceRichness)
                 ?? throw new ArgumentException("Neznámá bohatost surovin \"" + settings.ResourceRichness + "\".", nameof(settings));
             PercentOption starting = data.Match.FindStartingResources(settings.StartingResources)
@@ -702,7 +725,7 @@ namespace Rts.Sim.GameWorld
                 throw new ArgumentException("Budova na " + origin + " přesahuje mapu nebo se překrývá s jiným objektem.", nameof(origin));
             }
 
-            var building = new Building(AllocateId(), ownerId, type, origin, BuildingState.Complete, type.BuildTime);
+            var building = new Building(AllocateId(), ownerId, type, origin, BuildingState.Complete, type.BuildTime * Systems.ConstructionSystem.WorkUnitsPerTick, Array.Empty<ResourceAmount>());
             foreach (Entity entity in entities)
             {
                 if (Map.Movement.MovementTypes[entity.MovementIndex].UsesPathfinding && building.Covers(TileCoord.FromPosition(entity.Position)))
@@ -721,11 +744,12 @@ namespace Rts.Sim.GameWorld
         /// Zahájí stavbu: vytvoří ZÁKLADY budovy (úkol 4.3). Základy ještě
         /// neblokují pohyb – jednotky na ploše z ní nejdřív odejdou
         /// (<see cref="Systems.ConstructionSystem"/>), pak se plocha zablokuje
-        /// (<see cref="PlaceFoundation"/>). Kontrolu místa a odečtení ceny dělá volající.
+        /// (<see cref="PlaceFoundation"/>). Kontrolu místa a odečtení ceny dělá volající;
+        /// budova si zaplacenou cenu <paramref name="paidCost"/> uloží (vracení při zrušení, úkol 4.5).
         /// </summary>
-        internal Building StartConstruction(int ownerId, BuildingDef type, TileCoord origin)
+        internal Building StartConstruction(int ownerId, BuildingDef type, TileCoord origin, IReadOnlyList<ResourceAmount> paidCost)
         {
-            var building = new Building(AllocateId(), ownerId, type, origin, BuildingState.Foundation, 0);
+            var building = new Building(AllocateId(), ownerId, type, origin, BuildingState.Foundation, 0, paidCost);
             buildings.Add(building);
             buildingsById.Add(building.Id, building);
             return building;
@@ -746,16 +770,18 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>
         /// Zničí budovu (úkol 4.4; souboj ji bude volat od úkolu 5.1): vlastníkovi
-        /// se vrátí 100 % ceny VŠECH položek fronty výroby (i rozpracované), fronta
-        /// i bod shromáždění zaniknou s budovou a dlaždice se uvolní. Tým
-        /// vlastníka to ví hned, nepřítel si budovu pamatuje, dokud místo neuvidí.
+        /// se vrátí 100 % ZAPLACENÉ ceny VŠECH položek fronty výroby (i rozpracované,
+        /// úkol 4.5), fronta i bod shromáždění zaniknou s budovou a dlaždice se
+        /// uvolní. Tým vlastníka to ví hned, nepřítel si budovu pamatuje, dokud
+        /// místo neuvidí.
         /// </summary>
         /// <remarks>
-        /// Cenu stavby rozestavěné budovy nevrací – co se stane se surovinami
-        /// zničené stavby, zatím není rozhodnuto (zrušení stavby vlastníkem je
-        /// jiná věc, CLAUDE.md „Zrušení rozestavěné budovy“).
-        /// Stavitelé, kteří u budovy stavěli nebo do ní nosili suroviny, na její
-        /// zmizení reagují ve svých systémech (budovu podle ID nenajdou).
+        /// Rozestavěná budova (základy i stavba) nevrací NIC (rozhodnuto 12/2026:
+        /// riziko stavění pod útokem nese stavitel; zachránit 50 % jde jen včasným
+        /// zrušením). Stavitelé, kteří na ní pracovali nebo u ní čekali, zůstanou
+        /// stát na místě bez úkolu (<see cref="Systems.ConstructionSystem.ReleaseBuilders"/>).
+        /// Stavitelé, kteří do budovy nosili suroviny, na její zmizení reagují
+        /// v těžbě (sklad podle ID nenajdou).
         /// </remarks>
         /// <exception cref="ArgumentException">Když budova neexistuje.</exception>
         public void DestroyBuilding(EntityId id)
@@ -770,9 +796,10 @@ namespace Rts.Sim.GameWorld
             PlayerResources resources = playerResources[building.OwnerId];
             foreach (ProductionItem item in building.ProductionQueue)
             {
-                resources.Refund(item.UnitType.Cost);
+                resources.Refund(item.PaidCost);
             }
 
+            Systems.ConstructionSystem.ReleaseBuilders(this, building);
             RemoveBuilding(id);
         }
 
@@ -1118,6 +1145,8 @@ namespace Rts.Sim.GameWorld
             hasher.Add(nextMoveOrderId);
             hasher.Add(Random.State);
             hasher.Add(PopulationLimit);
+            hasher.Add(MaxBuildersPerSite);
+            hasher.Add(ProductionQueueLimit);
 
             foreach (int team in teams)
             {
@@ -1186,6 +1215,8 @@ namespace Rts.Sim.GameWorld
             writer.Write(nextMoveOrderId);
             writer.Write(Random.State);
             writer.Write(PopulationLimit);
+            writer.Write(MaxBuildersPerSite);
+            writer.Write(ProductionQueueLimit);
 
             foreach (int team in teams)
             {
@@ -1270,8 +1301,12 @@ namespace Rts.Sim.GameWorld
             int nextOrderId = reader.ReadInt32();
             ulong randomState = reader.ReadUInt64();
             int populationLimit = reader.ReadInt32();
+            int maxBuilders = reader.ReadInt32();
+            int queueLimit = reader.ReadInt32();
 
-            if (tick < 0 || nextId < 1 || nextOrderId < 1 || populationLimit < 1 || populationLimit > DataLimits.MaxPopulationLimit)
+            if (tick < 0 || nextId < 1 || nextOrderId < 1 || populationLimit < 1 || populationLimit > DataLimits.MaxPopulationLimit
+                || maxBuilders < 1 || maxBuilders > DataLimits.MaxBuildersPerSite
+                || queueLimit < 1 || queueLimit > DataLimits.MaxProductionQueueLimit)
             {
                 throw new InvalidDataException("Snapshot obsahuje neplatnou hlavičku.");
             }
@@ -1282,6 +1317,8 @@ namespace Rts.Sim.GameWorld
                 nextEntityId = nextId,
                 nextMoveOrderId = nextOrderId,
                 PopulationLimit = populationLimit,
+                MaxBuildersPerSite = maxBuilders,
+                ProductionQueueLimit = queueLimit,
             };
 
             for (int player = 0; player < world.teams.Length; player++)
@@ -1391,7 +1428,7 @@ namespace Rts.Sim.GameWorld
             previous = EntityId.None;
             for (int i = 0; i < buildingCount; i++)
             {
-                Building building = Building.ReadFrom(reader, map);
+                Building building = Building.ReadFrom(reader, map, queueLimit);
 
                 // Řada ID je společná – budova nesmí mít ID entity ani ložiska.
                 if (building.Id.Value <= previous.Value || building.Id.Value >= nextId

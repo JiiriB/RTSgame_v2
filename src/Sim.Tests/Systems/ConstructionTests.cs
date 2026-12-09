@@ -243,22 +243,28 @@ namespace Rts.Sim.Tests.Systems
         }
 
         /// <summary>
-        /// Víc stavitelů stavbu zrychlí (rozhodnutí 4.3, lineárně): dva stavitelé
-        /// stavějí zhruba polovinu doby. Opuštěnou stavbu dokončí příkaz
-        /// „pokračuj ve stavbě“; bez stavitele se stavba nehýbe.
+        /// Víc stavitelů stavbu zrychlí: dva stavitelé stavějí 2/3 doby jednoho.
+        /// Opuštěnou stavbu dokončí příkaz „pokračuj ve stavbě“; bez stavitele
+        /// se stavba nehýbe.
         /// </summary>
+        /// <remarks>
+        /// Upraveno v úkolu 4.5: dřív lineárně (dva = polovina doby). Teď
+        /// klesající přínos 1/n – dva stavitelé odvedou 60 + 30 = 90 jednotek
+        /// za krok místo 60, tedy 1,5× rychleji: 3 × doba dvou ≈ 2 × doba jednoho.
+        /// Přesné doby pro 1–5 stavitelů hlídá <see cref="ConstructionCrewTests"/>.
+        /// </remarks>
         [Fact]
         public void MoreBuilders_BuildFaster_AbandonedSiteCanBeContinued()
         {
             int one = BuildTicks(1);
             int two = BuildTicks(2);
-            Assert.InRange(two * 2, one - 6, one + 6);
+            Assert.InRange(two * 3, (one * 2) - 6, (one * 2) + 6);
 
             Simulation simulation = RichMatch(EconomyWorld.Map());
             World world = simulation.World;
             Entity builder = world.Builder(58, 51);
             simulation.Order(tick => new BuildCommand(0, tick, builder.Id, Barracks, Site));
-            simulation.RunUntil(() => world.Buildings.Count == 1 && world.Buildings[0].BuildProgress >= 100, 300, "stavba běží");
+            simulation.RunUntil(() => world.Buildings.Count == 1 && world.Buildings[0].BuildProgress >= 100 * ConstructionSystem.WorkUnitsPerTick, 300, "stavba běží");
             Building site = world.Buildings[0];
 
             simulation.Order(tick => new MoveCommand(0, tick, builder.Id, new TileCoord(40, 40).Center));

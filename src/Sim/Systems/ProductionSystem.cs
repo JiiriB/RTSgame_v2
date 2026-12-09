@@ -99,7 +99,10 @@ namespace Rts.Sim.Systems
                 return ProductionProblem.NotProduced;
             }
 
-            if (building.ProductionQueue.Count >= Building.MaxQueueLength)
+            // Úkol 4.5: každá budova má vlastní frontu o nejvýš ProductionQueueLimit
+            // položkách (z dat, 5) včetně rozpracované. Kontroluje se PŘED cenou –
+            // odmítnutá šestá položka tak nic neodečte.
+            if (building.ProductionQueue.Count >= world.ProductionQueueLimit)
             {
                 return ProductionProblem.QueueFull;
             }
@@ -119,21 +122,27 @@ namespace Rts.Sim.Systems
             return ProductionProblem.None;
         }
 
-        /// <summary>Zařadí jednotku do fronty a odečte celou cenu (volá se po úspěšné kontrole).</summary>
+        /// <summary>
+        /// Zařadí jednotku do fronty a odečte celou cenu (volá se po úspěšné
+        /// kontrole). Položka si zaplacenou částku uloží (úkol 4.5) – vracení
+        /// se pak řídí jí, ne pozdější cenou v datech.
+        /// </summary>
         internal static void Enqueue(World world, Building building, UnitDef unitType)
         {
-            world.GetResources(building.OwnerId).Spend(unitType.Cost);
-            building.Enqueue(unitType);
+            IReadOnlyList<ResourceAmount> paid = unitType.Cost;
+            world.GetResources(building.OwnerId).Spend(paid);
+            building.Enqueue(unitType, paid);
         }
 
         /// <summary>
-        /// Zruší položku fronty a vrátí 100 % její ceny (rozhodnuto). Byla-li
-        /// rozpracovaná (i hotová a čekající na výstup), další položka začne od nuly.
+        /// Zruší položku fronty a vrátí 100 % její ZAPLACENÉ ceny (rozhodnuto,
+        /// úkol 4.5). Byla-li rozpracovaná (i hotová a čekající na výstup), další
+        /// položka začne od nuly.
         /// </summary>
         internal static void Cancel(World world, Building building, int index)
         {
             ProductionItem item = building.RemoveItemAt(index);
-            world.GetResources(building.OwnerId).Refund(item.UnitType.Cost);
+            world.GetResources(building.OwnerId).Refund(item.PaidCost);
         }
 
         /// <summary>
