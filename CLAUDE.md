@@ -410,35 +410,42 @@ je ve fixed-pointu 0,1992, takže G vyjde 51 místo 50 kroků.
   se zrušení rovná zrušení příkazu – nic se nevrací, protože nic nebylo
   odečteno.
 
-**Rozhodnutí úkolu 4.4 – výroba jednotek (k potvrzení):**
-- Fronta výroby je stav budovy (hash, snapshot). Vyrábí jen **hotová** budova,
-  vždy první položka; 1 krok = 1 krok průběhu, hotovo při `build_time`.
-- Položka fronty má vlastní číslo; `CancelProductionCommand` ruší podle čísla,
-  ne indexu (v lockstepu by se index mezitím mohl posunout). Vrací 100 %.
-- **Limit populace** (`population_limit` v `/data/match.json`, 200) se hlídá
-  **při zařazení**: populace existujících jednotek + rezervace všech front
-  hráče + nová jednotka ≤ limit. Do populace se jednotka započítá až vznikem.
-  Při dokončení se limit kontroluje znovu jen jako pojistka (převzaté
-  jednotky) – jednotka pak čeká na 100 % jako u blokovaného výstupu.
-- `World.DestroyBuilding` vrátí 100 % ceny všech položek fronty; cenu stavby
-  rozestavěné budovy nevrací (pro zničení zatím nerozhodnuto, viz 5.1).
-- Výstup: dlaždice v 8-okolí budovy (i rohy); pevné pořadí bez bodu
-  shromáždění = spodní řada zleva doprava, pravý sloupec zdola nahoru,
-  horní řada zprava doleva, levý sloupec shora dolů. Jednotka se nesmí
-  zanořit do jednotky téže vrstvy kolizí (dotyk je v pořádku).
-- Hlášky výroby (`ProductionBlocked`, `UnitProduced`, odmítnutí) jsou výstup
-  kroku; „jen jednou“ hlídá stav budovy `Hold` (je v hashi i snapshotu).
-- Bod shromáždění: každé nastavení dostane **skupinu cílových míst**
-  (`ArrivalGroupId`, z řady čísel rozkazů). Jednotky téhož bodu mají každá
-  vlastní `MoveOrderId` (pravidlo B), ale sdílí mřížku cílových míst
-  (rozteč podle největší vyráběné jednotky, místa se vybírají jen z prvních
-  N, N = počet jednotek skupiny – shluk se plní od středu). U běžného
-  rozkazu je `ArrivalGroupId` = `MoveOrderId`, chování se nemění.
-- Bod na ložisku = střed ložiska. Stavitel ložisko těží, jen když ho tým
-  zná, podle znalosti v něm něco je a surovinu umí těžit; jinak jde na bod.
-- Nepovinné pole jednotky `can_gather` (seznam surovin, prázdné = vše) –
-  připraveno pro jednotky, které těží jen něco; platí i pro `GatherCommand`.
-- PROVIZORNÍ: nejdelší fronta 50 položek (jen technická pojistka).
+**Rozhodnutí k výstupu úkolu 4.4 (12/2026):**
+- **Nepřítel může zablokovat výrobu (potvrzeno):** do volnosti výstupu
+  z budovy se počítají i nepřátelské jednotky. Když kolem budovy není volná
+  dlaždice, jednotka nevznikne a výroba čeká; obklíčení budovy je legitimní
+  taktika. Hráč může frontu zrušit (vrací 100 %).
+- **Délka fronty (rozhodnuto):** každá budova má **vlastní frontu** o délce
+  nejvýš **5 položek** (včetně rozpracované; hodnota v datech, nahrazuje
+  technickou pojistku 50). Zařazení šesté položky se odmítne s hláškou.
+- **Zničení rozestavěné budovy (rozhodnuto):** nevrací **žádné** suroviny
+  (cena stavby propadá – riziko stavění pod útokem nese stavitel; chce-li
+  hráč něco zachránit, musí stavbu včas zrušit za 50 %). Stavitelé, kteří
+  na budově pracovali, zůstanou stát na místě a čekají na další příkaz.
+  (Fronta výroby zničené hotové budovy dál vrací 100 % – viz úkol 4.4.)
+- **Výběr dlaždice pro výstup jednotky (potvrzeno):** podle vzdálenosti
+  **vzdušnou čarou** k bodu shromáždění (ne podle délky cesty). Je-li bod
+  za překážkou, jednotka může vyjít na „špatnou“ stranu a budovu obejít –
+  přijato.
+- **Výstup bez bodu shromáždění (potvrzeno):** pevné pořadí dlaždic začíná
+  **spodní řadou** („před budovou“, odpovídá výchozímu pohledu kamery
+  od jihu). Simulace kameru nezná – jde jen o pevné deterministické pořadí.
+- **Společný bod shromáždění více budov (rozhodnuto):** skupiny cílových míst
+  se **neslučují** – každá budova má vlastní skupinu (`ArrivalGroupId`)
+  a jednotky z různých budov se u bodu chovají jako dva různé rozkazy
+  pohybu do stejného místa (platí pravidla 4.8 průchod vs. příchod atd.).
+- **Bod shromáždění na budově (zatím):** chová se jako bod na zemi; útok
+  na objekt přes bod shromáždění řeší úkol 5.4.
+- **Plné ložisko (potvrzeno):** když je stavitel poslán k plnému ložisku
+  (bodem shromáždění i příkazem hráče), pokusí se v okruhu dohledu najít
+  jiné volné ložisko stejné suroviny a jde k němu; jinak čeká u plného
+  (stávající pravidla těžby z úkolu 4.2).
+- **Vracení surovin podle zaplacené částky (rozhodnuto):** položka fronty
+  výroby i rozestavěná budova si ukládají skutečně zaplacenou cenu;
+  veškeré vracení (100 % fronta, 50 % zrušení stavby) se počítá z ní,
+  ne z aktuálních dat.
+- **Hláška `UnitProduced` (potvrzeno):** zůstává. Později ji může HUD využít
+  jako informaci pro hráče o dokončené jednotce (zvuk / zpráva).
 
 **Pozdější ekonomické mechaniky** (do prototypu nepatří, viz TASKS.md E.1–E.4):
 zvěř a lov, zpracování oceli a dračího skla ve specializovaných budovách,

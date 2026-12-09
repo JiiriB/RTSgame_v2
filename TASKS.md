@@ -390,6 +390,91 @@ Zrušení položky ve frontě vrací 100 % surovin (rozhodnuto).*
 - *determinismus a uložení s rozpracovanou frontou, s čekající hotovou
   jednotkou a s nastaveným bodem shromáždění.*
 
+**4.5 Úpravy těžby, stavby a výroby (rozhodnutí 12/2026)**
+Kontext: rozhodnutí jsou zapsaná v CLAUDE.md („Hledání dalšího ložiska“,
+„Rozhodnutí úkolu 4.3“), ale v úkolech 4.2 a 4.3 se ještě nepromítla.
+Zadání: *Uprav kód a testy úkolů 4.2 a 4.3 podle CLAUDE.md:*
+
+1. *Stavitel bez dalšího ložiska: když po vyčerpání ložiska nenajde v okruhu
+   `sight_range` (podle znalosti týmu) další ložisko stejné suroviny,
+   **nejdřív odnese náklad** do nejbližšího vlastního skladu, který surovinu
+   přijímá, pak **čeká u skladu** na další příkaz a hráč dostane hlášku
+   (např. „Stavitel nemá co těžit“ – jen jednou). Bez nákladu jde rovnou
+   ke skladu. Když žádný vhodný sklad neexistuje, zůstane stát na místě
+   s nákladem (PROVIZORNÍ) a hláška to uvede.*
+2. *Víc stavitelů na jedné stavbě:*
+   - *nejvýš **5 stavitelů** na budově současně (hodnota v datech),*
+   - *klesající přínos 1/n: stavitelé přidají za krok **60 / 30 / 20 / 15 /
+     12 jednotek** práce, kde 1 krok práce = 60 jednotek (čas stavby
+     z dat × 60) – celočíselně, bez zaokrouhlování,*
+   - *pořadí (kdo je 1., 2. …) na výsledek nemá vliv – přínos závisí jen
+     na počtu stavitelů u stavby,*
+   - *další stavitelé **čekají u stavby**; když se místo uvolní, nastoupí
+     **nejbližší** čekající (shodu rozhoduje `EntityId`),*
+   - *čekající stavitel je stojící jednotka (uhne spojencům podle 3.4).*
+3. *Zrušení rozestavěné budovy (`CancelBuildCommand`, jen vlastník):*
+   - *vrátí **fixně 50 %** ceny každé suroviny, zaokrouhleno dolů,
+     od chvíle, kdy byly suroviny odečtené (základy i rozestavěná budova),
+     bez ohledu na průběh stavby,*
+   - *budova zmizí, dlaždice se uvolní (změna dynamické vrstvy – vlastní
+     tým ji zná hned, nepřítel až v dohledu), stavitelé u ní přestanou
+     stavět a zůstanou stát,*
+   - *před odečtením surovin (stavitel jde na místo) je zrušení jen zrušení
+     příkazu – nic se nevrací,*
+   - *hotovou budovu tímto příkazem zrušit nejde (příkaz se odmítne).*
+4. *Délka fronty výroby: každá budova má vlastní frontu o nejvýš
+   **5 položkách** včetně rozpracované (hodnota v datech, nahrazuje
+   pojistku 50 z úkolu 4.4). Šestá položka se odmítne s hláškou a nic
+   se neodečte.*
+5. *Nepřítel může zablokovat výrobu (potvrzeno): chování z úkolu 4.4 se
+   nemění, jen doplň test (viz níže).*
+6. *Zničení rozestavěné budovy: nevrací žádné suroviny; stavitelé, kteří
+   na ní pracovali (i čekající u stavby), zůstanou stát na místě a čekají
+   na další příkaz. Použij `World.DestroyBuilding` z úkolu 4.4.*
+7. *Zaplacená cena v položce fronty: každá položka fronty výroby si při
+   zařazení uloží **skutečně zaplacenou částku** všech 6 surovin. Vracení
+   (zrušení položky 100 %, zničení budovy s frontou 100 %) vychází z této
+   uložené částky, ne z aktuální ceny v datech. Stejně si rozestavěná
+   budova uloží zaplacenou cenu stavby a zrušení stavby vrací 50 % z ní.
+   Uložená částka je součást stavu (hash, snapshot – zvyš verzi formátu).
+   Důvod: až přijdou slevy, vylepšení nebo změny dat, vrácení musí odpovídat
+   tomu, co hráč skutečně zaplatil.*
+
+*Testy:*
+- *náklad: stavitel s plným i částečným nákladem bez dalšího ložiska
+  v dohledu náklad odevzdá (zásoba hráče sedí přesně), pak stojí u skladu;
+  hláška přijde jednou; stavitel bez nákladu jde rovnou ke skladu;
+  když další ložisko v dohledu je, chová se jako dřív (jde k němu);
+  žádný vhodný sklad → stojí s nákladem a hláška to uvede,*
+- *stavba: 1 až 5 stavitelů – doba stavby odpovídá součtu 60 / 30 / 20 /
+  15 / 12 (5 stavitelů ≈ 2,28× rychleji, přesně podle výpočtu v celých
+  číslech); šestý stavitel nestaví a čeká; po odchodu jednoho z pěti
+  nastoupí nejbližší čekající; dva stejně blízcí → nižší `EntityId`;
+  stejný výsledek bez ohledu na pořadí příchodu stavitelů,*
+- *zrušení: vrátí se přesně 50 % (zaokrouhlení dolů u lichých cen, např.
+  75 → 37) u základů i u téměř hotové budovy; dlaždice se uvolní a vlastní
+  jednotka jimi projde hned, nepřátelská až když místo uvidí; zrušení
+  během cesty stavitele nic nevrací a nic neodečte; zrušení hotové budovy
+  a cizí stavby se odmítne,*
+- *fronta: 5 položek se zařadí, šestá se odmítne a nic se neodečte; dvě
+  budovy mají nezávislé fronty (každá 5); po dokončení nebo zrušení
+  položky jde zařadit další,*
+- *blokovaná výroba: nepřátelské jednotky kolem budovy zablokují výstup,
+  jednotka nevznikne; po odchodu nepřátel vznikne; zrušení fronty během
+  blokace vrátí 100 %,*
+- *zničení rozestavěné budovy: zásoba hráče se nezmění (základy i téměř
+  hotová budova); všichni stavitelé u stavby (i čekající) stojí na místě
+  a nemají úkol; zničení hotové budovy s frontou dál vrací 100 % fronty,*
+- *zaplacená cena: položka zařazená za cenu X vrátí při zrušení přesně X
+  i poté, co se cena jednotky v datech změní (test si data za běhu upraví
+  nebo použije testovací jednotku se změněnou cenou); zničení budovy vrátí
+  součet uložených částek celé fronty; zrušení stavby vrátí 50 % uložené
+  ceny stavby; uložení a načtení hry uloženou částku zachová,*
+- *existující testy 4.2, 4.3 a 4.4 projdou, upravené jen tam, kde se mění
+  pravidlo (lineární přínos stavitelů, stání s nákladem) – každou úpravu
+  testu zdůvodni,*
+- *determinismus a uložení během čekání u stavby a během odnášení nákladu.*
+
 ---
 
 ## Fáze 5 – Souboj
@@ -528,6 +613,38 @@ zblízka při útoku za pohybu ignoruje létající jednotky; limit
 pronásledování; zablokovaná skupina zaútočí na blokující nepřátele;
 `MoveCommand` ve stejné situaci neútočí; determinismus a uložení
 uprostřed boje.*
+
+**5.4 Bod shromáždění na budově nebo jednotce**
+Kontext: od úkolu 4.4 se bod shromáždění umístěný na budovu (vlastní
+i nepřátelskou) chová jako bod na zemi. Po zavedení souboje (5.1) a útoku
+za pohybu (5.3) se má chovat podle toho, na co ukazuje.
+Zadání: *Rozšiř bod shromáždění (`SetRallyPointCommand`) tak, aby mohl
+ukazovat na objekt, ne jen na místo:*
+- *nepřátelská budova nebo jednotka (podle znalosti týmu – jen to, co tým
+  vidí nebo naposledy viděl): nová bojová jednotka dostane po vzniku
+  **útok za pohybu** (`AttackMoveCommand`, úkol 5.3) k cíli a cíl napadne,
+  pokud na něj smí útočit podle pravidla „Cíle útoku“ (bojovník zblízka
+  na létající jednotku ne – jen dojde k ní); po zničení cíle se bod
+  změní na bod na zemi v místě cíle,*
+- *vlastní nebo spojenecká budova: jednotka dojde co nejblíž k budově
+  a zůstane stát (jako dnes),*
+- *ložisko: beze změny podle úkolu 4.4 (stavitel těží, ostatní dojdou),*
+- *PROVIZORNÍ: stavitel s bodem na nepřátelském objektu jen dojde k němu
+  (neútočí); bod na vlastní jednotce (následování) zatím není – chová se
+  jako bod na zemi v místě jednotky v okamžiku nastavení,*
+- *cíl zmizí z dohledu: jednotka dojde na poslední známé místo a podle
+  pravidel útoku za pohybu pokračuje nebo zůstane stát,*
+- *bod ukazující na objekt je součást stavu budovy (hash, snapshot);
+  v HUD se zobrazí jinak než bod na zemi (navázat na 6.4).*
+
+*Testy: bod na nepřátelské budově – nový bojovník k ní dojde a napadne ji,
+střelec ji napadne z dostřelu; po zničení cíle se z bodu stane bod na zemi;
+bod na nepřátelské létající jednotce – střelec útočí, bojovník zblízka
+jen dojde; bod na vlastní budově – jednotka stojí u ní; stavitel s bodem
+na nepřátelské budově neútočí; bod na nepřátelském objektu v mlze
+(naposledy viděný) – jednotka dojde na poslední známé místo; nastavení
+bodu na objekt, který tým nikdy neviděl, se odmítne; determinismus
+a uložení s bodem na objektu.*
 
 ---
 
@@ -776,6 +893,34 @@ budov a surovin na spoluhráče a konec zápasu po odchodu celého týmu.
 Výpadek spojení: pozastavení s odpočtem 60 s a možnost návratu.
 Testy pro 1v1, 2v2 i 4v4 včetně determinismu převodu jednotek.
 Obrazovka konce zápasu s důvodem („Soupeř opustil hru“).*
+
+**M.2 Převod front výroby a rozestavěných budov při odchodu hráče** (po M.1)
+Kontext: úkol 4.4 zavedl fronty výroby s rezervovanou populací a zaplacenou
+cenou, bod shromáždění a rozestavěné budovy. M.1 převádí jednotky, budovy
+a suroviny odcházejícího hráče na spoluhráče; tento úkol určuje, co se stane
+s rozpracovanou výrobou a stavbami.
+Zadání: *Při `PlayerLeftCommand` v týmové hře:*
+- *budovy se převedou na spoluhráče **i se svými frontami výroby** – položky
+  pokračují ve výrobě, hotové jednotky patří novému vlastníkovi; vrácení
+  surovin (zrušení, zničení budovy) jde novému vlastníkovi podle uložené
+  zaplacené částky,*
+- *rezervovaná populace front přejde na nového vlastníka spolu s populací
+  převzatých jednotek; může překročit limit 200 – platí pravidlo z CLAUDE.md
+  (hráč nemůže zařazovat novou výrobu, dokud pod limit neklesne); položky
+  už zařazené ve převzatých frontách se dokončí,*
+- *bod shromáždění převzatých budov zůstane zachovaný,*
+- *rozestavěné budovy (i se zaplacenou cenou stavby) a stavitelé, kteří
+  na nich pracují, přejdou na nového vlastníka; stavba pokračuje,*
+- *odchod hráče v 1v1 (konec zápasu) fronty neřeší – zápas končí,*
+- *vše deterministicky ve stejném kroku jako převod v M.1.*
+
+*Testy: odcházející hráč má plné fronty ve dvou budovách – po převodu
+pokračují a hotové jednotky patří spoluhráči; zrušení převzaté položky
+vrátí zaplacenou částku spoluhráči; rezervovaná populace se přičte
+a při překročení 200 nelze zařadit novou výrobu, ale převzaté položky
+se dokončí; převzatá rozestavěná budova se dostaví; bod shromáždění
+zůstane; ve 4v4 vše přejde na jednoho spoluhráče podle M.1;
+determinismus a uložení těsně po převodu.*
 
 ---
 
