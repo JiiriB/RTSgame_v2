@@ -62,6 +62,11 @@ Poškození (PROVIZORNÍ): `max(minimum_damage, damage × násobitel / 100 − a
 | `terrain_types` | `{ "id", "name", "symbol" }` – `symbol` = znak v mapě (jeden viditelný ASCII, ne `[` `]`) |
 | `movement_types` | `{ "id", "name", "uses_pathfinding" }` – `false` = letí přímo (air) |
 | `speed_percent` | `{ pohyb: { terén: procenta } }`, musí být **úplná**; `0` = neprůchozí |
+| `min_passage_width` | `{ "movement", "tiles" }` – pravidlo C: nejužší povolený průchod (užší = varování mapy) |
+| `arrival.ring_extra_tiles` | rezerva okruhu příchodu (pravidlo 3.7) |
+| `home_return` | `arriving_radius_tiles` = R z pravidla 4.8 (4.8b), `max_return_distance_tiles` = limit 4.8a |
+| `group_yield.detect_ticks` | úkol 5.0 A: po kolika krocích vzájemného zablokování uhne jednotka téhož rozkazu s větší cenou cesty; `0` = vypnuto (jen měření) |
+| `steering.lookahead_tiles` | úkol 5.0 B: jak daleko před sebou ve směru flow fieldu jednotka míří (zlomek, např. `"3/2"`); `0` = střed sousední dlaždice |
 
 Pořadí typů terénu = hodnota v mapě (max. 256 typů).
 

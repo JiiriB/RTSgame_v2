@@ -89,6 +89,21 @@ namespace Rts.Sim.Systems.Movement
         public const int MutualQueueBreakTicks = 100;
 
         /// <summary>
+        /// Trpělivost žadatele o uhnutí (úkol 5.0): po kolika krocích zablokování
+        /// (<see cref="GameWorld.Entity.BlockedTicks"/>) jednotka přestane stát
+        /// a čekat, až jí spojenci uhnou, a zkusí se kolem nich protáhnout
+        /// (žádá dál). 10 s – stejně jako pojistka návratu 4.9.
+        /// </summary>
+        /// <remarks>
+        /// Proč: v hustém davu s mnoha rozkazy vznikl „gridlock“ – jdoucí
+        /// jednotky čekaly na stojící spojence, kteří neměli kam uhnout, protože
+        /// je obklopovaly jiné čekající jednotky s předností. Nikdo se nehnul
+        /// (test hustoty, 2 ze 40 seedů po úkolu 5.0 A). Krátké čekání zůstává –
+        /// chrání pořádek v chodbě (pravidlo B), kde uhýbající uhnout může.
+        /// </remarks>
+        public const int YieldWaitPatienceTicks = 100;
+
+        /// <summary>
         /// Jednotka je u cíle „zablokovaná“, když se k němu za krok přiblížila
         /// o méně než 1/4 své rychlosti (pravidlo příchodu u okraje shluku).
         /// </summary>

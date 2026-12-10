@@ -68,8 +68,9 @@ namespace Rts.Sim.GameWorld
         /// fronta výroby a bod shromáždění budov (úkol 4.4).
         /// Verze 13: nejvíc stavitelů na stavbě a délka fronty výroby, zaplacená
         /// cena položek fronty a stavby, průběh stavby v jednotkách 1/60 kroku (úkol 4.5).
+        /// Verze 14: uhýbání jednotce téhož rozkazu – komu a od kdy (úkol 5.0 A).
         /// </summary>
-        private const int SnapshotVersion = 13;
+        private const int SnapshotVersion = 14;
 
         /// <summary>
         /// Limit populace světa vytvořeného BEZ herních dat (testy pohybu). Ve hře

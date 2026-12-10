@@ -10,10 +10,10 @@ using Rts.Sim.GameWorld;
 namespace Rts.Tools.Benchmark
 {
     /// <summary>
-    /// Měření příchodu skupin (úkol 3.5, „Cílová místa a příchod skupiny“):
-    /// tři scény a pro každou tabulka – doba do ustálení, medián a maximum
-    /// vzdálenosti od cíle a počet „jednotka-kroků“, kdy jednotka s rozkazem
-    /// stála zablokovaná.
+    /// Měření příchodu skupin (úkol 3.5, „Cílová místa a příchod skupiny“)
+    /// a průchodu ohybem (úkol 5.0): scény a pro každou tabulka – doba do
+    /// ustálení, medián a maximum vzdálenosti od cíle a počet „jednotka-kroků“,
+    /// kdy jednotka s rozkazem stála zablokovaná.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -29,55 +29,91 @@ namespace Rts.Tools.Benchmark
     internal static class ArrivalBenchmark
     {
         /// <summary>Nejvýš kroků na scénu (5 minut hry) – co se neustálí, má v tabulce „&gt;“.</summary>
-        private const int MaxTicks = 3000;
+        private const int MaxTicks = 6000;
 
         /// <summary>Jednotka „stojí zablokovaná“, když za krok postoupila o méně než 1/N své rychlosti.</summary>
         private const int BlockedSpeedDivisor = 4;
 
 
-        /// <summary>Spustí všechny tři scény a vypíše tabulku.</summary>
-        public static void Run(GameData data, string mapsDirectory)
+        /// <summary>Velikost davu ve scénách s mapou (jako testy davu).</summary>
+        private const int CrowdSize = 200;
+
+        /// <summary>
+        /// Spustí scény a vypíše tabulku.
+        /// </summary>
+        /// <param name="data">Herní data.</param>
+        /// <param name="mapsDirectory">Složka <c>data/maps</c>.</param>
+        /// <param name="extraCrowdMap">Nepovinná další mapa pro 2 hráče, přes kterou se pustí dav
+        /// (srovnání variant mapy, např. Brody před úpravou a po ní), nebo null.</param>
+        public static void Run(GameData data, string mapsDirectory, string? extraCrowdMap)
         {
             Console.WriteLine("## Příchod skupin (úkol 3.5)");
             Console.WriteLine();
             Console.WriteLine("| scéna | ustálení (kroky) | medián vzdál. od cíle | max vzdál. od cíle | zablokované jednotka-kroky |");
             Console.WriteLine("|---|---|---|---|---|");
 
-            Print("dav 200 přes mapu 2p", Crowd(data, mapsDirectory));
+            Print("dav 200 přes mapu 2p", Crowd(data, System.IO.Path.Combine(mapsDirectory, "test_2p_256.map")));
+            if (extraCrowdMap != null)
+            {
+                Print("dav 200 přes " + System.IO.Path.GetFileName(extraCrowdMap), Crowd(data, extraCrowdMap));
+            }
+
+            Print("esíčko Brody (výřez), dav 200", SBend(data, mapsDirectory));
             Print("chodba š. 2, 20 proti 20", Corridor(data));
             Print("hustota 200 střelců", Density(data));
             Console.WriteLine();
         }
 
         /// <summary>Dav 200 bojovníků z jednoho startu mapy pro 2 hráče na druhý (jako test davu).</summary>
-        private static Result Crowd(GameData data, string mapsDirectory)
+        private static Result Crowd(GameData data, string mapPath)
         {
-            Map map = MapLoader.Load(System.IO.Path.Combine(mapsDirectory, "test_2p_256.map"), data);
+            Map map = MapLoader.Load(mapPath, data);
             var simulation = new Simulation(42, map);
-            UnitDef warrior = data.GetUnit("elves_warrior");
+            List<Entity> units = SpawnCrowd(simulation, data.GetUnit("elves_warrior"), map.StartPositions[0]);
+            var targets = new Dictionary<EntityId, FixVec2>();
+            FixVec2 target = map.StartPositions[1].Center;
+            var first = new List<Command> { Order(0, 0, units, target, targets) };
+            return Measure(simulation, first, null, targets);
+        }
+
+        /// <summary>
+        /// Dav 200 bojovníků přes lomený průchod („esíčko“) na výřezu PŮVODNÍ mapy
+        /// Brody – stejná scéna jako test <c>SBendTests</c> (start, cíl, seed).
+        /// </summary>
+        private static Result SBend(GameData data, string mapsDirectory)
+        {
+            string path = System.IO.Path.Combine(mapsDirectory, "..", "..", "src", "Sim.Tests", "Maps", "s_bend_brody.map");
+            Map map = MapLoader.Load(path, data);
+            var simulation = new Simulation(42, map);
+            List<Entity> units = SpawnCrowd(simulation, data.GetUnit("elves_warrior"), new TileCoord(30, 90));
+            var targets = new Dictionary<EntityId, FixVec2>();
+            var first = new List<Command> { Order(0, 0, units, new TileCoord(95, 60).Center, targets) };
+            return Measure(simulation, first, null, targets);
+        }
+
+        /// <summary>Rozestaví dav na středy průchozích dlaždic po čtvercových prstencích kolem <paramref name="center"/>.</summary>
+        private static List<Entity> SpawnCrowd(Simulation simulation, UnitDef unit, TileCoord center)
+        {
+            Map map = simulation.World.Map;
+            int movement = map.Movement.IndexOfMovement(unit.MovementType);
             var units = new List<Entity>();
-            TileCoord center = map.StartPositions[0];
-            int ground = 0;
-            for (int r = 0; units.Count < 200; r++)
+            for (int r = 0; units.Count < CrowdSize; r++)
             {
-                for (int dy = -r; dy <= r && units.Count < 200; dy++)
+                for (int dy = -r; dy <= r && units.Count < CrowdSize; dy++)
                 {
-                    for (int dx = -r; dx <= r && units.Count < 200; dx++)
+                    for (int dx = -r; dx <= r && units.Count < CrowdSize; dx++)
                     {
                         int x = center.X + dx;
                         int y = center.Y + dy;
-                        if ((Math.Abs(dx) == r || Math.Abs(dy) == r) && map.IsInside(x, y) && map.IsPassable(ground, x, y))
+                        if ((Math.Abs(dx) == r || Math.Abs(dy) == r) && map.IsInside(x, y) && map.IsPassable(movement, x, y))
                         {
-                            units.Add(simulation.World.CreateUnit(0, warrior, new TileCoord(x, y).Center));
+                            units.Add(simulation.World.CreateUnit(0, unit, new TileCoord(x, y).Center));
                         }
                     }
                 }
             }
 
-            var targets = new Dictionary<EntityId, FixVec2>();
-            FixVec2 target = map.StartPositions[1].Center;
-            var first = new List<Command> { Order(0, 0, units, target, targets) };
-            return Measure(simulation, first, null, targets);
+            return units;
         }
 
         /// <summary>
@@ -107,8 +143,47 @@ namespace Rts.Tools.Benchmark
             return Measure(simulation, first, null, targets);
         }
 
-        /// <summary>Scéna testu hustoty: 200 střelců, 200 náhodných rozkazů do čtverce 8 × 8.</summary>
-        private static Result Density(GameData data)
+        /// <summary>
+        /// Scéna hustoty pro seedy rozkazů <paramref name="fromSeed"/> až <paramref name="toSeed"/>:
+        /// doba ustálení pro každý seed a souhrn (průměr, maximum, kolik se neustálilo).
+        /// </summary>
+        /// <remarks>
+        /// Proč: doba ustálení husté scény je chaotická – malá změna pravidel pohybu
+        /// změní celý průběh. Jeden seed (test hustoty) tak neříká, jestli se pohyb
+        /// zlepšil, nebo zhoršil; srovnání „před / po“ má smysl jen přes mnoho seedů
+        /// (úkol 5.0: 100 seedů). Hlavně ukáže seedy, které se neustálí vůbec.
+        /// </remarks>
+        public static void DensitySeeds(GameData data, ulong fromSeed, ulong toSeed)
+        {
+            Console.WriteLine("## Hustota 200 střelců – seedy " + fromSeed + "–" + toSeed);
+            Console.WriteLine();
+            long sum = 0;
+            int settledCount = 0;
+            int max = 0;
+            int unsettled = 0;
+            for (ulong seed = fromSeed; seed <= toSeed; seed++)
+            {
+                Result r = Density(data, seed);
+                Console.WriteLine("seed " + seed + ": " + Ticks(r.SettledTick));
+                if (r.SettledTick < 0)
+                {
+                    unsettled++;
+                }
+                else
+                {
+                    sum += r.SettledTick;
+                    settledCount++;
+                    max = Math.Max(max, r.SettledTick);
+                }
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("průměr " + (settledCount > 0 ? sum / settledCount : 0) + ", maximum " + max + ", neustálilo se " + unsettled);
+            Console.WriteLine();
+        }
+
+        /// <summary>Scéna testu hustoty: 200 střelců, 200 náhodných rozkazů do čtverce 8 × 8 (rozkazy podle seedu <paramref name="orderSeed"/>).</summary>
+        private static Result Density(GameData data, ulong orderSeed = 35)
         {
             const int AreaOrigin = 60;
             const int AreaSize = 8;
@@ -122,7 +197,7 @@ namespace Rts.Tools.Benchmark
             }
 
             var targets = new Dictionary<EntityId, FixVec2>();
-            SimRandom random = SimRandom.FromSeed(35);
+            SimRandom random = SimRandom.FromSeed(orderSeed);
             Func<int, List<Command>> orders = tick =>
             {
                 var commands = new List<Command>();
@@ -276,9 +351,13 @@ namespace Rts.Tools.Benchmark
             return text.ToString();
         }
 
+        /// <summary>Doba ustálení pro výpis („&gt; 6000“, když se scéna neustálila).</summary>
+        private static string Ticks(int settledTick) => settledTick < 0 ? "> " + MaxTicks : settledTick.ToString();
+
+        /// <summary>Vypíše řádek tabulky scény.</summary>
         private static void Print(string name, Result result)
         {
-            string settled = result.SettledTick < 0 ? "> " + MaxTicks : result.SettledTick.ToString();
+            string settled = Ticks(result.SettledTick);
             Console.WriteLine("| " + name + " | " + settled + " | " + Tiles(result.MedianRaw) + " | " + Tiles(result.MaxRaw) + " | " + result.BlockedUnitTicks + " |");
         }
 

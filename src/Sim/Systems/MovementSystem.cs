@@ -21,8 +21,9 @@ namespace Rts.Sim.Systems
     /// <para>
     /// <b>Pořadí fází v kroku</b> (DETERMINISMUS: pevné):
     /// 1) zachytit pozice a „kdo už dorazil“, postavit prostorovou mřížku,
-    ///    určit, kdo čeká s návratem (<see cref="HomeReturn.ComputeWaiting"/>)
-    ///    a kdo drží přednost dřívějšímu rozkazu (<see cref="MovePriority.ComputeHolding"/>);
+    ///    určit, kdo čeká s návratem (<see cref="HomeReturn.ComputeWaiting"/>),
+    ///    kdo drží přednost dřívějšímu rozkazu (<see cref="MovePriority.ComputeHolding"/>)
+    ///    a kdo uhýbá spoluhráči blíž k cíli (<see cref="GroupYield.ComputeHolding"/>, úkol 5.0 A);
     /// 2) řízení (steering): každá jdoucí jednotka v pořadí EntityId si v okruhu
     ///    příchodu vezme cílové místo (3.7), určí bod, kam míří, a posune se
     ///    o svou rychlost – ale ne do žádné jiné jednotky (<see cref="UnitBlocking"/> –
@@ -36,11 +37,14 @@ namespace Rts.Sim.Systems
     /// 5) smazat skupiny pohybu a cache cílových míst, které už nikdo nepoužívá.
     /// </para>
     /// <para>
-    /// <b>Kam jednotka míří.</b> Vždy na další dlaždici cesty – a to z dlaždice,
+    /// <b>Kam jednotka míří.</b> Na další dlaždici cesty – a to z dlaždice,
     /// která je s ní „krokově sousední“ (<see cref="TerrainCollision.CanStep"/>).
     /// Přímka do sousední dlaždice vede jen přes průchozí terén, takže jednotka
     /// nikdy „neřízne“ roh skály. Když ji odpuzování vytlačí jinam, systém
     /// to pozná a cestu opraví (A*), nebo si na flow fieldu přečte nový směr.
+    /// Na flow fieldu míří jednotka dál dopředu ve směru pole (úkol 5.0 B,
+    /// <see cref="TryGetLookaheadAim"/>) – v ohybech se tak trasy sousedních
+    /// jednotek nesbíhají do jednoho bodu.
     /// </para>
     /// <para>
     /// <b>Příchod skupiny</b> (pravidla 3.6–3.10, CLAUDE.md „Cílová místa
@@ -59,6 +63,28 @@ namespace Rts.Sim.Systems
     /// </remarks>
     public static class MovementSystem
     {
+        /// <summary>Nejkratší míření dopředu (½ dlaždice) – kratší už nemá smysl, použije se střed sousední dlaždice.</summary>
+        private static readonly Fix MinLookahead = Fix.Half;
+        /// <summary>
+        /// Cena cesty jdoucí jednotky k cíli (jednotky <see cref="PathCostTable"/>)
+        /// – „postup na trase“ z úkolu 5.0 A. Pro testy, ladění a AI.
+        /// </summary>
+        /// <returns>Cena, nebo <see cref="long.MaxValue"/>, když jednotka cestu nezná (stojí, letí přímo).</returns>
+        public static long PathProgressCost(World world, Entity entity)
+        {
+            return GroupYield.ProgressCost(world, world.Navigation, entity);
+        }
+
+        /// <summary>
+        /// Funkce priority přednosti ve skupině (úkol 5.0 A) a rozbití vzájemného
+        /// čekání (3.12): záporné číslo, když má přednost <paramref name="a"/>
+        /// (menší cena cesty, při shodě nižší EntityId), kladné, když <paramref name="b"/>.
+        /// </summary>
+        public static int CompareProgress(World world, Entity a, Entity b)
+        {
+            return GroupYield.Compare(world, world.Navigation, a, b);
+        }
+
         /// <summary>Provede jeden krok pohybu všech entit.</summary>
         public static void Step(World world)
         {
@@ -115,6 +141,7 @@ namespace Rts.Sim.Systems
             Fix reachMargin = maxSpeed * 2;
             HomeReturn.ComputeWaiting(world, navigation, maxRadius);
             MovePriority.ComputeHolding(world, navigation, maxRadius, reachMargin);
+            GroupYield.ComputeHolding(world, navigation);
 
             // 2) Řízení. DETERMINISMUS: v pořadí EntityId (pořadí seznamu entit).
             // Jednotky se posouvají postupně a ty pozdější vidí už posunuté
@@ -163,10 +190,11 @@ namespace Rts.Sim.Systems
             {
                 // Pravidlo B: jednotka (nebo její skupina) dává přednost dřívějšímu
                 // rozkazu, který je pořád blízko – nejde k cíli, případné uhnutí
-                // přijde jako žádost. Čekání se počítá jako krok bez přiblížení
-                // k cíli – i taková jednotka může u cíle rozkaz vzdát (GiveUpIfStuck).
+                // přijde jako žádost. Totéž při uhýbání spoluhráči blíž k cíli
+                // (úkol 5.0 A). Čekání se počítá jako krok bez přiblížení k cíli –
+                // i taková jednotka může rozkaz vzdát (GiveUpIfStuck, strop 4.9a).
                 entity.CountBlockedTick();
-                GiveUpIfStuck(entity, holding: true);
+                GiveUpIfStuck(world, entity, holding: true);
                 return;
             }
 
@@ -216,9 +244,12 @@ namespace Rts.Sim.Systems
             blockers.Clear();
             moved = UnitBlocking.Clip(world, navigation, index, entity.Position, moved, BlockingMode.AllUnitsCurrent, reach, blockers);
             FixVec2 previous = entity.Position;
-            if (YieldPass.Request(world, navigation, index, blockers))
+            if (YieldPass.Request(world, navigation, index, blockers)
+                && entity.BlockedTicks < MovementTuning.YieldWaitPatienceTicks)
             {
                 // Cestu blokují jen spojenci, kteří teď uhnou – počkat, nekličkovat.
+                // Po YieldWaitPatienceTicks zablokování už nečeká (uhnout zřejmě
+                // nemají kam) a zkusí sklouznout kolem nich; žádosti platí dál.
                 moved = previous;
             }
             else if (moved != desired && IsQueuedInNarrowPassage(world, navigation, index, entity, desired - previous, blockers))
@@ -269,7 +300,7 @@ namespace Rts.Sim.Systems
                 return;
             }
 
-            GiveUpIfStuck(entity, holding: false);
+            GiveUpIfStuck(world, entity, holding: false);
         }
 
         /// <summary>
@@ -277,11 +308,12 @@ namespace Rts.Sim.Systems
         /// 1) u cíle: nepřiblížila se ke svému místu <see cref="MovementTuning.GiveUpTicks"/>
         ///    kroků po sobě a je od něj blíž než <see cref="MovementTuning.GiveUpRadius"/>;
         /// 2) kdekoli – tvrdý strop 4.9a: DRŽÍ přednost dřívějšímu rozkazu
-        ///    (pravidlo B) a nepřiblížila se k cíli <see cref="MovementTuning.HardWaitCapTicks"/>
-        ///    kroků (2 min) po sobě.
+        ///    (pravidlo B) nebo spoluhráči blíž k cíli (úkol 5.0 A) a nepřiblížila
+        ///    se k cíli <see cref="MovementTuning.HardWaitCapTicks"/> kroků (2 min) po sobě.
         /// </summary>
+        /// <param name="world">Svět (současný krok).</param>
         /// <param name="entity">Jdoucí jednotka.</param>
-        /// <param name="holding">True, když jednotka v tomto kroku dává přednost (pravidlo B).</param>
+        /// <param name="holding">True, když jednotka v tomto kroku dává přednost (pravidlo B) nebo uhýbá spoluhráči (5.0 A).</param>
         /// <remarks>
         /// Proč: cílová místa RŮZNÝCH rozkazů do stejného místa se fyzicky
         /// překrývají. Bez této pojistky se dav s mnoha rozkazy do malého
@@ -299,13 +331,22 @@ namespace Rts.Sim.Systems
         /// dřívějším rozkazem, který tlačí do nepřátel, se strop NEVZTAHUJE:
         /// podle 3.4 celá zablokovaná skupina tlačí dál a rozkaz nevzdává
         /// (s obecným stropem by zadní část skupiny po 2 min rozkaz vzdala).
+        /// <para>
+        /// U uhýbání spoluhráči (úkol 5.0 A) se strop počítá od začátku uhýbání
+        /// (<see cref="Entity.YieldingSince"/>), ne z <see cref="Entity.BlockedTicks"/>:
+        /// ty zahrnují i předchozí čekání ve frontě, takže jednotka, která po
+        /// dvou minutách fronty uhnula na jediný krok, by rozkaz vzdala hned.
+        /// </para>
         /// </remarks>
-        private static void GiveUpIfStuck(Entity entity, bool holding)
+        private static void GiveUpIfStuck(World world, Entity entity, bool holding)
         {
             Fix radius = MovementTuning.GiveUpRadius;
             bool nearTarget = entity.BlockedTicks >= MovementTuning.GiveUpTicks
                 && Separation.RawLengthSquared(entity.Position - entity.MoveTarget) <= radius.Raw * radius.Raw;
-            if (nearTarget || (holding && entity.BlockedTicks >= MovementTuning.HardWaitCapTicks))
+            int heldTicks = entity.YieldingToUnit != 0
+                ? System.Math.Min(entity.BlockedTicks, world.CurrentTick - entity.YieldingSince)
+                : entity.BlockedTicks;
+            if (nearTarget || (holding && heldTicks >= MovementTuning.HardWaitCapTicks))
             {
                 entity.Arrive(keepSlot: false);
             }
@@ -432,7 +473,9 @@ namespace Rts.Sim.Systems
         /// jestli je vztah VZÁJEMNÝ (podle přibližného směru spoluhráče,
         /// <see cref="ApproximateWanted"/>) a obě jednotky stojí zablokované
         /// aspoň <see cref="MovementTuning.MutualQueueBreakTicks"/> kroků; pak čeká
-        /// jen jednotka s vyšším EntityId a zablokování se rozsekne. Krátké
+        /// jen jednotka BEZ přednosti podle postupu na trase (<see cref="GroupYield.Compare"/>:
+        /// větší cena cesty k cíli, při shodě vyšší EntityId – úkol 5.0 sjednotil
+        /// 3.12 s předností ve skupině) a zablokování se rozsekne. Krátké
         /// vzájemné čekání se nechává – v chodbě je žádoucí (dvojice počká, než
         /// protijdoucí skupina couvne; bez prodlevy se skupiny zaklínily, test
         /// čelního střetu se stojícími spojenci).
@@ -462,13 +505,15 @@ namespace Rts.Sim.Systems
                 }
 
                 // Zablokování: obě jednotky už dlouho stojí a i spoluhráč má tuto
-                // jednotku „před sebou“ – čeká jen ta s vyšším ID (DETERMINISMUS:
-                // pevné pravidlo). Krátké vzájemné čekání je v pořádku (např. než
-                // protijdoucí skupina couvne), proto až po MutualQueueBreakTicks.
+                // jednotku „před sebou“ – čeká jen ta bez přednosti (DETERMINISMUS:
+                // stejná úplná a antisymetrická funkce priority jako přednost ve
+                // skupině, úkol 5.0 A – cena cesty, pak EntityId). Krátké vzájemné
+                // čekání je v pořádku (např. než protijdoucí skupina couvne),
+                // proto až po MutualQueueBreakTicks.
                 bool deadlock = entity.BlockedTicks >= MovementTuning.MutualQueueBreakTicks
                     && other.BlockedTicks >= MovementTuning.MutualQueueBreakTicks
                     && FixVec2.Dot(-toOther, ApproximateWanted(world, navigation, other)) > Fix.Zero;
-                if (!deadlock || other.Id.Value < entity.Id.Value)
+                if (!deadlock || GroupYield.HasQueuePriority(world, navigation, other, entity))
                 {
                     queued = true;
                     break;
@@ -495,19 +540,21 @@ namespace Rts.Sim.Systems
 
         /// <summary>
         /// Přibližný směr, kterým jdoucí jednotka chce jít – jen ČTENÍ stavu
-        /// (na rozdíl od <see cref="TryGetAim"/> nic nemění): směr na další
-        /// dlaždici flow fieldu, na další bod cesty, nebo na cíl.
+        /// (na rozdíl od <see cref="TryGetAim"/> nic nemění): směr na bod podle
+        /// flow fieldu (stejný jako v řízení, včetně míření dopředu 5.0 B),
+        /// na další bod cesty, nebo na cíl.
         /// </summary>
-        private static FixVec2 ApproximateWanted(World world, NavigationRuntime navigation, Entity entity)
+        internal static FixVec2 ApproximateWanted(World world, NavigationRuntime navigation, Entity entity)
         {
             TileCoord tile = TileCoord.FromPosition(entity.Position);
             FixVec2 aim = entity.MoveTarget;
             if (entity.MoveMode == MoveMode.FlowField && world.TryGetMoveGroup(entity.MoveGroupId, out MoveGroup? group))
             {
-                FlowField field = navigation.GetFlowField(group, world.KnownObstacles(group.Team));
+                int[] known = world.KnownObstacles(group.Team);
+                FlowField field = navigation.GetFlowField(group, known);
                 if (tile != field.Goal && field.TryGetNextTile(tile, out TileCoord next))
                 {
-                    aim = next.Center;
+                    aim = FlowFieldAimPoint(world, navigation, entity, field, known, tile, next);
                 }
             }
             else if (entity.MoveMode == MoveMode.Path && entity.PathIndex < entity.Path.Count - 1)
@@ -580,7 +627,7 @@ namespace Rts.Sim.Systems
             // jednotka dostane v okruhu příchodu (TryTakeSlot) a přejde na A*.
             if (tile != field.Goal && field.TryGetNextTile(tile, out TileCoord next))
             {
-                aim = next.Center;
+                aim = FlowFieldAimPoint(world, navigation, entity, field, known, tile, next);
                 return true;
             }
 
@@ -602,6 +649,206 @@ namespace Rts.Sim.Systems
             }
 
             return TryGetPathAim(world, navigation, entity, tile, out aim, out isFinal);
+        }
+
+        /// <summary>
+        /// Bod, na který jednotka na flow fieldu míří: s mířením dopředu
+        /// (úkol 5.0 B, <see cref="TryGetLookaheadAim"/>), jinak střed sousední
+        /// dlaždice ve směru pole (chování před úkolem 5.0).
+        /// </summary>
+        private static FixVec2 FlowFieldAimPoint(World world, NavigationRuntime navigation, Entity entity, FlowField field, int[] known, TileCoord tile, TileCoord next)
+        {
+            return TryGetLookaheadAim(world, navigation, entity, field, known, tile, out FixVec2 ahead) ? ahead : next.Center;
+        }
+
+        /// <summary>
+        /// Úkol 5.0 B – míření podle směru flow fieldu: bod ve vzdálenosti
+        /// <see cref="Data.MovementRules.SteerLookahead"/> od SKUTEČNÉ pozice
+        /// jednotky ve směru pole interpolovaném z okolních dlaždic.
+        /// </summary>
+        /// <returns>False, když míření dopředu nejde použít (vypnuté, bez směru, žádná volná přímka).</returns>
+        /// <remarks>
+        /// <para>
+        /// Proč: se středem sousední dlaždice jako cílem se v ohybu trasy
+        /// sousedních jednotek SBÍHAJÍ – obě míří na tentýž bod a srazí se
+        /// (původní chyba v esíčku mapy Brody). Bod před jednotkou ve směru
+        /// pole trasy rovnoběžně posune: každá jednotka jde „svou stopou“.
+        /// </para>
+        /// <para>
+        /// Interpolace (bilineární): pozice leží mezi středy čtyř dlaždic;
+        /// jejich směry (jednotkové vektory k další dlaždici) se sečtou
+        /// s vahami podle vzdálenosti od středů a výsledek se normalizuje.
+        /// Dlaždice bez směru (cíl, neprůchozí, mimo pole) se vynechají.
+        /// Na hraně mezi dlaždicemi se směr mění plynule, ne skokem.
+        /// </para>
+        /// <para>
+        /// Míření dopředu platí jen tam, kde se pole OHÝBÁ (některá z okolních
+        /// dlaždic má směr odlišný aspoň o 90°, <see cref="IsSharpTurn"/>) U ZMĚNY
+        /// TERÉNU (<see cref="IsNearTerrainChange"/>) a jen pro jednotku, která se
+        /// v minulém kroku nepřiblížila k cíli (<see cref="Entity.BlockedTicks"/> &gt; 0).
+        /// Ohyb trasy vždy způsobí terén: neprůchozí dlaždice (skála, les, budova)
+        /// nebo hranice dražšího terénu (brod v mělké vodě na mapě Brody, kde chyba
+        /// vznikla). Na volné ploše se směry 90° od sebe objeví taky – při šikmé
+        /// trase pole střídá V a J (stejná cena obou cest), u cíle se směry sbíhají
+        /// ze všech stran –, ale trasy se tam o roh nekříží (test volné plochy). Jinde
+        /// (rovná chodba, přímá nebo šikmá trasa) jednotka míří na střed sousední
+        /// dlaždice jako dřív – míření dopředu by tam nic nezlepšilo, jen by
+        /// zrušilo vystřeďování do pruhů (test chodby plné spojenců) a změnilo
+        /// průběh hustého davu (test hustoty).
+        /// </para>
+        /// <para>
+        /// Bod se použije, jen když k němu vede volná přímka bez řezání rohů
+        /// podle ZNALOSTI týmu (stejné pravidlo rohů jako krok cesty a vyhlazení
+        /// 2.10: <see cref="TerrainCollision.Move"/> vrátí přesně cílový bod)
+        /// a leží na dlaždici, která je k cíli aspoň tak blízko jako ta současná
+        /// (míření nesmí vést zpátky). Jinak se vzdálenost půlí; pod ½ dlaždice
+        /// se použije střed sousední dlaždice.
+        /// </para>
+        /// DETERMINISMUS: jen celočíselná aritmetika Fix (normalizace přes
+        /// <see cref="Fix.Sqrt"/>), dlaždice v pevném pořadí.
+        /// </remarks>
+        private static bool TryGetLookaheadAim(World world, NavigationRuntime navigation, Entity entity, FlowField field, int[] known, TileCoord tile, out FixVec2 aim)
+        {
+            aim = FixVec2.Zero;
+            Fix lookahead = world.Map.Movement.SteerLookahead;
+            if (lookahead <= Fix.Zero || navigation.IsAirLayer(entity.MovementIndex) || entity.BlockedTicks == 0)
+            {
+                return false;
+            }
+
+            FixVec2 direction = InterpolatedFieldDirection(field, entity.Position, field.GetDirection(tile), out bool bends);
+            if (!bends || direction == FixVec2.Zero || !IsNearTerrainChange(world.Map, known, entity.MovementIndex, tile))
+            {
+                // Pole se kolem jednotky neohýbá (rovná chodba, přímá či šikmá trasa),
+                // nebo se ohýbá bez změny terénu (na volné ploše se při šikmé trase
+                // střídají směry V a J, u cíle se sbíhají ze všech stran): míření dopředu by jen zrušilo vystřeďování do
+                // pruhů dlaždic a změnilo chování, které funguje (zjištěno testy
+                // chodby plné spojenců a volné plochy) – platí střed sousední
+                // dlaždice jako dřív.
+                return false;
+            }
+
+            long tileCost = field.GetCost(tile);
+            Map map = world.Map;
+            for (Fix distance = lookahead; distance >= MinLookahead; distance /= 2)
+            {
+                FixVec2 candidate = entity.Position + (direction * distance);
+                if (!map.IsInside(candidate))
+                {
+                    continue;
+                }
+
+                long candidateCost = field.GetCost(TileCoord.FromPosition(candidate));
+                if (candidateCost <= tileCost
+                    && TerrainCollision.Move(map, known, entity.MovementIndex, false, entity.Position, candidate) == candidate)
+                {
+                    aim = candidate;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Mění se v okolí 3 × 3 dlaždice <paramref name="tile"/> terén – je tam
+        /// neprůchozí dlaždice (terén, okraj mapy, známá budova či ložisko podle
+        /// znalosti týmu), nebo dlaždice s jinou rychlostí pohybu (mělká voda)?
+        /// </summary>
+        /// <remarks>Okraj mapy se počítá jako překážka – trasa se o něj láme stejně jako o skálu.</remarks>
+        private static bool IsNearTerrainChange(Map map, int[] known, int movementIndex, TileCoord tile)
+        {
+            int ownPercent = map.GetSpeedPercent(movementIndex, tile.X, tile.Y);
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int x = tile.X + dx;
+                    int y = tile.Y + dy;
+                    if (!map.IsInside(x, y)
+                        || !TerrainCollision.IsOpen(map, known, movementIndex, x, y)
+                        || map.GetSpeedPercent(movementIndex, x, y) != ownPercent)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Je mezi dvěma směry mřížky ohyb aspoň 90°? Skalární součin
+        /// celočíselných vektorů (dx, dy) ≤ 0 ⇔ úhel ≥ 90°. Směr „žádný“ ohyb není.
+        /// </summary>
+        /// <remarks>
+        /// Proč až 90°: rozdíl 45° (E vedle NE) vzniká všude, kde pole vede
+        /// šikmo nebo kde se pruhy chodby sbíhají k cíli – to je „rovná“ trasa,
+        /// kterou míření na střed dlaždice zvládá. S prahem 45° se míření dopředu
+        /// zapínalo na volné ploše skoro všude a změnilo chování chodeb
+        /// a hustého davu, kde nic nezlepšilo (zjištěno testy chodby a hustoty).
+        /// </remarks>
+        private static bool IsSharpTurn(byte a, byte b)
+        {
+            if (a == GridDirections.None || b == GridDirections.None)
+            {
+                return false;
+            }
+
+            int dot = (GridDirections.Dx(a) * GridDirections.Dx(b)) + (GridDirections.Dy(a) * GridDirections.Dy(b));
+            return dot <= 0;
+        }
+
+        /// <summary>
+        /// Směr flow fieldu v bodě <paramref name="position"/> – bilineární
+        /// interpolace směrů čtyř dlaždic, mezi jejichž středy bod leží
+        /// (viz <see cref="TryGetLookaheadAim"/>). Nulový vektor, když žádná
+        /// z nich směr nemá nebo se směry vyruší.
+        /// </summary>
+        /// <param name="field">Flow field.</param>
+        /// <param name="position">Bod (skutečná pozice jednotky).</param>
+        /// <param name="ownDirection">Směr dlaždice, na které jednotka stojí.</param>
+        /// <param name="bends">True, když se směr některé z dlaždic liší od <paramref name="ownDirection"/> aspoň o 90° (pole se tu ohýbá, <see cref="IsSharpTurn"/>).</param>
+        private static FixVec2 InterpolatedFieldDirection(FlowField field, FixVec2 position, byte ownDirection, out bool bends)
+        {
+            bends = false;
+            // Souřadnice vůči středům dlaždic: střed dlaždice x leží na x + ½.
+            long px = position.X.Raw - (Fix.Scale / 2);
+            long py = position.Y.Raw - (Fix.Scale / 2);
+
+            // DETERMINISMUS: dělení se zaokrouhlením dolů i pro záporná čísla
+            // (bod u levého / horního okraje mapy) – celočíselné dělení v C#
+            // zaokrouhluje k nule, posun o 10 bitů (>>) zaokrouhluje dolů.
+            int baseX = (int)(px >> Fix.FractionBits);
+            int baseY = (int)(py >> Fix.FractionBits);
+            long fracX = px - ((long)baseX << Fix.FractionBits);
+            long fracY = py - ((long)baseY << Fix.FractionBits);
+
+            long sumX = 0;
+            long sumY = 0;
+            for (int dy = 0; dy <= 1; dy++)
+            {
+                for (int dx = 0; dx <= 1; dx++)
+                {
+                    long weightX = dx == 0 ? Fix.Scale - fracX : fracX;
+                    long weightY = dy == 0 ? Fix.Scale - fracY : fracY;
+                    long weight = weightX * weightY;
+                    byte dir = field.GetDirection(new TileCoord(baseX + dx, baseY + dy));
+                    if (weight == 0 || dir == GridDirections.None)
+                    {
+                        continue;
+                    }
+
+                    bends |= IsSharpTurn(ownDirection, dir);
+                    FixVec2 unit = new FixVec2(Fix.FromInt(GridDirections.Dx(dir)), Fix.FromInt(GridDirections.Dy(dir))).Normalized();
+                    sumX += unit.X.Raw * weight;
+                    sumY += unit.Y.Raw * weight;
+                }
+            }
+
+            // Váhy jsou v jednotkách Scale² – zpět na Fix (směr se stejně normalizuje).
+            var sum = new FixVec2(Fix.FromRaw(sumX >> Fix.FractionBits), Fix.FromRaw(sumY >> Fix.FractionBits));
+            return sum == FixVec2.Zero ? FixVec2.Zero : sum.Normalized();
         }
 
         /// <summary>

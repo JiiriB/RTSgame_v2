@@ -51,6 +51,12 @@ namespace Rts.Sim.Data
         /// <summary>Horní mez vzdáleností skupinového pohybu v datech (dlaždice) – pojistka proti nesmyslu.</summary>
         private const int MaxGroupDistanceTiles = 256;
 
+        /// <summary>Horní mez <c>group_yield.detect_ticks</c> (1 minuta) – pojistka proti nesmyslu.</summary>
+        private const int MaxGroupYieldDetectTicks = 600;
+
+        /// <summary>Horní mez <c>steering.lookahead_tiles</c> (dlaždice) – dál než pár dlaždic míření ztrácí smysl.</summary>
+        private const int MaxSteerLookaheadTiles = 4;
+
         private MovementRules(IReadOnlyList<TerrainTypeDef> terrainTypes, IReadOnlyList<MovementTypeDef> movementTypes, int[] speedPercent, int passageMovementIndex, int minPassageWidth, GroupDistances group)
         {
             TerrainTypes = terrainTypes;
@@ -61,6 +67,8 @@ namespace Rts.Sim.Data
             ArrivalRingExtra = Fix.FromInt(group.RingExtraTiles);
             ArrivingRadius = Fix.FromInt(group.ArrivingRadiusTiles);
             MaxReturnDistance = Fix.FromInt(group.MaxReturnDistanceTiles);
+            GroupYieldDetectTicks = group.GroupYieldDetectTicks;
+            SteerLookahead = group.SteerLookahead;
 
             terrainBySymbol = new int[AsciiTableSize];
             Array.Fill(terrainBySymbol, NoTerrain);
@@ -111,6 +119,21 @@ namespace Rts.Sim.Data
         /// jednotka odsunutá dál od stanoviště se nevrací.
         /// </summary>
         public Fix MaxReturnDistance { get; }
+
+        /// <summary>
+        /// Úkol 5.0 A (<c>group_yield.detect_ticks</c>): po kolika krocích bez
+        /// přiblížení k cíli se vzájemné zablokování dvou jednotek TÉHOŽ rozkazu
+        /// rozsekne – jednotka s větší cenou cesty k cíli uhne té s menší.
+        /// 0 = mechanismus vypnutý (jen pro měření a testy, ve hře vždy zapnutý).
+        /// </summary>
+        public int GroupYieldDetectTicks { get; }
+
+        /// <summary>
+        /// Úkol 5.0 B (<c>steering.lookahead_tiles</c>): jak daleko před svou
+        /// skutečnou pozicí ve směru flow fieldu jednotka míří (dlaždice).
+        /// 0 = vypnuto – míří na střed sousední dlaždice (chování před úkolem 5.0).
+        /// </summary>
+        public Fix SteerLookahead { get; }
 
         /// <summary>
         /// Násobitel rychlosti v procentech pro způsob pohybu a terén
@@ -260,8 +283,9 @@ namespace Rts.Sim.Data
         }
 
         /// <summary>
-        /// Přečte vzdálenosti skupinového pohybu: okruh příchodu (3.7) a pravidla
-        /// návratu na stanoviště (4.8, 4.8a). Obě sekce jsou povinné.
+        /// Přečte vzdálenosti skupinového pohybu: okruh příchodu (3.7), pravidla
+        /// návratu na stanoviště (4.8, 4.8a), přednost ve skupině (5.0 A)
+        /// a míření podle pole (5.0 B). Všechny sekce jsou povinné.
         /// </summary>
         private static GroupDistances ParseGroupDistances(JsonObjectReader reader)
         {
@@ -281,6 +305,20 @@ namespace Rts.Sim.Data
                 homeReturn.EnsureNoUnknownKeys();
             }
 
+            JsonObjectReader? groupYield = reader.ReadObject("group_yield");
+            if (groupYield != null)
+            {
+                result.GroupYieldDetectTicks = groupYield.ReadInt("detect_ticks", 0, MaxGroupYieldDetectTicks);
+                groupYield.EnsureNoUnknownKeys();
+            }
+
+            JsonObjectReader? steering = reader.ReadObject("steering");
+            if (steering != null)
+            {
+                result.SteerLookahead = steering.ReadFix("lookahead_tiles", Fix.Zero, Fix.FromInt(MaxSteerLookaheadTiles));
+                steering.EnsureNoUnknownKeys();
+            }
+
             return result;
         }
 
@@ -290,6 +328,8 @@ namespace Rts.Sim.Data
             public int RingExtraTiles;
             public int ArrivingRadiusTiles;
             public int MaxReturnDistanceTiles;
+            public int GroupYieldDetectTicks;
+            public Fix SteerLookahead;
         }
 
         /// <summary>

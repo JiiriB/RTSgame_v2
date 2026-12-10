@@ -5,9 +5,10 @@ using Rts.Sim.GameWorld;
 namespace Rts.Sim.Systems.Movement
 {
     /// <summary>
-    /// Uhýbání spojenců (úkoly 3.4 a 3.5): jednotka, které stojí v cestě
-    /// spojenec s MENŠÍ předností (<see cref="MovePriority"/>), ho požádá
-    /// o uhnutí; spojenec uhne na volné místo stranou, nebo couvne.
+    /// Uhýbání spojenců (úkoly 3.4, 3.5 a 5.0): jednotka, které stojí v cestě
+    /// spojenec s MENŠÍ předností (<see cref="MovePriority"/>; v rámci téhož
+    /// rozkazu <see cref="GroupYield"/>), ho požádá o uhnutí; spojenec uhne
+    /// na volné místo stranou, nebo couvne.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -47,7 +48,8 @@ namespace Rts.Sim.Systems.Movement
     /// </para>
     /// <para>
     /// <b>Stav:</b> jdoucí jednotka si zapamatuje, komu dává přednost
-    /// (<see cref="Entity.GivingWayTo"/>) a do jeho odchodu nejde k cíli.
+    /// (<see cref="Entity.GivingWayTo"/> u jiného rozkazu, <see cref="Entity.YieldingToUnit"/>
+    /// u spoluhráče téhož rozkazu – úkol 5.0 A) a do jeho odchodu nejde k cíli.
     /// Stojící jednotka si zapamatuje stanoviště a pak se vrátí (<see cref="HomeReturn"/>).
     /// Žádosti samy jsou jen data jednoho kroku (vzniknou i zaniknou v něm),
     /// proto nejsou ve snapshotu.
@@ -72,8 +74,10 @@ namespace Rts.Sim.Systems.Movement
         /// <summary>
         /// Zapíše žádosti o uhnutí od jednotky <paramref name="requester"/>
         /// pro ty z <paramref name="blockers"/>, kteří jsou její spojenci
-        /// a mají menší přednost. Má-li jednotka víc žadatelů, platí ten
-        /// s největší předností (při shodě první).
+        /// a mají menší přednost: pozdější rozkaz nebo stojící jednotka (pravidlo B,
+        /// 3.4), nebo spoluhráč téhož rozkazu dál od cíle ve vzájemném zablokování
+        /// (úkol 5.0 A, <see cref="GroupYield.ShouldRequest"/>). Má-li jednotka víc
+        /// žadatelů, platí ten s největší předností (při shodě první).
         /// </summary>
         /// <returns>
         /// True, když krok blokovali JEN spojenci s menší předností (všichni
@@ -91,10 +95,25 @@ namespace Rts.Sim.Systems.Movement
             foreach (int blocker in blockers)
             {
                 Entity blocked = entities[blocker];
-                if (!world.AreAllies(asking.OwnerId, blocked.OwnerId) || MovePriority.OwnOrder(blocked) <= priority)
+                bool allies = world.AreAllies(asking.OwnerId, blocked.OwnerId);
+                bool groupYield = false;
+                if (!allies || MovePriority.OwnOrder(blocked) <= priority)
                 {
+                    groupYield = allies && GroupYield.ShouldRequest(world, navigation, asking, blocked);
+                    if (!groupYield)
+                    {
+                        onlyYielders = false;
+                        continue;
+                    }
+
+                    // Přednost ve skupině (5.0 A): žadatel na uhnutí NEČEKÁ, zkusí
+                    // se kolem spoluhráče protáhnout. Spoluhráč může být zaklíněný
+                    // (u vody, za ním další jednotka) a uhnout nemusí dokázat –
+                    // čekání na něj byl nový deadlock (zjištěno ladicím výpisem
+                    // v esíčku). Čekání pravidla B chrání protijdoucí skupiny
+                    // v chodbě před promícháním; skupina jdoucí stejným směrem
+                    // ho nepotřebuje.
                     onlyYielders = false;
-                    continue;
                 }
 
                 int current = navigation.YieldRequester[blocker];
@@ -161,8 +180,19 @@ namespace Rts.Sim.Systems.Movement
             FixVec2 pusherPosition = entities[pusher].Position;
             Fix step = self.MoveSpeed;
 
-            // Jdoucí jednotka si zapamatuje, komu dává přednost (pravidlo B).
-            self.GiveWayTo(priority);
+            // Jdoucí jednotka si zapamatuje, komu dává přednost: jinému rozkazu
+            // (pravidlo B), nebo – je-li „priority“ číslo jejího vlastního rozkazu –
+            // spoluhráči, který je blíž cíli (úkol 5.0 A). Žádost se stejným
+            // číslem rozkazu jinak vzniknout nemůže: pravidlo B žádá jen jednotky
+            // s VĚTŠÍM vlastním číslem.
+            if (self.HasMoveTarget && self.MoveOrderId == priority)
+            {
+                self.StartYieldingTo(entities[pusher].Id.Value, world.CurrentTick);
+            }
+            else
+            {
+                self.GiveWayTo(priority);
+            }
 
             if (step > Fix.Zero)
             {
@@ -284,7 +314,12 @@ namespace Rts.Sim.Systems.Movement
             foreach (int blocker in blockers)
             {
                 Entity blocked = world.Entities[blocker];
-                if (world.AreAllies(self.OwnerId, blocked.OwnerId) && MovePriority.OwnOrder(blocked) > priority)
+                // Řetěz pravidla B: kdo má menší přednost než žadatel. Řetěz
+                // přednosti ve skupině (5.0 A): spoluhráč téhož rozkazu, který je
+                // od cíle dál než uhýbající – řetěz jde jen směrem od cíle.
+                bool chain = MovePriority.OwnOrder(blocked) > priority
+                    || (self.MoveOrderId == priority && GroupYield.MayPushInChain(world, navigation, self, blocked));
+                if (world.AreAllies(self.OwnerId, blocked.OwnerId) && chain)
                 {
                     // Článek řetězu couvá ve stejném směru jako ten, kdo ho tlačí.
                     // (Zkoušen i směr „pryč od tlačícího“: u souseda šikmo vzadu

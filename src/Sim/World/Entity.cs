@@ -151,6 +151,21 @@ namespace Rts.Sim.GameWorld
         public int GivingWayTo { get; private set; }
 
         /// <summary>
+        /// Úkol 5.0 A – přednost ve skupině: <see cref="EntityId"/> (hodnota)
+        /// jednotky TÉHOŽ rozkazu, které tato jdoucí jednotka uhnula, protože je
+        /// blíž k cíli (menší cena cesty), nebo 0. Dokud je ta jednotka blízko
+        /// a přednost trvá, tato jednotka nejde k cíli (drží); pak pokračuje.
+        /// Odkaz přes ID, ne přes objekt – stav musí jít uložit (CLAUDE.md, sekce 2).
+        /// </summary>
+        public int YieldingToUnit { get; private set; }
+
+        /// <summary>
+        /// Krok, od kterého jednotka souvisle uhýbá podle <see cref="YieldingToUnit"/>
+        /// (0, když neuhýbá). Změna jednotky, které se uhýbá, čas nenuluje.
+        /// </summary>
+        public int YieldingSince { get; private set; }
+
+        /// <summary>
         /// Kolik kroků po sobě se jdoucí jednotka nepřiblížila k cíli
         /// (trpělivost příchodu, úkol 3.5; tvrdý strop čekání 4.9a). Kroky,
         /// kdy ji blokuje nepřítel, se nepočítají. 0 u stojící jednotky.
@@ -395,6 +410,34 @@ namespace Rts.Sim.GameWorld
             GivingWayTo = GivingWayTo == 0 ? order : Math.Min(GivingWayTo, order);
         }
 
+        /// <summary>
+        /// Začne (nebo dál) uhýbat jednotce <paramref name="unitId"/> téhož rozkazu
+        /// (úkol 5.0 A). Čas začátku se zachová, pokud už jednotka uhýbá.
+        /// </summary>
+        /// <param name="unitId">Hodnota <see cref="EntityId"/> jednotky s předností.</param>
+        /// <param name="tick">Současný krok simulace.</param>
+        internal void StartYieldingTo(int unitId, int tick)
+        {
+            if (!HasMoveTarget || unitId <= 0 || unitId == Id.Value)
+            {
+                return;
+            }
+
+            if (YieldingToUnit == 0)
+            {
+                YieldingSince = tick;
+            }
+
+            YieldingToUnit = unitId;
+        }
+
+        /// <summary>Přestane uhýbat jednotce téhož rozkazu (úkol 5.0 A) – pokračuje k cíli.</summary>
+        internal void StopYielding()
+        {
+            YieldingToUnit = 0;
+            YieldingSince = 0;
+        }
+
         /// <summary>Jednotka se v tomto kroku k cíli nepřiblížila.</summary>
         internal void CountBlockedTick()
         {
@@ -444,6 +487,8 @@ namespace Rts.Sim.GameWorld
             pathHash = ComputePathHash(path);
             PathIndex = 0;
             GivingWayTo = 0;
+            YieldingToUnit = 0;
+            YieldingSince = 0;
             BlockedTicks = 0;
             ArrivalCenter = FixVec2.Zero;
             SlotIndex = NoSlot;
@@ -516,6 +561,8 @@ namespace Rts.Sim.GameWorld
             hasher.Add(path.Length);
             hasher.Add(pathHash);
             hasher.Add(GivingWayTo);
+            hasher.Add(YieldingToUnit);
+            hasher.Add(YieldingSince);
             hasher.Add(BlockedTicks);
             hasher.Add(ArrivalCenter);
             hasher.Add(SlotIndex);
@@ -561,6 +608,8 @@ namespace Rts.Sim.GameWorld
             }
 
             writer.Write(GivingWayTo);
+            writer.Write(YieldingToUnit);
+            writer.Write(YieldingSince);
             writer.Write(BlockedTicks);
             writer.Write(ArrivalCenter.X.Raw);
             writer.Write(ArrivalCenter.Y.Raw);
@@ -639,6 +688,15 @@ namespace Rts.Sim.GameWorld
                 throw new InvalidDataException("Snapshot: entita " + id + " dává přednost neplatnému rozkazu.");
             }
 
+            int yieldingTo = reader.ReadInt32();
+            int yieldingSince = reader.ReadInt32();
+            if (yieldingTo < 0 || yieldingSince < 0 || yieldingTo == id.Value
+                || (yieldingTo == 0 && yieldingSince != 0)
+                || (yieldingTo > 0 && mode == MoveMode.None))
+            {
+                throw new InvalidDataException("Snapshot: entita " + id + " uhýbá neplatné jednotce.");
+            }
+
             int blockedTicks = reader.ReadInt32();
             if (blockedTicks < 0 || (blockedTicks > 0 && mode == MoveMode.None))
             {
@@ -713,6 +771,8 @@ namespace Rts.Sim.GameWorld
                 pathHash = ComputePathHash(waypoints),
                 PathIndex = pathIndex,
                 GivingWayTo = givingWayTo,
+                YieldingToUnit = yieldingTo,
+                YieldingSince = yieldingSince,
                 BlockedTicks = blockedTicks,
                 ArrivalCenter = arrivalCenter,
                 SlotIndex = slotIndex,

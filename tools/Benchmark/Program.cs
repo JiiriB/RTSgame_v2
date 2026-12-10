@@ -15,6 +15,8 @@ namespace Rts.Tools.Benchmark
     /// Spuštění z kořene repozitáře:
     /// <code>dotnet run -c Release --project tools/Benchmark</code>
     /// Nepovinný argument <c>flow</c>, <c>hash</c>, <c>vision</c>, <c>arrival</c> nebo <c>gather</c> spustí jen jednu část.
+    /// <c>arrival &lt;mapa&gt;</c> navíc pustí dav přes další mapu pro 2 hráče (srovnání variant mapy).
+    /// <c>density-seeds &lt;od&gt; &lt;do&gt;</c> změří scénu hustoty pro rozsah seedů rozkazů (jen na vyžádání, ne v „all“).
     /// </remarks>
     internal static class Program
     {
@@ -50,7 +52,15 @@ namespace Rts.Tools.Benchmark
 
             if (part == "all" || part == "arrival")
             {
-                ArrivalBenchmark.Run(data, Path.Combine(dataDirectory, "maps"));
+                string? extraCrowdMap = part == "arrival" && args.Length > 1 ? args[1] : null;
+                ArrivalBenchmark.Run(data, Path.Combine(dataDirectory, "maps"), extraCrowdMap);
+            }
+
+            if (part == "density-seeds")
+            {
+                ulong fromSeed = args.Length > 1 ? ulong.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : 1;
+                ulong toSeed = args.Length > 2 ? ulong.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : fromSeed + 11;
+                ArrivalBenchmark.DensitySeeds(data, fromSeed, toSeed);
             }
 
             if (part == "all" || part == "gather")

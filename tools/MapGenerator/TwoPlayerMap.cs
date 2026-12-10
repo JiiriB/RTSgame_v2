@@ -43,11 +43,14 @@ namespace Rts.Tools.MapGenerator
 
         /// <summary>
         /// Vnější poloměr mělčiny jezera. Mělký prstenec přetíná koryto řeky
-        /// a tvoří tak další pozemní přechod; s poloměrem 26 byl v místě
-        /// koryta jen 2 dlaždice široký a lomený („esíčko“), kde dav uvázl
-        /// (chyba pohybu, viz TASKS.md úkol 3.8). Šířka 6 dává přechod ≥ 3.
+        /// a tvoří tak další pozemní přechod – v místě koryta jen 2 dlaždice
+        /// široký a lomený („esíčko“). Tam dav dřív uvázl; úkol 4.1 proto
+        /// poloměr dočasně zvětšil na 28 (přechod ≥ 3). Úkol 5.0 chybu pohybu
+        /// opravil (přednost ve skupině + míření v ohybu), takže mapa má zase
+        /// původní poloměr 26 – lomený průchod šířky 2 je platný podle pravidla C
+        /// a pohyb ho musí zvládnout (test MovementTests, výřez v SBendTests).
         /// </summary>
-        private const int LakeShallowRadius = 28;
+        private const int LakeShallowRadius = 26;
         private const int IslandRadius = 7;
 
         private const int StartX = 40;
