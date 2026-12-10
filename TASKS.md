@@ -574,6 +574,26 @@ zablokovaných jednotka-kroků na testu davu 200 (mapa Brody původní
 i upravená), v esíčku a v chodbě široké 2 (20 proti 20) – před a po.
 Vypiš tabulku a porovnej se 3.5.*
 
+Výsledek (12/2026): hotovo podle CLAUDE.md („Přednost ve skupině 5.0 A“,
+„Míření v ohybu 5.0 B“, „Trpělivost žadatele o uhnutí“). Mapa Brody je zase
+původní (mělčina poloměr 26). Měření `tools/Benchmark arrival` (ustálení v krocích):
+dav 200 přes Brody původní > 6 000 → 1 771, přes upravenou 1 753 → 1 682,
+esíčko (výřez) > 6 000 → 1 908, chodba š. 2 (20 proti 20) 806 → 826,
+hustota 100 seedů průměr 2 050 → 1 984 (limit testu hustoty 2 500, rozhodnuto).
+Syntetické pravoúhlé ohyby (skála, les, budova; skupiny 2–20) procházely
+i před opravou – chybu vyvolá jen geometrie brodu (test na výřezu mapy).
+
+**5.0a Uváznutí v ústí úzké chodby (trychtýř)**
+Kontext (nalezeno v úkolu 5.0, chyba je i v kódu před 5.0): skupina
+60 bojovníků jde z velké místnosti do chodby široké 2 dlaždice
+(`BendMaps`, start → cíl). 39 z 60 se nedostane do chodby: jednotky se
+namačkají kolem ústí, část po 2 minutách „držení přednosti“ (strop 4.9a)
+rozkaz vzdá, zastaví přímo v ústí a ostatní je nedokážou vytlačit.
+Skupiny 2, 5 a 20 projdou; šířka 3 projde.
+Zadání: *Zjisti, proč jednotky téhož rozkazu v ústí drží přednost (strop
+4.9a se na frontu vlastní skupiny podle CLAUDE.md vztahovat nemá), a oprav to.
+Test: skupina 60 a 200 projde ústím chodby šířky 2 ze skály, lesa i budovy.*
+
 
 **5.1 Útok a smrt**
 Zadání: *Implementuj `AttackCommand`, automatické vyhledání cíle v dosahu,

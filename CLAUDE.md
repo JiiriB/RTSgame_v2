@@ -677,9 +677,10 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   spoluhráčem před sebou čeká za ním.
 - **3.12 Rozbití vzájemného čekání (úkol 3.6):** když na sebe dvě jednotky
   ve frontě (3.11) čekají déle než 10 s (`MutualQueueBreakTicks` =
-  100 kroků), čeká dál jen ta s vyšším `EntityId`. Rozbije to jen čekání
-  ve frontě; **fyzické zablokování** dvou jednotek téhož rozkazu (např.
-  v lomeném průchodu šířky 2) řeší úkol **5.0** (dříve 3.8).
+  100 kroků), čeká dál jen ta **bez přednosti podle 5.0 A** (větší cena
+  cesty k cíli, při shodě vyšší `EntityId`; do úkolu 5.0 rozhodovalo jen
+  `EntityId`). Rozbije to jen čekání ve frontě; **fyzické zablokování**
+  dvou jednotek téhož rozkazu řeší 5.0 A.
 - Vazby: obsazené místo = stanoviště jednotky; skupina obsazující místa
   je „příchod“ (4.8 – odsunutí spojenci se nevracejí); formace (P.1)
   později jen nahradí šestiúhelník jiným tvarem.
@@ -708,6 +709,37 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   - **4.7a** Ustupuje **celá skupina najednou**, ne jen jednotky
     v kontaktu.
   - **4.7b** Když není místo na celý krok, couvá se po **½, ¼ …** kroku.
+- **Přednost ve skupině (5.0 A, úkol 5.0):** když se dvě jdoucí jednotky
+  **téhož rozkazu** (ve fázi cesty, bez cílového místa, ne letci) vzájemně
+  blokují a obě se `group_yield.detect_ticks` kroků (5, v datech; 0 = vypnuto)
+  nepřiblížily k cíli, uhne ta **dál od cíle**. Funkce priority je jedna
+  a sdílená (i pro 3.12): **cena cesty k cíli** (u flow fieldu hodnota pole
+  na dlaždici, u cesty A* součet cen zbývajících hran), při shodě nižší
+  `EntityId` má přednost – úplné a antisymetrické uspořádání. Uhýbá se jako
+  u pravidla B (stranou, nebo couvnutím po ½, ¼ … kroku), řetěz se šíří jen
+  směrem od cíle. Žadatel na uhnutí nečeká, zkusí se protáhnout (uhýbající
+  může být zaklíněný). Uhýbání (komu, od kdy) je ve stavu – hash i snapshot;
+  končí, když vůdce odejde, přestane mít přednost, nebo už uhýbající není
+  před ním. Uhýbající je jdoucí jednotka: stanoviště nezakládá a spadá pod
+  strop 4.9a (počítaný od začátku uhýbání).
+- **Míření v ohybu (5.0 B, úkol 5.0, k potvrzení):** jednotka na flow fieldu
+  míří místo na střed sousední dlaždice na bod `steering.lookahead_tiles`
+  (1,5 dlaždice, v datech; 0 = vypnuto) před sebou ve směru pole
+  interpolovaném z okolních dlaždic – sousední jednotky v ohybu pak nemíří
+  do jednoho bodu. Bod se použije jen bez řezání rohů (podle znalosti týmu)
+  a jen na dlaždici aspoň tak blízko cíli, jinak se vzdálenost půlí (pod ½
+  dlaždice střed sousední dlaždice). **Omezení oproti zadání:** platí jen
+  pro jednotku, která se v minulém kroku nepřiblížila k cíli, v ohybu pole
+  aspoň 90° a u změny terénu v okolí 3 × 3 (neprůchozí dlaždice, okraj mapy,
+  jiná rychlost – brod). Míření všude rušilo vystřeďování do pruhů v chodbě
+  (spojenci se nevraceli na stanoviště) a na volné ploše měnilo trasy
+  (pole tam střídá směry V a J 90° od sebe).
+- **Trpělivost žadatele o uhnutí (úkol 5.0, k potvrzení):** jednotka, které
+  stojí v cestě jen spojenci žádaní o uhnutí, na ně čeká nejvýš 10 s
+  zablokování (`YieldWaitPatienceTicks`); pak žádá dál, ale zkouší se
+  protáhnout. Bez toho vznikal v hustém davu s mnoha rozkazy gridlock (jdoucí
+  čekali na stojící spojence, kteří neměli kam uhnout) – po 5.0 A ve 2 ze
+  40 seedů scény hustoty; s pojistkou 0 ze 100.
 - **Šířka průchodů na mapách (pravidlo C):** pozemní průchody na mapách
   mají šířku nejméně **2 dlaždice** (konstanta `MinPassageWidth`
   v datech). Validace mapy užší průchod ohlásí jako **varování**
@@ -722,8 +754,12 @@ Každé pravidlo má vlastní roli a vlastní fázi:
     46 kroků; zanoření způsobuje měkký návrat na stanoviště). Překryv do
     1/16 dlaždice se nepočítá (nepostřehnutelný). Úkol 3.7 vrátí limit
     na ⅛ dlaždice po několik kroků.
-  - Scéna se musí po posledním rozkazu ustálit do 2 000 kroků (naměřeno
-    1 946). Ustálená = nikdo nejde, nikdo se nevrací a nic se nepřekrývá.
+  - Scéna se musí po posledním rozkazu ustálit do **2 500 kroků**
+    (rozhodnuto 12/2026 v úkolu 5.0, dřív 2 000; naměřeno 2 435).
+    Ustálená = nikdo nejde, nikdo se nevrací a nic se nepřekrývá.
+    Doba ustálení je chaotická, srovnává se přes 100 seedů
+    (`tools/Benchmark density-seeds 1 100`): po 5.0 průměr 1 984
+    (dřív 2 050), nejhůř 2 617 (dřív 3 047), neustálilo se 0.
 - **Přijatá omezení (úkol 3.5):**
   - chodba široká 2, skupiny po 5: pozdější skupina couvne asi
     o 4 dlaždice – vyřeší jízdní pruhy (P.4);
