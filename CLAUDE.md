@@ -130,6 +130,9 @@ nástroj – Godot k tomu není potřeba.
 
 ## 4. Specifikace prototypu
 
+Podrobné zdůvodnění a podklady: `docs/ekonomika-a-loziska.md`
+a `docs/pravidla-pohybu.md`. Při rozporu platí CLAUDE.md.
+
 ### Mapa
 - **Velikost mapy není v kódu natvrdo** – určuje ji soubor mapy.
   Povolený rozsah: 128 až 1024 dlaždic na stranu (nemusí být čtvercová).
@@ -222,7 +225,7 @@ Sadu 6 surovin určuje **rasa** (`race.json`). Každá rasa má vždy přesně
 sadu (tabulka výše). Později může rasa surovinu nahradit (např. nemrtví
 místo jídla jinou surovinu) – kód nesmí předpokládat pevný seznam surovin.
 
-### Ekonomika (rozhodnuto 12/2026, podrobně v dokumentu „Ekonomika a ložiska“)
+### Ekonomika (rozhodnuto 12/2026, podrobně v `docs/ekonomika-a-loziska.md`)
 
 **Tok:** stavitel vytěží surovinu z ložiska (nese nejvýš `carry_capacity`),
 donese ji do nejbližšího skladu, který ji přijímá (`accepts`), a teprve
@@ -615,6 +618,9 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   / cílové místo je dál než R od stanoviště). Odsunul-li ji spojenec,
   který **přichází** (cíl v okruhu R), nevrací se a nové stanoviště =
   aktuální pozice. R je v datech.
+- **R = 1 dlaždice (4.8b):** `arriving_radius_tiles` v `/data/movement.json`.
+  Naměřeno: při větším R se střed shluku vyprázdnil, při R = 0 se dav
+  nikdy neustálil.
 - **Limit vzdálenosti (4.8a, potvrzeno):** jednotka odsunutá o víc než
   **30 dlaždic** od stanoviště se nevrací, nové stanoviště = aktuální
   pozice. Hodnota je v datech.
@@ -654,15 +660,26 @@ Každé pravidlo má vlastní roli a vlastní fázi:
 - **3.7 Přidělení místa až u cíle:** místo dostane jednotka, až když
   vstoupí do okruhu příchodu (poloměr shluku + několik dlaždic, v datech).
 - **3.8 Plnit od středu:** kdo do okruhu vstoupí dřív, dostane nejbližší
-  volné místo ke středu; pozdější plní vnější kruhy, takže nikdo neprochází
-  stojícím davem. Shodu rozhoduje `EntityId`.
+  volné místo ke středu, a to **na straně, odkud přichází** (výběr
+  „elipsou“: nejmenší součet |místo − střed| + |místo − jednotka|);
+  pozdější plní vnější kruhy, takže nikdo neprochází stojícím davem.
+  Shodu rozhoduje `EntityId`.
 - **3.9 Pravidlo 3.3 jako záloha:** když jednotka své místo nemůže
   dosáhnout (obsazené, zablokované nepřítelem, nově nedosažitelné)
   a dotkne se dorazivšího spojence uvnitř poloměru shluku, zastaví se;
-  místo se uvolní a novým místem je její pozice.
+  místo se uvolní a novým místem je její pozice. Tolerance shluku pro
+  zálohu je **200 % ideálního poloměru** (`ClusterTolerancePercent`).
 - **3.10 Jen dosažitelná místa:** místa se tvoří jen na dlaždicích
   dosažitelných podle znalosti týmu; u zdi či vody se rozloží na
   přístupnou stranu. Rozestup podle kolizního poloměru.
+- **3.11 Zástup v úzkém průchodu:** v chodbě široké nejvýš 2 dlaždice
+  se jednotky **téhož rozkazu** nepředbíhají bokem – jednotka zablokovaná
+  spoluhráčem před sebou čeká za ním.
+- **3.12 Rozbití vzájemného čekání (úkol 3.6):** když na sebe dvě jednotky
+  ve frontě (3.11) čekají déle než 10 s (`MutualQueueBreakTicks` =
+  100 kroků), čeká dál jen ta s vyšším `EntityId`. Rozbije to jen čekání
+  ve frontě; **fyzické zablokování** dvou jednotek téhož rozkazu (např.
+  v lomeném průchodu šířky 2) řeší úkol **5.0** (dříve 3.8).
 - Vazby: obsazené místo = stanoviště jednotky; skupina obsazující místa
   je „příchod“ (4.8 – odsunutí spojenci se nevracejí); formace (P.1)
   později jen nahradí šestiúhelník jiným tvarem.
@@ -688,6 +705,9 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   i přes celou chodbu je přijatelné). Pak pokračují ve své cestě.
   Rozkazy ze stejného kroku mají pořadí podle `MoveOrderId`, které se
   přiděluje deterministicky v pořadí zpracování Commandů.
+  - **4.7a** Ustupuje **celá skupina najednou**, ne jen jednotky
+    v kontaktu.
+  - **4.7b** Když není místo na celý krok, couvá se po **½, ¼ …** kroku.
 - **Šířka průchodů na mapách (pravidlo C):** pozemní průchody na mapách
   mají šířku nejméně **2 dlaždice** (konstanta `MinPassageWidth`
   v datech). Validace mapy užší průchod ohlásí jako **varování**

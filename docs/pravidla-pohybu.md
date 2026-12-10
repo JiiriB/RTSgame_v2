@@ -91,7 +91,7 @@ pravidel, na která se odkazují úkoly. Při rozporu platí `CLAUDE.md`.
 - **3.12 Rozbití vzájemného čekání (úkol 3.6):** když na sebe dvě jednotky
   ve frontě čekají déle než 10 s (`MutualQueueBreakTicks` = 100 kroků),
   čeká dál jen ta s vyšším `EntityId`. (Fyzické zablokování v lomeném
-  průchodu šířky 2 tím vyřešené není – úkol 3.8.)
+  průchodu šířky 2 tím vyřešené není – úkol 5.0, dříve 3.8.)
 
 ## 4. Interakce jednotek
 
@@ -163,7 +163,7 @@ tlačení za limit 30 dlaždic nevracejí.
 | Úkol | Co přinese |
 |---|---|
 | 3.7 Návrat v hustém davu | překryv zpět na ⅛ dlaždice (rezervace stanoviště) |
-| 3.8 Uváznutí v lomeném průchodu šířky 2 | oprava zaseknutí davu v „esíčku“ |
+| 5.0 (dříve 3.8) Uváznutí v lomeném průchodu šířky 2 | oprava zaseknutí davu v „esíčku“ |
 | Sektory (HPA*) | nejhorší případ hledání cesty pod rozpočet |
 | P.1 Formace | řada, klín, čtverec; místa ve formaci = stanoviště |
 | P.2 Kolize velkých jednotek | velká jednotka je vůči terénu kruh |
