@@ -450,21 +450,21 @@ je ve fixed-pointu 0,1992, takže G vyjde 51 místo 50 kroků.
 - **Hláška `UnitProduced` (potvrzeno):** zůstává. Později ji může HUD využít
   jako informaci pro hráče o dokončené jednotce (zvuk / zpráva).
 
-**Implementace úkolu 4.5 (12/2026, technické volby – k potvrzení):**
-- `max_builders_per_site` (5) a `production_queue_limit` (5) jsou v `/data/match.json`
+**Implementace úkolu 4.5 (12/2026, technické volby; body 1–4 potvrzeny 12/2026):**
+- (potvrzeno) `max_builders_per_site` (5) a `production_queue_limit` (5) jsou v `/data/match.json`
   vedle `population_limit` (pravidla zápasu, ve stavu i v uložené hře).
   `max_builders_per_site` smí být nejvýš 6 – 60 je dělitelné jen čísly 1–6.
-- Průběh stavby (`BuildProgress`) je v jednotkách 1/60 kroku, hotovo při
+- (potvrzeno) Průběh stavby (`BuildProgress`) je v jednotkách 1/60 kroku, hotovo při
   `build_time` × 60.
-- „Nejbližší čekající“ = nejblíž ke **středu** budovy. Přijde-li stavitel
+- (potvrzeno) „Nejbližší čekající“ = nejblíž ke **středu** budovy. Přijde-li stavitel
   k plné stavbě, nebo když už někdo čeká, zařadí se mezi čekající (volné
   místo dostane nejbližší, ne ten, kdo zrovna přišel).
-- Stavitel odsunutý od stavby své místo drží (jako rezervace u ložiska).
-- `CancelBuildCommand` určuje stavbu **typem a místem**, ne ID budovy – kvůli
+- (potvrzeno) Stavitel odsunutý od stavby své místo drží (jako rezervace u ložiska).
+- (k potvrzení) `CancelBuildCommand` určuje stavbu **typem a místem**, ne ID budovy – kvůli
   lockstepu funguje stejně, ať stavitel ještě jde (zrušení příkazu), nebo už
   stavbu zahájil (vrácení 50 %). Zahájením se ke stavbě navážou i ostatní
   stavitelé téhož příkazu, takže po zrušení/zničení nezaloží novou stavbu.
-- Stavitel bez dalšího ložiska: hlášky `NothingToGather` /
+- (k potvrzení) Stavitel bez dalšího ložiska: hlášky `NothingToGather` /
   `NothingToGatherNoStorage` (bez skladu).
 
 **Pozdější ekonomické mechaniky** (do prototypu nepatří, viz TASKS.md E.1–E.4):
