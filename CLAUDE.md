@@ -668,7 +668,7 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   1) nepřátelé, kteří útočí na jednotku nebo budovu našeho týmu,
   2) ostatní jednotky, v obou skupinách nejbližší, 3) budovy;
   shodu rozhoduje nižší `EntityId`. Vybírá se jen z toho, co tým vidí.
-- (k potvrzení) „Útočí“ = nepřítel má cíl útoku (i během přiblížení
+- (potvrzeno 12/2026) „Útočí“ = nepřítel má cíl útoku (i během přiblížení
   a seslání schopnosti) a ten cíl patří nám nebo spojenci.
 - (k potvrzení) Cíl padne nebo zmizí v mlze → jednotka **pokračuje k cíli
   rozkazu** (nejde na místo, kde ho tým viděl naposledy, jako u

@@ -746,7 +746,7 @@ commit d82a8d7 (kód), 665 testů zelených.
   determinismus 1 200 kroků, uložení uprostřed boje.
 - HUD (klávesa, kurzor) přesunuto do úkolu 6.2.
 - K potvrzení (CLAUDE.md): limit hlídá jednotku a puštěný cíl se přeskakuje,
-  význam „útočí“, pokračování k cíli po ztrátě cíle, stavitelé jen jdou.
+  pokračování k cíli po ztrátě cíle, stavitelé jen jdou.
 
 **5.4 Bod shromáždění na budově nebo jednotce**
 Kontext: od úkolu 4.4 se bod shromáždění umístěný na budovu (vlastní
