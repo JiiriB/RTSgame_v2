@@ -562,7 +562,7 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
 - **Fáze souboje:** regenerace životů a many + odpočet cooldownu útoku
   i schopností → mřížka → **aury** → údery / seslání (podle `EntityId`)
   → pronásledování → mrtví. Aura léčí před údery.
-- (k potvrzení) **Počítadlo aury je na příjemci**, jedno na každý druh aury:
+- (potvrzeno 12/2026) **Počítadlo aury je na příjemci**, jedno na každý druh aury:
   každý krok v dosahu aspoň jednoho nositele +1, při dosažení `interval`
   +`amount` HP a od nuly; mimo dosah se vynuluje. Proto se dvě aury stejného
   druhu nesčítají a první HP přijde 10 kroků po vstupu do aury.
