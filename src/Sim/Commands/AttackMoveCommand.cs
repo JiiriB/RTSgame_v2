@@ -28,8 +28,10 @@ namespace Rts.Sim.Commands
     /// nepotřebují žádnou zvláštní cestu kódu – útok za pohybu je jen jejich spojení.
     /// </para>
     /// <para>
-    /// Stavitelé a jednotky bez útoku příkaz plní jako obyčejný pohyb (stavitelé útočí
-    /// jen na příkaz, rozhodnuto 12/2026). Validace je stejná jako u <see cref="MoveCommand"/>.
+    /// Stavitel má útok, takže pro něj platí stejná pravidla jako pro ostatní jednotky –
+    /// útok za pohybu je příkaz hráče k útoku (rozhodnuto 12/2026). Jednotky bez útoku
+    /// (poškození 0) příkaz plní jako obyčejný pohyb. Validace je stejná jako u
+    /// <see cref="MoveCommand"/>.
     /// </para>
     /// </remarks>
     public sealed class AttackMoveCommand : Command

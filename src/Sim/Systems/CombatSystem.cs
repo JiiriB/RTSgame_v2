@@ -391,18 +391,30 @@ namespace Rts.Sim.Systems
         }
 
         /// <summary>
-        /// Smí si jednotka sama najít cíl? Bojová jednotka bez cíle, která stojí, nebo
-        /// jde s rozkazem útoku za pohybu (úkol 5.3). Jdoucí jednotka s obyčejným rozkazem
-        /// pohybu nikdy (pravidlo 4.5a – pohyb bez útoku). Stavitelé útočí jen na příkaz
-        /// (rozhodnuto 12/2026) – při útoku za pohybu jen jdou.
+        /// Smí si jednotka sama najít cíl? Jednotka s útokem (poškození &gt; 0) bez cíle:
+        /// <list type="bullet">
+        /// <item>s rozkazem útoku za pohybu (úkol 5.3) vždy – i za chůze a i stavitel
+        /// (útok za pohybu je příkaz hráče k útoku, rozhodnuto 12/2026);</item>
+        /// <item>bez něj jen stojící bojová jednotka: stavitelé sami neútočí (útočí jen
+        /// na příkaz, úkol 5.1), jdoucí jednotka s obyčejným rozkazem pohybu nikdy
+        /// (pravidlo 4.5a – pohyb bez útoku).</item>
+        /// </list>
+        /// Jednotky bez útoku při útoku za pohybu jen jdou.
         /// </summary>
         private static bool CanAutoAcquire(Entity entity, Combatant combatant)
         {
             UnitDef type = entity.UnitType!;
-            return combatant.Mode == AttackMode.None
-                && (!entity.HasMoveTarget || combatant.HasAttackMove)
-                && type.Role != UnitRole.Builder
-                && type.Damage > 0;
+            if (combatant.Mode != AttackMode.None || type.Damage <= 0)
+            {
+                return false;
+            }
+
+            if (combatant.HasAttackMove)
+            {
+                return true;
+            }
+
+            return !entity.HasMoveTarget && type.Role != UnitRole.Builder;
         }
 
 

@@ -222,9 +222,14 @@ namespace Rts.Sim.Tests.Systems
             Assert.Equal(glass.Id, archer.Combatant!.TargetId);
         }
 
-        /// <summary>Stavitel s útokem za pohybu jen jde (stavitelé útočí jen na příkaz, rozhodnuto 12/2026).</summary>
+        /// <summary>
+        /// Stavitel má útok, takže při útoku za pohybu útočí jako ostatní jednotky
+        /// (rozhodnuto 12/2026): zpozoruje nepřítele u trasy a zaútočí na něj.
+        /// Proč: útok za pohybu je příkaz hráče k útoku – výjimka „stavitelé útočí jen
+        /// na příkaz“ (úkol 5.1) se týká jen samovolného útoku stojící jednotky.
+        /// </summary>
         [Fact]
-        public void Builder_OnlyWalks()
+        public void Builder_AttacksLikeOtherUnits()
         {
             Simulation simulation = CombatWorld.Create();
             World world = simulation.World;
@@ -232,12 +237,30 @@ namespace Rts.Sim.Tests.Systems
             Entity dummy = world.Spawn(Foe, CombatWorld.Dummy, 30, RouteY + 2);
 
             simulation.AttackMove(Me, 50, RouteY, builder);
+            simulation.RunUntil(() => dummy.Hp() < Fix.FromInt(500), 600, "stavitel zaútočí na terč");
+            Assert.Equal(AttackMode.AttackMove, builder.Combatant!.Mode);
+            Assert.Equal(dummy.Id, builder.Combatant.TargetId);
+        }
+
+        /// <summary>
+        /// Jednotka bez útoku (poškození 0) při útoku za pohybu jen jde: nepřítele u trasy
+        /// nenapadne a dojde do cíle.
+        /// </summary>
+        [Fact]
+        public void UnitWithoutAttack_OnlyWalks()
+        {
+            Simulation simulation = CombatWorld.Create();
+            World world = simulation.World;
+            Entity harmless = world.Spawn(Me, CombatWorld.Dummy, 20, RouteY);
+            Entity enemy = world.Spawn(Foe, CombatWorld.Dummy, 30, RouteY + 2);
+
+            simulation.AttackMove(Me, 50, RouteY, harmless);
             simulation.RunUntil(() =>
             {
-                Assert.Equal(AttackMode.None, builder.Combatant!.Mode);
-                return !builder.HasMoveTarget;
-            }, 600, "stavitel dojde do cíle");
-            Assert.Equal(Fix.FromInt(500), dummy.Hp());
+                Assert.Equal(AttackMode.None, harmless.Combatant!.Mode);
+                return !harmless.HasMoveTarget;
+            }, 900, "jednotka bez útoku dojde do cíle");
+            Assert.Equal(Fix.FromInt(500), enemy.Hp());
         }
 
         /// <summary>
