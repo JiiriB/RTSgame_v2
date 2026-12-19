@@ -705,7 +705,7 @@ commit ece79d9 (kód), 654 testů zelených.
 - Testy `AbilityTests` (20) a `AbilityDataTests` (12); testovací schopnosti
   a jednotky jen v `CombatWorld`. Statistika vyhnutí: 1 000 útoků, 15–25 %.
 - K potvrzení (CLAUDE.md): podporované kombinace,
-  dosah aury od středu, plná mana při vzniku, zrušení seslání při ztrátě cíle.
+  plná mana při vzniku, zrušení seslání při ztrátě cíle.
 
 **5.3 Útok za pohybu (`AttackMoveCommand`)**
 Kontext: `MoveCommand` nikdy neútočí, ani když jednotky blokuje nepřítel

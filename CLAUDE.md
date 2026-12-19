@@ -566,7 +566,7 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   každý krok v dosahu aspoň jednoho nositele +1, při dosažení `interval`
   +`amount` HP a od nuly; mimo dosah se vynuluje. Proto se dvě aury stejného
   druhu nesčítají a první HP přijde 10 kroků po vstupu do aury.
-- (k potvrzení) **Dosah aury** = střed příjemce v kruhu o poloměru `range`
+- (potvrzeno 12/2026) **Dosah aury** = střed příjemce v kruhu o poloměru `range`
   kolem středu nositele (jako dohled, ne od okraje k okraji).
 - **Vyhnutí:** hod `SimRandom` 0–99 < šance při každém běžném útoku na
   jednotku se schopností (i na smrtící; za každý efekt `evade` jeden hod,
