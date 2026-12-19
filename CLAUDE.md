@@ -670,7 +670,7 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   shodu rozhoduje nižší `EntityId`. Vybírá se jen z toho, co tým vidí.
 - (potvrzeno 12/2026) „Útočí“ = nepřítel má cíl útoku (i během přiblížení
   a seslání schopnosti) a ten cíl patří nám nebo spojenci.
-- (k potvrzení) Cíl padne nebo zmizí v mlze → jednotka **pokračuje k cíli
+- (potvrzeno 12/2026) Cíl padne nebo zmizí v mlze → jednotka **pokračuje k cíli
   rozkazu** (nejde na místo, kde ho tým viděl naposledy, jako u
   `AttackCommand`); dalšího nepřítele si za chůze najde sama. Jednotky
   jednoho hráče, které dobojovaly ve stejném kroku, dostanou společnou cestu
