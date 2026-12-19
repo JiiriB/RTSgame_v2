@@ -558,7 +558,9 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   efekt `evade` s `chance_percent`. Validace: `mana_cost` ≤ `max_mana`
   a `range` ≤ `sight_range` jednotky (jako `attack_range`).
 - Mana je `Fix` (jako životy, `mana_regen` může být zlomek), cena celá.
-  (k potvrzení) Jednotka vzniká s **plnou** manou.
+  (rozhodnuto 12/2026) **Jednotka vzniká s 50 % many:** `max_mana` × 50 / 100,
+  vždy zaokrouhleno **dolů** na celé číslo (25 → 12). Procento je v datech
+  (`starting_mana_percent` v `combat.json`).
 - **Fáze souboje:** regenerace životů a many + odpočet cooldownu útoku
   i schopností → mřížka → **aury** → údery / seslání (podle `EntityId`)
   → pronásledování → mrtví. Aura léčí před údery.

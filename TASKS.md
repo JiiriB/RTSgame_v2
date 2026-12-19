@@ -704,8 +704,9 @@ commit ece79d9 (kód), 654 testů zelených.
 - Všem jednotkám doplněno `max_mana: 0`, `mana_regen: 0`.
 - Testy `AbilityTests` (20) a `AbilityDataTests` (12); testovací schopnosti
   a jednotky jen v `CombatWorld`. Statistika vyhnutí: 1 000 útoků, 15–25 %.
-- K potvrzení (CLAUDE.md): podporované kombinace,
-  plná mana při vzniku, zrušení seslání při ztrátě cíle.
+- K potvrzení (CLAUDE.md): podporované kombinace, zrušení seslání při ztrátě cíle.
+- Rozhodnuto 12/2026 (commit 77124ed): jednotka vzniká s 50 % many zaokrouhlenými
+  dolů (`starting_mana_percent` v `combat.json`), 655 testů zelených.
 
 **5.3 Útok za pohybu (`AttackMoveCommand`)**
 Kontext: `MoveCommand` nikdy neútočí, ani když jednotky blokuje nepřítel
