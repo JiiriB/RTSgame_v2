@@ -609,7 +609,9 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   jde nejvýš `chase.auto_distance_tiles` (PROVIZORNÍ 8, v `combat.json`)
   od hlídaného místa (stanoviště, jinak místo, kde stála) a pak se na něj
   vrátí. Cíl se vybírá jen v tomto okruhu (bez „ping-pongu“ na hranici).
-  Přednost mají jednotky (nejbližší, při shodě nižší `EntityId`), pak budovy.
+  ~~Přednost mají jednotky (nejbližší, při shodě nižší `EntityId`), pak budovy.~~
+  ZMĚNĚNO (rozhodnuto 12/2026, úkol 5.3): pořadí výběru cíle viz
+  „Rozhodnutí úkolu 5.3“ (nejdřív nepřátelé, kteří útočí na náš tým).
 - (potvrzeno) **Stavitelé útočí jen na příkaz** (`AttackCommand`), sami ne.
 - **Pohyb bez útoku:** `MoveCommand`, `StopCommand`, těžba a stavba zruší
   cíl útoku i hlídané místo; `AttackCommand` zruší těžbu a stavbu.
