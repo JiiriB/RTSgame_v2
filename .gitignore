@@ -54,3 +54,6 @@ Desktop.ini
 # --- Blender (tools/) --------------------------------------------------
 # Automatické zálohy Blenderu (model.blend1, model.blend2…).
 *.blend[0-9]
+
+# Koncepční obrázky (pracovní, nepatří do gitu)
+concept/
