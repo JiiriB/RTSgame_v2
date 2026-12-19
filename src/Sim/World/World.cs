@@ -74,8 +74,10 @@ namespace Rts.Sim.GameWorld
         /// Verze 16: schopnosti – mana, cooldowny schopností, rozpracované léčení
         /// aurou a čekající seslání (úkol 5.2).
         /// Verze 17: rozkaz útoku za pohybu – příznak, cílový bod a puštěný cíl (úkol 5.3).
+        /// Verze 18: bod shromáždění na nepřátelském objektu (budova) a cíl bodu
+        /// shromáždění u útoku za pohybu (jednotka) – úkol 5.4.
         /// </summary>
-        private const int SnapshotVersion = 17;
+        private const int SnapshotVersion = 18;
 
         /// <summary>Hodnota <see cref="WinningTeam"/>, dokud zápas běží nebo když nevyhrál nikdo (remíza).</summary>
         public const int NoTeam = -1;

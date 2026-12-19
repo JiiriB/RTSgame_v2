@@ -36,6 +36,10 @@ namespace Rts.Sim.Tests.Support
     /// (poškození 0) – počítá se jen střela;</item>
     /// <item><see cref="PoorMage"/> – mág, který na střelu nikdy nemá dost many (test „bez many“).</item>
     /// </list>
+    /// Úkol 5.4 – výroba s bodem shromáždění: skutečný bojovník stojí ocel (na startu 0),
+    /// proto <see cref="TestBarracks"/> vyrábí levné <see cref="Fighter"/> (zblízka)
+    /// a <see cref="Shooter"/> (na dálku, dostřel 6) za 100 bohatství a 100 kroků;
+    /// silná rána (200) zničí budovu za pár úderů.
     /// </remarks>
     public static class CombatWorld
     {
@@ -59,6 +63,18 @@ namespace Rts.Sim.Tests.Support
 
         /// <summary>Skleněné dělo: 10 životů, rána za 50, dostřel 5.</summary>
         public const string Glass = "elves_test_glass";
+
+        /// <summary>Testovací bojovník zblízka (úkol 5.4): rána 200, rychlost 3/10.</summary>
+        public const string Fighter = "elves_test_fighter";
+
+        /// <summary>Testovací střelec (úkol 5.4): rána 200, dostřel 6.</summary>
+        public const string Shooter = "elves_test_shooter";
+
+        /// <summary>Testovací kasárna 3 × 3 (úkol 5.4): vyrábí <see cref="Fighter"/> a <see cref="Shooter"/>.</summary>
+        public const string TestBarracks = "elves_test_barracks";
+
+        /// <summary>Dostřel <see cref="Shooter"/> v dlaždicích.</summary>
+        public const int ShooterRange = 6;
 
         /// <summary>Testovací aura: +1 HP každých 10 kroků spřáteleným jednotkám do 5 dlaždic.</summary>
         public const string HealingAura = "test_healing_aura";
@@ -239,6 +255,24 @@ namespace Rts.Sim.Tests.Support
             fixture.Write("races/elves/units/" + NoGroundRanged + ".json", UnitJson(NoGroundRanged, "ranged", "ranged", "ground", damage: 15, damageType: "pierce", range: "5", cooldown: 12, speed: "3/10", maxHp: 300, extra: "\"can_target_ground\": false,"));
             fixture.Write("races/elves/units/" + Dummy + ".json", UnitJson(Dummy, "melee", "melee", "ground", damage: 0, damageType: "normal", range: "1", cooldown: 10, speed: "1/4", maxHp: 500, armor: 4, armorType: "heavy"));
             fixture.Write("races/elves/units/" + Glass + ".json", UnitJson(Glass, "ranged", "ranged", "ground", damage: 50, damageType: "normal", range: "5", cooldown: 10, speed: "1/4", maxHp: 10));
+            fixture.Write("races/elves/units/" + Fighter + ".json", UnitJson(Fighter, "melee", "melee", "ground", damage: 200, damageType: "normal", range: "1", cooldown: 10, speed: "3/10", maxHp: 600, armor: 2));
+            fixture.Write("races/elves/units/" + Shooter + ".json", UnitJson(Shooter, "ranged", "ranged", "ground", damage: 200, damageType: "pierce", range: ShooterRange.ToString(), cooldown: 10, speed: "3/10", maxHp: 400));
+            fixture.Write("races/elves/buildings/" + TestBarracks + ".json", "{\n"
+                + "  \"id\": \"" + TestBarracks + "\",\n"
+                + "  \"race\": \"elves\",\n"
+                + "  \"name\": \"Testovací kasárna\",\n"
+                + "  \"cost\": { \"wealth\": 100 },\n"
+                + "  \"build_time\": 100,\n"
+                + "  \"max_hp\": 1500,\n"
+                + "  \"armor\": 4,\n"
+                + "  \"armor_type\": \"fortified\",\n"
+                + "  \"allowed_terrain\": [\"land\"],\n"
+                + "  \"size\": { \"width\": 3, \"height\": 3 },\n"
+                + "  \"produces\": [\"" + Fighter + "\", \"" + Shooter + "\"],\n"
+                + "  \"accepts\": [],\n"
+                + "  \"sight_range\": 9,\n"
+                + "  \"visual\": { \"shape\": \"box\", \"color\": \"#FFFFFF\" }\n"
+                + "}\n");
             return fixture.Load();
         }
 

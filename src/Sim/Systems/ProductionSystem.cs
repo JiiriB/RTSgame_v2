@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Rts.Sim.Core;
 using Rts.Sim.Data;
 using Rts.Sim.GameWorld;
+using Rts.Sim.Systems.Combat;
 using Rts.Sim.Systems.Movement;
 
 namespace Rts.Sim.Systems
@@ -54,6 +55,11 @@ namespace Rts.Sim.Systems
             for (int i = 0; i < buildings.Count; i++)
             {
                 Building building = buildings[i];
+                if (building.RallyTargetId.IsValid)
+                {
+                    TrackRallyTarget(world, building);
+                }
+
                 if (!building.IsComplete || building.ProductionQueue.Count == 0)
                 {
                     continue;
@@ -301,9 +307,62 @@ namespace Rts.Sim.Systems
         }
 
         /// <summary>
+        /// Bod shromáždění na nepřátelském objektu (úkol 5.4) sleduje cíl podle toho,
+        /// co ví tým vlastníka budovy:
+        /// <list type="bullet">
+        /// <item>jednotka, kterou tým vidí → bod se posune na její pozici;</item>
+        /// <item>jednotka, kterou nevidí → bod zůstane na posledním známém místě;</item>
+        /// <item>budova, kterou tým zná (i v mlze, naposledy viděná) → její střed;</item>
+        /// <item>cíl zničen (jednotka neexistuje, budovu tým už nezná – zničenou budovu
+        /// v mlze si pamatuje, dokud místo neuvidí) → bod se změní na bod na zemi
+        /// v posledním známém místě cíle.</item>
+        /// </list>
+        /// </summary>
+        /// <remarks>
+        /// Běží každý krok jen pro budovy s bodem na objektu (jich je málo). Poznámka
+        /// k mlze: jednotka zabitá v mlze změní bod na bod na zemi hned, i když to tým
+        /// neviděl. Chování nových jednotek je stejné (jdou na poslední známé místo
+        /// útokem za pohybu), liší se jen zobrazení bodu v HUD – k potvrzení.
+        /// </remarks>
+        private static void TrackRallyTarget(World world, Building building)
+        {
+            int team = world.TeamOf(building.OwnerId);
+            if (world.TryGetEntity(building.RallyTargetId, out Entity? unit))
+            {
+                if (world.AreAllies(building.OwnerId, unit.OwnerId))
+                {
+                    // Cíl přešel ke spojenci (to se nestává – jednotky přecházejí jen na
+                    // spoluhráče odcházejícího hráče); pro jistotu jako zničený.
+                    building.ClearRallyTarget();
+                }
+                else if (TargetSearch.IsVisibleTo(world, team, unit))
+                {
+                    building.MoveRallyPoint(unit.Position);
+                }
+
+                return;
+            }
+
+            KnownObject? known = world.Fog.GetKnowledge(team).Find(building.RallyTargetId);
+            if (known != null && known.Kind == KnownObjectKind.Building)
+            {
+                building.MoveRallyPoint(CombatGeometry.RectCenter(known.Origin, known.Width, known.Height));
+                return;
+            }
+
+            building.ClearRallyTarget();
+        }
+
+        /// <summary>
         /// Rozkaz nové jednotce podle bodu shromáždění budovy:
         /// <list type="bullet">
         /// <item>bez bodu – stojí, kde vznikla (to je její stanoviště);</item>
+        /// <item>bod na nepřátelském objektu (úkol 5.4) – bojová jednotka, která na cíl
+        /// smí útočit, dostane útok za pohybu s cílem bodu (cíl má přednost před
+        /// ostatními nepřáteli, kdykoli ho tým vidí). Bojová jednotka, která na cíl
+        /// útočit nesmí (bojovník zblízka a letec), dostane útok za pohybu na jeho
+        /// místo – „jen dojde k němu“. Stavitel a jednotka bez útoku jen dojdou
+        /// (PROVIZORNÍ);</item>
         /// <item>bod na ložisku, které tým zná a v němž podle znalosti něco je,
         /// a jednotka tu surovinu umí těžit – začne ho těžit podle pravidel
         /// úkolu 4.2 (<c>max_workers</c>, čekání, hledání dalšího ložiska…);</item>
@@ -329,8 +388,32 @@ namespace Rts.Sim.Systems
                 }
             }
 
+            Combatant? combatant = unit.Combatant;
+            if (building.RallyTargetId.IsValid && combatant != null && unit.UnitType != null
+                && unit.UnitType.Role != UnitRole.Builder && unit.UnitType.Damage > 0)
+            {
+                EntityId objective = CanAttackObjective(world, unit, building.RallyTargetId) ? building.RallyTargetId : EntityId.None;
+                combatant.SetAttackMove(building.RallyPoint, objective);
+            }
+
             var arrival = new SharedArrival(building.RallyArrivalGroup, world.PopulationLimit, RallySpacing(world, building.Type));
             MoveOrderPlanner.IssueRally(world, unit, building.RallyPoint, arrival);
+        }
+
+        /// <summary>
+        /// Smí jednotka na cíl bodu shromáždění útočit podle pravidla „Cíle útoku“?
+        /// Jednotka-cíl, která právě existuje, podle svého druhu (letec / pozemní);
+        /// jinak je to budova (pozemní cíl). Neviditelnost tu nevadí – cíl se znovu
+        /// ověří, až ho tým uvidí.
+        /// </summary>
+        private static bool CanAttackObjective(World world, Entity unit, EntityId objective)
+        {
+            if (world.TryGetEntity(objective, out Entity? target))
+            {
+                return TargetRules.CanTargetUnit(world.Map, unit, target);
+            }
+
+            return TargetRules.CanTargetBuilding(world.Map, unit);
         }
 
         /// <summary>Populace všech hráčů najednou (index = PlayerId) – jeden průchod jednotkami.</summary>

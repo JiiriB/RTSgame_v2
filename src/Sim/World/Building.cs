@@ -152,6 +152,15 @@ namespace Rts.Sim.GameWorld
         public EntityId RallyDepositId { get; private set; }
 
         /// <summary>
+        /// Nepřátelský objekt (jednotka nebo budova), na který bod shromáždění ukazuje
+        /// (úkol 5.4), nebo <see cref="EntityId.None"/>. <see cref="RallyPoint"/> je pak
+        /// jeho poslední známé místo: dokud ho tým vidí (budovu zná), posouvá se s ním
+        /// (<see cref="Systems.ProductionSystem"/>); po zničení cíle se ID zapomene a bod
+        /// zůstane jako bod na zemi v místě cíle.
+        /// </summary>
+        public EntityId RallyTargetId { get; private set; }
+
+        /// <summary>
         /// Skupina cílových míst jednotek poslaných na bod shromáždění
         /// (<see cref="Entity.ArrivalGroupId"/>). Přidělí se při nastavení bodu –
         /// jednotky téhož bodu se rozmístí do společné šestiúhelníkové mřížky,
@@ -232,14 +241,24 @@ namespace Rts.Sim.GameWorld
             return item;
         }
 
-        /// <summary>Nastaví bod shromáždění (na zemi, nebo na ložisku) se skupinou cílových míst.</summary>
-        internal void SetRallyPoint(FixVec2 point, EntityId depositId, int arrivalGroup)
+        /// <summary>
+        /// Nastaví bod shromáždění (na zemi, na ložisku, nebo na nepřátelském objektu
+        /// <paramref name="targetId"/>) se skupinou cílových míst.
+        /// </summary>
+        internal void SetRallyPoint(FixVec2 point, EntityId depositId, int arrivalGroup, EntityId targetId = default)
         {
             HasRallyPoint = true;
             RallyPoint = point;
             RallyDepositId = depositId;
             RallyArrivalGroup = arrivalGroup;
+            RallyTargetId = targetId;
         }
+
+        /// <summary>Posune bod shromáždění na objektu na jeho poslední známé místo.</summary>
+        internal void MoveRallyPoint(FixVec2 point) => RallyPoint = point;
+
+        /// <summary>Cíl bodu shromáždění byl zničen – bod zůstane jako bod na zemi v jeho místě.</summary>
+        internal void ClearRallyTarget() => RallyTargetId = EntityId.None;
 
         /// <summary>Zruší bod shromáždění.</summary>
         internal void ClearRallyPoint()
@@ -248,6 +267,7 @@ namespace Rts.Sim.GameWorld
             RallyPoint = FixVec2.Zero;
             RallyDepositId = EntityId.None;
             RallyArrivalGroup = 0;
+            RallyTargetId = EntityId.None;
         }
 
         /// <summary>Přidá data budovy do hashe stavu (pořadí jako ve <see cref="WriteTo"/>).</summary>
@@ -279,6 +299,7 @@ namespace Rts.Sim.GameWorld
             hasher.Add(RallyPoint);
             hasher.Add(RallyDepositId);
             hasher.Add(RallyArrivalGroup);
+            hasher.Add(RallyTargetId);
         }
 
         /// <summary>Zapíše budovu do snapshotu.</summary>
@@ -310,6 +331,7 @@ namespace Rts.Sim.GameWorld
             writer.Write(RallyPoint.Y.Raw);
             writer.Write(RallyDepositId.Value);
             writer.Write(RallyArrivalGroup);
+            writer.Write(RallyTargetId.Value);
         }
 
         /// <summary>
@@ -393,9 +415,11 @@ namespace Rts.Sim.GameWorld
             var rallyPoint = new FixVec2(Fix.FromRaw(reader.ReadInt64()), Fix.FromRaw(reader.ReadInt64()));
             var rallyDeposit = new EntityId(reader.ReadInt32());
             int rallyGroup = reader.ReadInt32();
+            var rallyTarget = new EntityId(reader.ReadInt32());
             bool rallyConsistent = hasRally
-                ? map.IsInside(rallyPoint) && rallyDeposit.Value >= 0 && rallyGroup > 0
-                : rallyPoint == FixVec2.Zero && rallyDeposit == EntityId.None && rallyGroup == 0;
+                ? map.IsInside(rallyPoint) && rallyDeposit.Value >= 0 && rallyGroup > 0 && rallyTarget.Value >= 0
+                    && !(rallyDeposit.IsValid && rallyTarget.IsValid)
+                : rallyPoint == FixVec2.Zero && rallyDeposit == EntityId.None && rallyGroup == 0 && rallyTarget == EntityId.None;
             if (!rallyConsistent)
             {
                 throw new InvalidDataException("Snapshot: budova " + id + " má nesouhlasný bod shromáždění.");
@@ -403,7 +427,7 @@ namespace Rts.Sim.GameWorld
 
             if (hasRally)
             {
-                building.SetRallyPoint(rallyPoint, rallyDeposit, rallyGroup);
+                building.SetRallyPoint(rallyPoint, rallyDeposit, rallyGroup, rallyTarget);
             }
 
             return building;

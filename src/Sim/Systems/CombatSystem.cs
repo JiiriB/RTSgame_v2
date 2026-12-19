@@ -261,6 +261,20 @@ namespace Rts.Sim.Systems
             // co by přežilo krok, nezačíná: neplánuje cestu, nereaguje na ztrátu cíle.
             bool dying = combatant.Hp <= Fix.Zero;
 
+            // Cíl bodu shromáždění (úkol 5.4, rozhodnuto 12/2026) má přednost: kdykoli
+            // ho tým vidí (budovu zná), jednotka útočí na něj – i když zrovna bojuje
+            // s někým jiným. Ostatní nepřátele napadá jen, dokud cíl bodu nevidí.
+            if (!dying && combatant.HasAttackMove && combatant.AttackMoveObjective.IsValid
+                && combatant.TargetId != combatant.AttackMoveObjective
+                && (combatant.Mode == AttackMode.None || combatant.Mode == AttackMode.AttackMove)
+                && TryObjective(world, entity, combatant.AttackMoveObjective, out FixVec2 objectivePosition))
+            {
+                // Hlídané místo jen kvůli úplnosti stavu (režim útoku za pohybu ho má
+                // vždy); na cíl bodu se limit pronásledování nevztahuje.
+                combatant.SetGuard(entity.Position);
+                combatant.SetTarget(AttackMode.AttackMove, combatant.AttackMoveObjective, objectivePosition);
+            }
+
             if (!combatant.HasTarget)
             {
                 // Hlídané místo platí, dokud se tam jednotka nevrátí (nebo nezastaví jinde).
@@ -313,7 +327,8 @@ namespace Rts.Sim.Systems
             // Automatický útok: cíl utekl za limit od hlídaného místa → nechat ho být.
             // Útok za pohybu: jednotka by odešla za limit od místa zpozorování → cíl pustit
             // a do konce rozkazu ho přeskakovat (pokud sám neútočí na náš tým).
-            if ((combatant.Mode == AttackMode.Auto || combatant.Mode == AttackMode.AttackMove)
+            if ((combatant.Mode == AttackMode.Auto
+                    || (combatant.Mode == AttackMode.AttackMove && combatant.TargetId != combatant.AttackMoveObjective))
                 && !IsWithinLeash(world, entity, combatant, targetUnit, knownBuilding))
             {
                 if (!dying)
@@ -523,6 +538,7 @@ namespace Rts.Sim.Systems
         private static void OnTargetLost(World world, Entity entity, Combatant combatant, TargetStatus status, PathBatches batches)
         {
             AttackMode mode = combatant.Mode;
+            EntityId lostId = combatant.TargetId;
             FixVec2 lastSeen = combatant.TargetLastSeen;
             int abilityIndex = combatant.PendingAbility;
             combatant.ClearTarget();
@@ -557,6 +573,19 @@ namespace Rts.Sim.Systems
 
             if (mode == AttackMode.AttackMove)
             {
+                // Cíl bodu shromáždění (úkol 5.4): zmizel v mlze → jít na místo, kde ho tým
+                // viděl naposledy (uvidí-li ho cestou znovu, zaútočí); zničen → bod na zemi
+                // v jeho místě – dojít tam a podle pravidel útoku za pohybu zůstat stát.
+                if (lostId == combatant.AttackMoveObjective)
+                {
+                    if (status != TargetStatus.Hidden)
+                    {
+                        combatant.ClearAttackMoveObjective();
+                    }
+
+                    combatant.SetAttackMoveGoal(lastSeen);
+                }
+
                 // Pokračovat k cíli rozkazu: cestu vydá fáze 4b pro všechny najednou.
                 combatant.ClearGuard();
                 batches.AddResume(entity);
@@ -577,6 +606,42 @@ namespace Rts.Sim.Systems
             {
                 entity.Stop();
             }
+        }
+
+        /// <summary>
+        /// Je cíl bodu shromáždění <paramref name="objective"/> právě platný cíl útoku
+        /// jednotky? Jednotka: žije, je nepřítel, smí se na ni útočit a tým ji VIDÍ.
+        /// Budova: tým ji ZNÁ (i v mlze – jako u <c>AttackCommand</c>), je nepřátelská
+        /// a jednotka smí útočit na budovy. Vrací i polohu cíle.
+        /// </summary>
+        private static bool TryObjective(World world, Entity entity, EntityId objective, out FixVec2 position)
+        {
+            position = FixVec2.Zero;
+            int team = world.TeamOf(entity.OwnerId);
+            if (world.TryGetEntity(objective, out Entity? unit))
+            {
+                if (unit.Combatant == null || unit.Combatant.Hp <= Fix.Zero
+                    || world.AreAllies(entity.OwnerId, unit.OwnerId)
+                    || !TargetRules.CanTargetUnit(world.Map, entity, unit)
+                    || !TargetSearch.IsVisibleTo(world, team, unit))
+                {
+                    return false;
+                }
+
+                position = unit.Position;
+                return true;
+            }
+
+            KnownObject? known = world.Fog.GetKnowledge(team).Find(objective);
+            if (known == null || known.Kind != KnownObjectKind.Building
+                || (known.OwnerId != KnownObject.NoOwner && world.AreAllies(entity.OwnerId, known.OwnerId))
+                || !TargetRules.CanTargetBuilding(world.Map, entity))
+            {
+                return false;
+            }
+
+            position = CombatGeometry.RectCenter(known.Origin, known.Width, known.Height);
+            return true;
         }
 
         /// <summary>
