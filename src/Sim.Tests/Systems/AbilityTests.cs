@@ -35,6 +35,15 @@ namespace Rts.Sim.Tests.Systems
         /// <summary>Magická střela do lehkého brnění 0: 40 × 125 %.</summary>
         private const int MissileVsLight = 50;
 
+        /// <summary>Mana mága při vzniku: 50 % ze 100 (rozhodnuto 12/2026).</summary>
+        private const int MageStartMana = 50;
+
+        /// <summary>Mana „chudého“ mága při vzniku: 50 % ze 30.</summary>
+        private const int PoorMageStartMana = 15;
+
+        /// <summary>Kroky, za které se mana mága (½ za krok) doplní z poloviny na maximum.</summary>
+        private const int TicksToFillMageMana = 100;
+
         // ------------------------------------------------------------------
         // Aura léčení
         // ------------------------------------------------------------------
@@ -255,6 +264,8 @@ namespace Rts.Sim.Tests.Systems
             Entity mage = world.Spawn(Me, CombatWorld.Mage, 20, 20);
             ulong randomBefore = world.Random.State;
 
+            // Mág vzniká s polovinou many – na 6 střel si ji nejdřív doplní.
+            simulation.Run(TicksToFillMageMana);
             for (int cast = 1; cast <= 6; cast++)
             {
                 simulation.UseAbility(Me, mage, CombatWorld.MagicMissile, evader);
@@ -272,8 +283,8 @@ namespace Rts.Sim.Tests.Systems
 
         /// <summary>
         /// Seslání v dosahu: zásah ubere poškození podle tabulky (40 magic proti těžkému
-        /// brnění 4 = 46), odečte se 30 many (100 → 70), cooldown je 50, mág se nehne
-        /// a hráč dostane hlášku o seslání.
+        /// brnění 4 = 46), odečte se 30 many (50 + ½ doplnění v tomtéž kroku → 20,5),
+        /// cooldown je 50, mág se nehne a hráč dostane hlášku o seslání.
         /// </summary>
         [Fact]
         public void MagicMissile_InRange_DealsTableDamage_SpendsMana_StartsCooldown()
@@ -287,7 +298,7 @@ namespace Rts.Sim.Tests.Systems
             simulation.UseAbility(Me, mage, CombatWorld.MagicMissile, dummy);
 
             Assert.Equal(Fix.FromInt(DummyHp - MissileVsDummy), dummy.Hp());
-            Assert.Equal(Fix.FromInt(CombatWorld.MageMaxMana - CombatWorld.MissileManaCost), mage.Mana());
+            Assert.Equal(Fix.FromInt(MageStartMana - CombatWorld.MissileManaCost) + Fix.Half, mage.Mana());
             Assert.Equal(CombatWorld.MissileCooldown, mage.Combatant!.AbilityCooldowns[0]);
             Assert.Equal(AttackMode.None, mage.Combatant.Mode);
             Assert.Equal(start, mage.Position);
@@ -313,7 +324,7 @@ namespace Rts.Sim.Tests.Systems
         /// <summary>
         /// Příkaz v cooldownu se odmítne s hláškou a nic se neodečte; po uplynutí přesně
         /// 50 kroků (cooldown) jde seslat znovu – v kroku 49 ještě ne. Mana se mezitím
-        /// doplnila o 50 × ½ = 25 (70 → 95 → po druhé střele 65). Proč: cooldown
+        /// doplnila o 50 × ½ = 25 (20,5 → 45,5 → po druhé střele 15,5). Proč: cooldown
         /// schopnosti musí trvat stejně dlouho jako cooldown útoku, i když se příkaz
         /// kontroluje před fází souboje (chyba o jeden krok).
         /// </summary>
@@ -329,7 +340,7 @@ namespace Rts.Sim.Tests.Systems
             simulation.UseAbility(Me, mage, CombatWorld.MagicMissile, dummy);
             AssertRejected(simulation, "není připravená");
             Assert.Equal(Fix.FromInt(DummyHp - MissileVsDummy), dummy.Hp());
-            Assert.Equal(Fix.FromInt(70) + Fix.Half, mage.Mana());
+            Assert.Equal(Fix.FromInt(21), mage.Mana());
 
             simulation.Run(CombatWorld.MissileCooldown - 3);
             simulation.UseAbility(Me, mage, CombatWorld.MagicMissile, dummy);
@@ -338,10 +349,13 @@ namespace Rts.Sim.Tests.Systems
             simulation.UseAbility(Me, mage, CombatWorld.MagicMissile, dummy);
             Assert.Equal(0, simulation.LastRejectedCommandCount);
             Assert.Equal(Fix.FromInt(DummyHp - (2 * MissileVsDummy)), dummy.Hp());
-            Assert.Equal(Fix.FromInt(65), mage.Mana());
+            Assert.Equal(Fix.FromInt(15) + Fix.Half, mage.Mana());
         }
 
-        /// <summary>Bez many (mág bez doplňování po první střele) se příkaz odmítne s hláškou a nic se nestane.</summary>
+        /// <summary>
+        /// Bez many se příkaz odmítne s hláškou a nic se nestane: „chudý“ mág (max 30,
+        /// bez doplňování) vzniká s 15 manou a na střelu za 30 nikdy nedosáhne.
+        /// </summary>
         [Fact]
         public void MagicMissile_WithoutMana_IsRejected()
         {
@@ -351,17 +365,37 @@ namespace Rts.Sim.Tests.Systems
             Entity dummy = world.Spawn(Foe, CombatWorld.Dummy, 24, 20);
 
             simulation.UseAbility(Me, mage, CombatWorld.MagicMissile, dummy);
-            Assert.Equal(Fix.Zero, mage.Mana());
-            simulation.Run(CombatWorld.MissileCooldown + 5);
-
-            simulation.UseAbility(Me, mage, CombatWorld.MagicMissile, dummy);
             AssertRejected(simulation, "Nedostatek many");
-            Assert.Equal(Fix.FromInt(DummyHp - MissileVsDummy), dummy.Hp());
+            Assert.Equal(Fix.FromInt(PoorMageStartMana), mage.Mana());
+            Assert.Equal(0, mage.Combatant!.AbilityCooldowns[0]);
+            Assert.Equal(Fix.FromInt(DummyHp), dummy.Hp());
+        }
+
+        /// <summary>
+        /// Rozhodnutí 12/2026: jednotka vzniká s 50 % <c>max_mana</c> zaokrouhlenými DOLŮ
+        /// na celé číslo (procento je v <c>combat.json</c>). Mág 100 → 50, „chudý“ mág
+        /// 30 → 15, liché maximum 25 → 12, 1 → 0; jednotky bez magie 0. Proč: dělení
+        /// musí být celočíselné a všude zaokrouhlovat stejně (determinismus).
+        /// </summary>
+        [Fact]
+        public void NewUnit_StartsWithHalfMana_RoundedDown()
+        {
+            Simulation simulation = CombatWorld.Create();
+            World world = simulation.World;
+            Rts.Sim.Data.CombatRules rules = world.Map.Combat;
+
+            Assert.Equal(50, rules.StartingManaPercent);
+            Assert.Equal(12, rules.StartingMana(25));
+            Assert.Equal(0, rules.StartingMana(1));
+            Assert.Equal(0, rules.StartingMana(0));
+            Assert.Equal(Fix.FromInt(MageStartMana), world.Spawn(Me, CombatWorld.Mage, 20, 20).Mana());
+            Assert.Equal(Fix.FromInt(PoorMageStartMana), world.Spawn(Me, CombatWorld.PoorMage, 22, 20).Mana());
+            Assert.Equal(Fix.Zero, world.Spawn(Me, "elves_archer", 24, 20).Mana());
         }
 
         /// <summary>
         /// Na spojence (vlastní jednotku) a na nepřítele, kterého tým nevidí, se příkaz
-        /// odmítne s hláškou a nic se neodečte (mana plná, cooldown 0). Proč: střela je
+        /// odmítne s hláškou a nic se neodečte (mana se jen doplní, cooldown 0). Proč: střela je
         /// útok; a odmítnutí neviděného cíle nic neprozradí – hráč na něj stejně kliknout nemůže.
         /// </summary>
         [Fact]
@@ -378,7 +412,8 @@ namespace Rts.Sim.Tests.Systems
             simulation.UseAbility(Me, mage, CombatWorld.MagicMissile, hidden);
             AssertRejected(simulation, "Neplatný cíl");
 
-            Assert.Equal(Fix.FromInt(CombatWorld.MageMaxMana), mage.Mana());
+            // Za dva kroky se mana jen doplnila (+2 × ½) – nic se neodečetlo.
+            Assert.Equal(Fix.FromInt(MageStartMana + 1), mage.Mana());
             Assert.Equal(0, mage.Combatant!.AbilityCooldowns[0]);
             Assert.Equal(Fix.FromInt(DummyHp), ally.Hp());
             Assert.Equal(Fix.FromInt(DummyHp), hidden.Hp());
@@ -396,7 +431,7 @@ namespace Rts.Sim.Tests.Systems
 
             Fix max = Fix.FromInt(CombatWorld.MageMaxMana);
             Fix previous = mage.Mana();
-            for (int tick = 0; tick < 80; tick++)
+            for (int tick = 0; tick < 200; tick++)
             {
                 simulation.Run(1);
                 Assert.Equal(Fix.Min(max, previous + Fix.Half), mage.Mana());
@@ -434,7 +469,8 @@ namespace Rts.Sim.Tests.Systems
 
         /// <summary>
         /// Cíl uteče do mlhy dřív, než k němu mág dojde: seslání se zruší s hláškou,
-        /// mág zastaví a nic se neodečte (mana plná, cooldown 0) – platí se až při seslání.
+        /// mág zastaví a nic se neodečte (mana se jen doplňovala, cooldown 0) – platí se
+        /// až při seslání.
         /// </summary>
         [Fact]
         public void MagicMissile_TargetLostInFog_CancelsWithoutCost()
@@ -456,7 +492,11 @@ namespace Rts.Sim.Tests.Systems
             Assert.Contains(world.Notifications, n => n.Kind == NotificationKind.AbilityCancelled && n.Subject == mage.Id);
             simulation.Run(1);
             Assert.False(mage.HasMoveTarget);
-            Assert.Equal(Fix.FromInt(CombatWorld.MageMaxMana), mage.Mana());
+
+            // Mana se celou dobu jen doplňovala (½ za krok od 50, nejvýš 100) – nic se neodečetlo.
+            int elapsed = world.CurrentTick - tick;
+            Fix expectedMana = Fix.Min(Fix.FromInt(CombatWorld.MageMaxMana), Fix.FromInt(MageStartMana) + Fix.FromFraction(elapsed, 2));
+            Assert.Equal(expectedMana, mage.Mana());
             Assert.Equal(0, mage.Combatant!.AbilityCooldowns[0]);
             Assert.Equal(Fix.FromInt(300), flyer.Hp());
         }

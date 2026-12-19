@@ -51,6 +51,7 @@ Pořadí v seznamu = pořadí zobrazení v HUD.
 |---|---|
 | `minimum_damage` | nejmenší poškození jednoho útoku |
 | `construction_start_hp_percent` | úkol 5.1: životy budovy v okamžiku, kdy stavba zablokuje plochu (% z `max_hp`); dál rostou s průběhem stavby |
+| `starting_mana_percent` | úkol 5.2: mana nové jednotky v % z `max_mana` (0–100), zaokrouhleno dolů na celé číslo; výchozí 50 |
 | `chase.auto_distance_tiles` | úkol 5.1 (PROVIZORNÍ): jak daleko od hlídaného místa smí jednotka pronásledovat automaticky nalezený cíl |
 | `chase.repath_interval_ticks` | úkol 5.1: nejkratší odstup (v krocích) mezi přeplánováním cesty za pohyblivým cílem |
 | `attack_types`, `armor_types` | seznamy `{ "id", "name" }` |
@@ -139,7 +140,7 @@ neklesne pod 1. Nekonečné suroviny záměrně nejsou.
 | `population` | celé ≥ 1 | zabraná populace |
 | `max_hp` | celé ≥ 1 | životy |
 | `hp_regen` | zlomek | regenerace za krok (může být 0) |
-| `max_mana` | celé ≥ 0 | úkol 5.2: mana (jednotky bez magie 0); jednotka vzniká s plnou manou |
+| `max_mana` | celé ≥ 0 | úkol 5.2: mana (jednotky bez magie 0); jednotka vzniká s `starting_mana_percent` (50 %) z `combat.json` |
 | `mana_regen` | zlomek | úkol 5.2: doplňování many za krok (může být 0) |
 | `armor`, `armor_type` | celé, id | brnění |
 | `damage`, `damage_type` | celé, id | útok |

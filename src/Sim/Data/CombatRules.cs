@@ -21,6 +21,9 @@ namespace Rts.Sim.Data
         /// <summary>Výchozí <c>construction_start_hp_percent</c>, když v souboru chybí (rozhodnuto 12/2026: 10 %).</summary>
         private const int DefaultConstructionStartHpPercent = 10;
 
+        /// <summary>Výchozí <c>starting_mana_percent</c>, když v souboru chybí (rozhodnuto 12/2026: 50 %).</summary>
+        private const int DefaultStartingManaPercent = 50;
+
         /// <summary>Výchozí <c>chase.auto_distance_tiles</c> (PROVIZORNÍ).</summary>
         private const int DefaultAutoChaseTiles = 8;
 
@@ -56,6 +59,27 @@ namespace Rts.Sim.Data
         /// rostou úměrně odvedené práci až na 100 % (<see cref="GameWorld.Building.CurrentMaxHp"/>).
         /// </summary>
         public int ConstructionStartHpPercent { get; private set; } = DefaultConstructionStartHpPercent;
+
+        /// <summary>
+        /// S kolika procenty <c>max_mana</c> jednotka vzniká (<c>starting_mana_percent</c>,
+        /// úkol 5.2, rozhodnuto 12/2026: 50 %). Viz <see cref="StartingMana"/>.
+        /// </summary>
+        public int StartingManaPercent { get; private set; } = DefaultStartingManaPercent;
+
+        /// <summary>
+        /// Mana nové jednotky s maximem <paramref name="maxMana"/>:
+        /// <c>max_mana × starting_mana_percent / 100</c>, zaokrouhleno DOLŮ na celé číslo
+        /// (např. 25 many při 50 % → 12).
+        /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS: jen celá čísla. Oba činitelé jsou nezáporné, takže celočíselné
+        /// dělení (zaokrouhlení k nule) je tu zaokrouhlení dolů. Nejvyšší mezivýsledek
+        /// 1 000 000 × 100 = 10⁸ – počítá se v <c>long</c> pro jistotu.
+        /// </remarks>
+        public int StartingMana(int maxMana)
+        {
+            return (int)((long)maxMana * StartingManaPercent / PercentBase);
+        }
 
         /// <summary>
         /// PROVIZORNÍ (<c>chase.auto_distance_tiles</c>, úkol 5.1): jak daleko od
@@ -130,6 +154,9 @@ namespace Rts.Sim.Data
             int startHpPercent = reader.Has("construction_start_hp_percent")
                 ? reader.ReadInt("construction_start_hp_percent", 1, PercentBase)
                 : DefaultConstructionStartHpPercent;
+            int startManaPercent = reader.Has("starting_mana_percent")
+                ? reader.ReadInt("starting_mana_percent", 0, PercentBase)
+                : DefaultStartingManaPercent;
             Fix autoChase = Fix.FromInt(DefaultAutoChaseTiles);
             int repathInterval = DefaultRepathIntervalTicks;
             JsonObjectReader? chase = reader.ReadObject("chase");
@@ -187,6 +214,7 @@ namespace Rts.Sim.Data
             return new CombatRules(attackTypes, armorTypes, multipliers, minimumDamage)
             {
                 ConstructionStartHpPercent = startHpPercent,
+                StartingManaPercent = startManaPercent,
                 AutoChaseDistance = autoChase,
                 RepathIntervalTicks = repathInterval,
             };

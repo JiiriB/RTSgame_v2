@@ -634,7 +634,8 @@ namespace Rts.Sim.GameWorld
 
             // Souboj (úkol 5.1): každá jednotka z dat má životy a může útočit;
             // od úkolu 5.2 i manu, cooldowny schopností a počítadla aur.
-            entity.Combatant = new Combatant(unit, Map.AuraAbilities.Count);
+            // Mana při vzniku: 50 % max_mana zaokrouhleno dolů (rozhodnuto 12/2026, v datech).
+            entity.Combatant = new Combatant(unit, Map.AuraAbilities.Count, Map.Combat.StartingMana(unit.MaxMana));
             if (unit.Role == UnitRole.Builder)
             {
                 // Komponenta těžby jen pro stavitele (úkol 4.2).

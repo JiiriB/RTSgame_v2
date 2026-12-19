@@ -34,7 +34,7 @@ namespace Rts.Sim.Tests.Support
     /// <item><see cref="EvadingHealer"/> – terč s aurou i vyhnutím (100 000 životů);</item>
     /// <item><see cref="Mage"/> – mág s Magickou střelou a manou, bez běžného útoku
     /// (poškození 0) – počítá se jen střela;</item>
-    /// <item><see cref="PoorMage"/> – mág s manou jen na jednu střelu (test „bez many“).</item>
+    /// <item><see cref="PoorMage"/> – mág, který na střelu nikdy nemá dost many (test „bez many“).</item>
     /// </list>
     /// </remarks>
     public static class CombatWorld
@@ -81,7 +81,7 @@ namespace Rts.Sim.Tests.Support
         /// <summary>Mág: mana 100, doplňování ½ za krok, Magická střela, bez běžného útoku.</summary>
         public const string Mage = "elves_test_mage";
 
-        /// <summary>Mág bez doplňování many: mana 30 = přesně jedna střela.</summary>
+        /// <summary>Mág bez doplňování many: maximum 30 = cena jedné střely, ale vzniká s 15 (50 %) – nikdy nesešle.</summary>
         public const string PoorMage = "elves_test_poor_mage";
 
         /// <summary>Životy terčů s vyhnutím – vydrží stovky úderů (statistika vyhnutí).</summary>

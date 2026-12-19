@@ -47,15 +47,17 @@ namespace Rts.Sim.GameWorld
         private readonly int[] auraProgress;
 
         /// <summary>
-        /// Vytvoří komponentu jednotky typu <paramref name="type"/> s plnými životy
-        /// a plnou manou, se všemi schopnostmi připravenými. Volá jen <see cref="World"/>.
+        /// Vytvoří komponentu jednotky typu <paramref name="type"/> s plnými životy,
+        /// počáteční manou <paramref name="startingMana"/> a se všemi schopnostmi
+        /// připravenými. Volá jen <see cref="World"/>.
         /// </summary>
         /// <param name="type">Typ jednotky.</param>
         /// <param name="auraCount">Počet druhů aur na mapě (<see cref="Map.AuraAbilities"/>).</param>
-        internal Combatant(UnitDef type, int auraCount)
+        /// <param name="startingMana">Počáteční mana (<see cref="CombatRules.StartingMana"/>, rozhodnuto 12/2026: 50 % zaokrouhleno dolů).</param>
+        internal Combatant(UnitDef type, int auraCount, int startingMana)
         {
             Hp = Fix.FromInt(type.MaxHp);
-            Mana = Fix.FromInt(type.MaxMana);
+            Mana = Fix.FromInt(startingMana);
             abilityCooldowns = new int[type.AbilityDefs.Count];
             auraProgress = new int[auraCount];
             PendingAbility = NoAbility;
@@ -286,7 +288,8 @@ namespace Rts.Sim.GameWorld
         internal static Combatant ReadFrom(BinaryReader reader, Map map, UnitDef type)
         {
             int maxHp = type.MaxHp;
-            var combatant = new Combatant(type, map.AuraAbilities.Count)
+            // Mana se přepíše hodnotou ze snapshotu – počáteční hodnota tu nehraje roli.
+            var combatant = new Combatant(type, map.AuraAbilities.Count, 0)
             {
                 Hp = Fix.FromRaw(reader.ReadInt64()),
             };
