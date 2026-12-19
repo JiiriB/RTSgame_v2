@@ -658,11 +658,18 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   zpozorování** (bod na trase, kde jednotka cíl našla), ne od celé trasy:
   jednotka smí od něj odejít nejvýš `chase.attack_move_distance_tiles`
   (8, v `combat.json`). Za limitem cíl pustí a pokračuje k cíli rozkazu.
-- (k potvrzení) Limit hlídá **jednotku**, ne cíl (u automatického útoku
-  z 5.1 se měří cíl od hlídaného místa): cíl se hledá v celém dohledu,
-  jinak by nepřítel na hranici dohledu nešel napadnout vůbec. Puštěný cíl
-  si jednotka pamatuje (`IgnoredTarget`) a do konce rozkazu ho přeskakuje,
-  pokud sám neútočí na její tým – bez toho by mezi trasou a cílem kmitala.
+- (potvrzeno 12/2026) **Limit hlídá jednotku, ne cíl** (u automatického útoku
+  z 5.1 se měří cíl od hlídaného místa): cíl se hledá v celém dohledu
+  a hlídá se, jak daleko se jednotka odchýlí od trasy. S limitem na cíl
+  by nepřítel 8–10 dlaždic od trasy zůstal bez povšimnutí a střelci by
+  prakticky nepronásledovali.
+- (potvrzeno 12/2026) **Puštěný cíl se do konce rozkazu přeskakuje**
+  (`IgnoredTarget`, do příchodu do cíle nebo nového příkazu), **pokud sám
+  neútočí na náš tým** – pak ho jednotka napadne znovu (brání se). Bez
+  paměti by si jednotka cíl hned znovu vybrala s novým místem zpozorování
+  a limit by se po kouscích obešel. Přijatá omezení: nepřítel, který útočí
+  a utíká (kiting), může jednotku odtahovat od trasy po skocích po 8
+  dlaždicích; jednotka si pamatuje jen poslední puštěný cíl.
 - (potvrzeno 12/2026, PROVIZORNÍ) **Výběr cíle – stejný pro útok za pohybu
   i automatický útok z 5.1** (nahrazuje „nejbližší jednotka, pak budova“):
   1) nepřátelé, kteří útočí na jednotku nebo budovu našeho týmu,

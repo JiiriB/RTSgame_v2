@@ -746,7 +746,7 @@ commit d82a8d7 (kód), 665 testů zelených.
   a jednotka bez útoku jen jde (po úpravě 11 testů),
   determinismus 1 200 kroků, uložení uprostřed boje.
 - HUD (klávesa, kurzor) přesunuto do úkolu 6.2.
-- K potvrzení (CLAUDE.md): limit hlídá jednotku a puštěný cíl se přeskakuje.
+- Všechna rozhodnutí úkolu 5.3 potvrzena 12/2026.
 - Rozhodnuto 12/2026: stavitel při útoku za pohybu útočí jako ostatní jednotky,
   jednotky bez útoku jen jdou.
 
