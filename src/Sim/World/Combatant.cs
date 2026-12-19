@@ -165,6 +165,42 @@ namespace Rts.Sim.GameWorld
         /// <summary>True, pokud jednotka právě na něco útočí.</summary>
         public bool HasTarget => Mode != AttackMode.None;
 
+        /// <summary>
+        /// True, pokud jednotka plní rozkaz útoku za pohybu (úkol 5.3): jde k
+        /// <see cref="AttackMoveGoal"/> a cestou napadá nepřátele. Rozkaz trvá, dokud
+        /// jednotka nedojde (nezastaví bez cíle), nebo nedostane jiný příkaz.
+        /// </summary>
+        public bool HasAttackMove { get; private set; }
+
+        /// <summary>Cílový bod útoku za pohybu (bod z příkazu), nebo nula bez <see cref="HasAttackMove"/>.</summary>
+        public FixVec2 AttackMoveGoal { get; private set; }
+
+        /// <summary>
+        /// Cíl, který jednotka při útoku za pohybu pustila kvůli limitu pronásledování,
+        /// nebo <see cref="EntityId.None"/>. Do konce rozkazu ho při výběru cíle přeskakuje
+        /// (pokud sám neútočí na její tým) – jinak by se za ním hned znovu rozběhla
+        /// a „kmitala“ mezi trasou a cílem.
+        /// </summary>
+        public EntityId IgnoredTarget { get; private set; }
+
+        /// <summary>Zapamatuje si cíl puštěný kvůli limitu pronásledování (útok za pohybu).</summary>
+        internal void IgnoreTarget(EntityId targetId) => IgnoredTarget = targetId;
+
+        /// <summary>Začne útok za pohybu k bodu <paramref name="goal"/>.</summary>
+        internal void SetAttackMove(FixVec2 goal)
+        {
+            HasAttackMove = true;
+            AttackMoveGoal = goal;
+        }
+
+        /// <summary>Ukončí útok za pohybu (jednotka došla, nebo dostala jiný příkaz).</summary>
+        internal void ClearAttackMove()
+        {
+            HasAttackMove = false;
+            AttackMoveGoal = FixVec2.Zero;
+            IgnoredTarget = EntityId.None;
+        }
+
         /// <summary>Začne útočit na <paramref name="targetId"/> z důvodu <paramref name="mode"/>.</summary>
         internal void SetTarget(AttackMode mode, EntityId targetId, FixVec2 targetPosition)
         {
@@ -217,6 +253,7 @@ namespace Rts.Sim.GameWorld
         {
             ClearTarget();
             ClearGuard();
+            ClearAttackMove();
         }
 
         /// <summary>Přidá data komponenty do hashe (pořadí jako ve <see cref="WriteTo"/>).</summary>
@@ -233,6 +270,9 @@ namespace Rts.Sim.GameWorld
             hasher.Add(Guard);
             hasher.Add(Mana);
             hasher.Add(PendingAbility);
+            hasher.Add(HasAttackMove);
+            hasher.Add(AttackMoveGoal);
+            hasher.Add(IgnoredTarget);
             hasher.Add(abilityCooldowns.Length);
             foreach (int cooldown in abilityCooldowns)
             {
@@ -263,6 +303,10 @@ namespace Rts.Sim.GameWorld
             writer.Write(Guard.Y.Raw);
             writer.Write(Mana.Raw);
             writer.Write(PendingAbility);
+            writer.Write(HasAttackMove);
+            writer.Write(AttackMoveGoal.X.Raw);
+            writer.Write(AttackMoveGoal.Y.Raw);
+            writer.Write(IgnoredTarget.Value);
             writer.Write(abilityCooldowns.Length);
             foreach (int cooldown in abilityCooldowns)
             {
@@ -304,6 +348,9 @@ namespace Rts.Sim.GameWorld
             var guard = new FixVec2(Fix.FromRaw(reader.ReadInt64()), Fix.FromRaw(reader.ReadInt64()));
             combatant.Mana = Fix.FromRaw(reader.ReadInt64());
             int pending = reader.ReadInt32();
+            bool hasAttackMove = reader.ReadBoolean();
+            var attackMoveGoal = new FixVec2(Fix.FromRaw(reader.ReadInt64()), Fix.FromRaw(reader.ReadInt64()));
+            var ignored = new EntityId(reader.ReadInt32());
             ReadCounters(reader, combatant.abilityCooldowns, i => Data.DataLimits.MaxDurationTicks);
             ReadCounters(reader, combatant.auraProgress, i => AuraInterval(map.AuraAbilities[i]) - 1);
 
@@ -313,7 +360,9 @@ namespace Rts.Sim.GameWorld
             bool valid = combatant.Hp > Fix.Zero && combatant.Hp <= Fix.FromInt(maxHp)
                 && combatant.Mana >= Fix.Zero && combatant.Mana <= Fix.FromInt(type.MaxMana)
                 && validAbility
-                && mode <= AttackMode.Ability
+                && mode <= AttackMode.AttackMove
+                && (hasAttackMove ? map.IsInside(attackMoveGoal) : attackMoveGoal == FixVec2.Zero && ignored == EntityId.None)
+                && (mode != AttackMode.AttackMove || (hasAttackMove && hasGuard))
                 && combatant.CooldownLeft >= 0 && combatant.CooldownLeft <= Data.DataLimits.MaxDurationTicks
                 && nextChase >= 0
                 && (mode == AttackMode.None
@@ -335,6 +384,9 @@ namespace Rts.Sim.GameWorld
             combatant.HasGuard = hasGuard;
             combatant.Guard = guard;
             combatant.PendingAbility = pending;
+            combatant.HasAttackMove = hasAttackMove;
+            combatant.AttackMoveGoal = attackMoveGoal;
+            combatant.IgnoredTarget = ignored;
             return combatant;
         }
 

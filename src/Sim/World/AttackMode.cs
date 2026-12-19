@@ -30,5 +30,14 @@ namespace Rts.Sim.GameWorld
         /// cíl, seslání se zruší (PROVIZORNÍ).
         /// </summary>
         Ability = 3,
+
+        /// <summary>
+        /// Útok během útoku za pohybu (úkol 5.3, <see cref="Commands.AttackMoveCommand"/>):
+        /// jednotka cíl zpozorovala cestou. Pronásleduje ho jen do
+        /// <see cref="Data.CombatRules.AttackMoveChaseDistance"/> od místa zpozorování
+        /// (<see cref="Combatant.Guard"/>). Po zničení či ztrátě cíle zkusí další v limitu,
+        /// jinak pokračuje k cíli rozkazu (<see cref="Combatant.AttackMoveGoal"/>).
+        /// </summary>
+        AttackMove = 4,
     }
 }

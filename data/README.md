@@ -53,6 +53,7 @@ Pořadí v seznamu = pořadí zobrazení v HUD.
 | `construction_start_hp_percent` | úkol 5.1: životy budovy v okamžiku, kdy stavba zablokuje plochu (% z `max_hp`); dál rostou s průběhem stavby |
 | `starting_mana_percent` | úkol 5.2: mana nové jednotky v % z `max_mana` (0–100), zaokrouhleno dolů na celé číslo; výchozí 50 |
 | `chase.auto_distance_tiles` | úkol 5.1 (PROVIZORNÍ): jak daleko od hlídaného místa smí jednotka pronásledovat automaticky nalezený cíl |
+| `chase.attack_move_distance_tiles` | úkol 5.3 (PROVIZORNÍ, nepovinné, výchozí 8): jak daleko smí jednotka při útoku za pohybu odejít od místa, kde nepřítele zpozorovala; pak cíl pustí a pokračuje k cíli rozkazu |
 | `chase.repath_interval_ticks` | úkol 5.1: nejkratší odstup (v krocích) mezi přeplánováním cesty za pohyblivým cílem |
 | `attack_types`, `armor_types` | seznamy `{ "id", "name" }` |
 | `multipliers_percent` | `{ útok: { brnění: procenta } }`, musí být **úplná** |

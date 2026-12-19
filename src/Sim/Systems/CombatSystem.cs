@@ -11,8 +11,9 @@ namespace Rts.Sim.Systems
     /// Souboj (úkol 5.1): regenerace, automatické vyhledání cíle, pronásledování,
     /// útok s cooldownem, poškození podle tabulky útok × brnění, smrt jednotky
     /// a zničení budovy. Od úkolu 5.2 i schopnosti: mana, cooldowny, aury,
-    /// vyhnutí a seslání aktivní schopnosti (<see cref="AbilityEffects"/>).
-    /// Běží hned po pohybu.
+    /// vyhnutí a seslání aktivní schopnosti (<see cref="AbilityEffects"/>). Od úkolu 5.3
+    /// útok za pohybu: jednotka s tímto rozkazem hledá cíl i za chůze a po boji
+    /// pokračuje k cíli rozkazu. Běží hned po pohybu.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -26,7 +27,8 @@ namespace Rts.Sim.Systems
     ///    a udeří (když jí doběhl cooldown; na jednotku s vyhnutím se hází), nebo
     ///    sešle čekající schopnost; jinak se zařadí k pronásledování;
     /// 4) cesty za cíli – po skupinách se stejným cílem (jeden flow field pro celou
-    ///    skupinu místo stovek A*);
+    ///    skupinu místo stovek A*); 4b) návrat k cíli útoku za pohybu – také
+    ///    po skupinách (hráč, cílový bod);
     /// 5) smrt: jednotky s životy ≤ 0 zmizí, budovy s životy ≤ 0 se zničí.
     /// </para>
     /// <para>
@@ -97,20 +99,28 @@ namespace Rts.Sim.Systems
 
             // 3) Jednotky. Klíč skupiny pronásledování: (cíl, vlastník) – jeden rozkaz
             // smí mít jen jednotky jednoho hráče (hledání cesty plánuje podle znalosti týmu).
-            var chases = new SortedDictionary<long, List<Entity>>();
+            var batches = new PathBatches();
             for (int i = 0; i < entities.Count; i++)
             {
                 Entity entity = entities[i];
                 if (entity.Combatant != null)
                 {
-                    StepUnit(world, entity, entity.Combatant, chases);
+                    StepUnit(world, entity, entity.Combatant, batches);
                 }
             }
 
             // 4) Cesty za cíli.
-            foreach (KeyValuePair<long, List<Entity>> chase in chases)
+            foreach (KeyValuePair<long, List<Entity>> chase in batches.Chases)
             {
                 IssueChase(world, chase.Value);
+            }
+
+            // 4b) Návrat k cíli útoku za pohybu (úkol 5.3): kdo v tomto kroku dobojoval,
+            // pokračuje k bodu z příkazu. Jednotky jednoho hráče se stejným cílem dostanou
+            // jednu společnou cestu (jeden flow field) – stejně jako pronásledování.
+            foreach (KeyValuePair<(int Owner, long X, long Y), List<Entity>> resume in batches.Resumes)
+            {
+                MoveOrderPlanner.Issue(world, resume.Value, resume.Value[0].Combatant!.AttackMoveGoal);
             }
 
             // 5) Smrt.
@@ -241,8 +251,9 @@ namespace Rts.Sim.Systems
         }
 
         /// <summary>Souboj jedné jednotky (fáze 3).</summary>
-        private static void StepUnit(World world, Entity entity, Combatant combatant, SortedDictionary<long, List<Entity>> chases)
+        private static void StepUnit(World world, Entity entity, Combatant combatant, PathBatches batches)
         {
+            SortedDictionary<long, List<Entity>> chases = batches.Chases;
             UnitDef type = entity.UnitType!;
 
             // Jednotka zasažená smrtelně v tomto kroku ještě udeří (současnost útoků –
@@ -258,20 +269,34 @@ namespace Rts.Sim.Systems
                     combatant.ClearGuard();
                 }
 
+                // Útok za pohybu končí, když jednotka stojí a s nikým nebojuje – došla
+                // do cíle (nebo rozkaz pohybu vzdala). Dál je to obyčejná stojící jednotka.
+                if (combatant.HasAttackMove && !entity.HasMoveTarget)
+                {
+                    combatant.ClearAttackMove();
+                }
+
                 if (!CanAutoAcquire(entity, combatant))
                 {
                     return;
                 }
 
-                // Hlídané místo = stanoviště (jednotka právě uhýbá spojenci), jinak kde stojí.
-                FixVec2 guard = entity.HasHome ? entity.Home : entity.Position;
-                if (!TargetSearch.TryFind(world, entity, guard, out EntityId found, out FixVec2 foundPosition))
+                // Útok za pohybu: hlídané místo = místo zpozorování (bod na trase, rozhodnuto
+                // 12/2026); cíl se hledá v celém dohledu a limit hlídá, jak daleko jednotka
+                // od tohoto místa odejde (IsWithinLeash). Stojící jednotka: hlídané místo =
+                // stanoviště (jednotka právě uhýbá spojenci), jinak kde stojí; cíl musí být
+                // v limitu od něj už při výběru (úkol 5.1, ochrana proti kmitání).
+                bool attackMove = combatant.HasAttackMove;
+                FixVec2 guard = attackMove ? entity.Position : entity.HasHome ? entity.Home : entity.Position;
+                Fix? leash = attackMove ? null : world.Map.Combat.AutoChaseDistance;
+                EntityId ignored = attackMove ? combatant.IgnoredTarget : EntityId.None;
+                if (!TargetSearch.TryFind(world, entity, guard, leash, ignored, out EntityId found, out FixVec2 foundPosition))
                 {
                     return;
                 }
 
                 combatant.SetGuard(guard);
-                combatant.SetTarget(AttackMode.Auto, found, foundPosition);
+                combatant.SetTarget(attackMove ? AttackMode.AttackMove : AttackMode.Auto, found, foundPosition);
             }
 
             TargetStatus status = Resolve(world, entity, combatant, out Entity? targetUnit, out Building? targetBuilding, out KnownObject? knownBuilding);
@@ -279,18 +304,26 @@ namespace Rts.Sim.Systems
             {
                 if (!dying)
                 {
-                    OnTargetLost(world, entity, combatant, status);
+                    OnTargetLost(world, entity, combatant, status, batches);
                 }
 
                 return;
             }
 
             // Automatický útok: cíl utekl za limit od hlídaného místa → nechat ho být.
-            if (combatant.Mode == AttackMode.Auto && !IsWithinLeash(world, combatant, targetUnit, knownBuilding))
+            // Útok za pohybu: jednotka by odešla za limit od místa zpozorování → cíl pustit
+            // a do konce rozkazu ho přeskakovat (pokud sám neútočí na náš tým).
+            if ((combatant.Mode == AttackMode.Auto || combatant.Mode == AttackMode.AttackMove)
+                && !IsWithinLeash(world, entity, combatant, targetUnit, knownBuilding))
             {
                 if (!dying)
                 {
-                    OnTargetLost(world, entity, combatant, TargetStatus.Gone);
+                    if (combatant.Mode == AttackMode.AttackMove)
+                    {
+                        combatant.IgnoreTarget(combatant.TargetId);
+                    }
+
+                    OnTargetLost(world, entity, combatant, TargetStatus.Gone, batches);
                 }
 
                 return;
@@ -358,18 +391,21 @@ namespace Rts.Sim.Systems
         }
 
         /// <summary>
-        /// Smí si jednotka sama najít cíl? Jen stojící bojová jednotka bez úkolu:
-        /// stavitelé útočí jen na příkaz (rozhodnuto 12/2026), jdoucí jednotka nikdy
-        /// (pravidlo 4.5a – pohyb bez útoku; útok za pohybu je úkol 5.3).
+        /// Smí si jednotka sama najít cíl? Bojová jednotka bez cíle, která stojí, nebo
+        /// jde s rozkazem útoku za pohybu (úkol 5.3). Jdoucí jednotka s obyčejným rozkazem
+        /// pohybu nikdy (pravidlo 4.5a – pohyb bez útoku). Stavitelé útočí jen na příkaz
+        /// (rozhodnuto 12/2026) – při útoku za pohybu jen jdou.
         /// </summary>
         private static bool CanAutoAcquire(Entity entity, Combatant combatant)
         {
             UnitDef type = entity.UnitType!;
             return combatant.Mode == AttackMode.None
-                && !entity.HasMoveTarget
+                && (!entity.HasMoveTarget || combatant.HasAttackMove)
                 && type.Role != UnitRole.Builder
                 && type.Damage > 0;
         }
+
+
 
         /// <summary>
         /// Ověří cíl jednotky. Jednotka-cíl: existuje, žije, je nepřítel, smí se na ni
@@ -434,9 +470,24 @@ namespace Rts.Sim.Systems
             return TargetStatus.Valid;
         }
 
-        /// <summary>Je cíl automatického útoku nejvýš <see cref="CombatRules.AutoChaseDistance"/> od hlídaného místa?</summary>
-        private static bool IsWithinLeash(World world, Combatant combatant, Entity? targetUnit, KnownObject? knownBuilding)
+        /// <summary>
+        /// Platí limit pronásledování?
+        /// <list type="bullet">
+        /// <item>Automatický útok: CÍL je nejvýš <see cref="CombatRules.AutoChaseDistance"/>
+        /// od hlídaného místa (jednotka brání své místo).</item>
+        /// <item>Útok za pohybu (úkol 5.3): JEDNOTKA je nejvýš
+        /// <see cref="CombatRules.AttackMoveChaseDistance"/> od místa zpozorování – limit
+        /// hlídá, jak daleko se odchýlí od trasy. Kdyby se měřil cíl, nepřítel na hranici
+        /// dohledu (dál než limit) by nešel napadnout vůbec.</item>
+        /// </list>
+        /// </summary>
+        private static bool IsWithinLeash(World world, Entity entity, Combatant combatant, Entity? targetUnit, KnownObject? knownBuilding)
         {
+            if (combatant.Mode == AttackMode.AttackMove)
+            {
+                return CombatGeometry.IsWithin(combatant.Guard, entity.Position, world.Map.Combat.AttackMoveChaseDistance);
+            }
+
             Fix leash = world.Map.Combat.AutoChaseDistance;
             if (targetUnit != null)
             {
@@ -452,8 +503,12 @@ namespace Rts.Sim.Systems
         /// Na příkaz hráče: cíl v mlze → dojde na místo, kde ho tým viděl naposledy
         /// (PROVIZORNÍ), mrtvý → zastaví a pak si jako stojící jednotka sám najde další.
         /// Automatický útok: zkusí jiný cíl v limitu od hlídaného místa, jinak se tam vrátí.
+        /// Útok za pohybu (úkol 5.3): pokračuje k cíli rozkazu – i když cíl jen zmizel
+        /// v mlze (zadání: „po zničení cíle nebo jeho ztrátě z dohledu pokračuje
+        /// k původnímu cíli“). Další nepřítel v dohledu si ho za chůze najde sám
+        /// (od příštího kroku, s novým místem zpozorování).
         /// </summary>
-        private static void OnTargetLost(World world, Entity entity, Combatant combatant, TargetStatus status)
+        private static void OnTargetLost(World world, Entity entity, Combatant combatant, TargetStatus status, PathBatches batches)
         {
             AttackMode mode = combatant.Mode;
             FixVec2 lastSeen = combatant.TargetLastSeen;
@@ -488,7 +543,15 @@ namespace Rts.Sim.Systems
                 return;
             }
 
-            if (TargetSearch.TryFind(world, entity, combatant.Guard, out EntityId next, out FixVec2 nextPosition))
+            if (mode == AttackMode.AttackMove)
+            {
+                // Pokračovat k cíli rozkazu: cestu vydá fáze 4b pro všechny najednou.
+                combatant.ClearGuard();
+                batches.AddResume(entity);
+                return;
+            }
+
+            if (TargetSearch.TryFind(world, entity, combatant.Guard, world.Map.Combat.AutoChaseDistance, EntityId.None, out EntityId next, out FixVec2 nextPosition))
             {
                 combatant.SetTarget(AttackMode.Auto, next, nextPosition);
                 return;
@@ -501,6 +564,36 @@ namespace Rts.Sim.Systems
             else if (entity.HasMoveTarget)
             {
                 entity.Stop();
+            }
+        }
+
+        /// <summary>
+        /// Cesty k vydání na konci fáze 3, sesbírané po skupinách: pronásledování
+        /// (klíč = cíl a vlastník) a návrat k cíli útoku za pohybu (klíč = vlastník
+        /// a cílový bod). DETERMINISMUS: <see cref="SortedDictionary{TKey, TValue}"/>
+        /// prochází klíče seřazené (n-tice se porovnávají po složkách) a jednotky
+        /// v seznamech jsou v pořadí ID, protože se přidávají v pořadí zpracování.
+        /// </summary>
+        private sealed class PathBatches
+        {
+            /// <summary>Skupiny pronásledování.</summary>
+            public SortedDictionary<long, List<Entity>> Chases { get; } = new SortedDictionary<long, List<Entity>>();
+
+            /// <summary>Skupiny návratu k cíli útoku za pohybu.</summary>
+            public SortedDictionary<(int Owner, long X, long Y), List<Entity>> Resumes { get; } = new SortedDictionary<(int Owner, long X, long Y), List<Entity>>();
+
+            /// <summary>Zařadí jednotku k návratu k jejímu cíli útoku za pohybu.</summary>
+            public void AddResume(Entity entity)
+            {
+                FixVec2 goal = entity.Combatant!.AttackMoveGoal;
+                var key = (entity.OwnerId, goal.X.Raw, goal.Y.Raw);
+                if (!Resumes.TryGetValue(key, out List<Entity>? group))
+                {
+                    group = new List<Entity>();
+                    Resumes.Add(key, group);
+                }
+
+                group.Add(entity);
             }
         }
 

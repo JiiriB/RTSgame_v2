@@ -120,12 +120,21 @@ namespace Rts.Sim.Tests.Support
         /// <summary>Jako <see cref="Create"/>, ale s volbou startovních surovin (<c>low</c> / <c>normal</c> / <c>high</c>).</summary>
         public static Simulation CreateWith(string startingResources, ulong seed, params int[] teams)
         {
+            return CreateOnTerrain((x, y) => '.', startingResources, seed, teams);
+        }
+
+        /// <summary>
+        /// Zápas na mapě 128 × 128 s terénem podle <paramref name="terrain"/> (znak dlaždice,
+        /// např. <c>'#'</c> = skála) – pro chodby a zdi (úkol 5.3).
+        /// </summary>
+        public static Simulation CreateOnTerrain(Func<int, int, char> terrain, string startingResources, ulong seed, params int[] teams)
+        {
             if (teams.Length == 0)
             {
                 teams = new[] { 0, 1 };
             }
 
-            var map = new MapTextBuilder(Size, Size);
+            var map = new MapTextBuilder(Size, Size) { Terrain = terrain };
             map.Starts.Clear();
             for (int player = 0; player < teams.Length; player++)
             {
@@ -176,6 +185,32 @@ namespace Rts.Sim.Tests.Support
             }
 
             simulation.Order(tick => new AttackCommand(player, tick, ids, target));
+        }
+
+        /// <summary>Příkaz k útoku za pohybu jednotek na dlaždici [x, y] v aktuálním kroku (úkol 5.3).</summary>
+        public static void AttackMove(this Simulation simulation, int player, int x, int y, params Entity[] units)
+        {
+            EntityId[] ids = Ids(units);
+            simulation.Order(tick => new AttackMoveCommand(player, tick, ids, new TileCoord(x, y).Center));
+        }
+
+        /// <summary>Příkaz k pohybu jednotek na dlaždici [x, y] v aktuálním kroku.</summary>
+        public static void MoveTo(this Simulation simulation, int player, int x, int y, params Entity[] units)
+        {
+            EntityId[] ids = Ids(units);
+            simulation.Order(tick => new MoveCommand(player, tick, ids, new TileCoord(x, y).Center));
+        }
+
+        /// <summary>ID jednotek v pořadí pole.</summary>
+        public static EntityId[] Ids(params Entity[] units)
+        {
+            var ids = new EntityId[units.Length];
+            for (int i = 0; i < units.Length; i++)
+            {
+                ids[i] = units[i].Id;
+            }
+
+            return ids;
         }
 
         /// <summary>Příkaz k seslání schopnosti v aktuálním kroku.</summary>

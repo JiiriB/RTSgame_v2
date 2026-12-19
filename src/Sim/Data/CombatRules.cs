@@ -27,6 +27,9 @@ namespace Rts.Sim.Data
         /// <summary>Výchozí <c>chase.auto_distance_tiles</c> (PROVIZORNÍ).</summary>
         private const int DefaultAutoChaseTiles = 8;
 
+        /// <summary>Výchozí <c>chase.attack_move_distance_tiles</c> (PROVIZORNÍ, úkol 5.3).</summary>
+        private const int DefaultAttackMoveChaseTiles = 8;
+
         /// <summary>Výchozí <c>chase.repath_interval_ticks</c> (1 s).</summary>
         private const int DefaultRepathIntervalTicks = 10;
 
@@ -87,6 +90,15 @@ namespace Rts.Sim.Data
         /// Dál ho nepronásleduje a vrátí se. Cíl z příkazu hráče limit nemá.
         /// </summary>
         public Fix AutoChaseDistance { get; private set; } = Fix.FromInt(DefaultAutoChaseTiles);
+
+        /// <summary>
+        /// PROVIZORNÍ (<c>chase.attack_move_distance_tiles</c>, úkol 5.3): jak daleko smí
+        /// jednotka při útoku za pohybu odejít od místa, kde nepřítele zpozorovala (bod
+        /// na trase), když ho pronásleduje. Za limitem cíl pustí a pokračuje k cíli rozkazu –
+        /// skupina tak kvůli každému nepříteli neopustí hlavní cíl (rozhodnuto 12/2026:
+        /// měří se od místa zpozorování, ne od celé trasy).
+        /// </summary>
+        public Fix AttackMoveChaseDistance { get; private set; } = Fix.FromInt(DefaultAttackMoveChaseTiles);
 
         /// <summary>
         /// Nejkratší odstup (v krocích) mezi dvěma přeplánováními cesty za cílem,
@@ -158,11 +170,16 @@ namespace Rts.Sim.Data
                 ? reader.ReadInt("starting_mana_percent", 0, PercentBase)
                 : DefaultStartingManaPercent;
             Fix autoChase = Fix.FromInt(DefaultAutoChaseTiles);
+            Fix attackMoveChase = Fix.FromInt(DefaultAttackMoveChaseTiles);
             int repathInterval = DefaultRepathIntervalTicks;
             JsonObjectReader? chase = reader.ReadObject("chase");
             if (chase != null)
             {
                 autoChase = chase.ReadFix("auto_distance_tiles", Fix.Zero, Fix.FromInt(MaxChaseTiles));
+                if (chase.Has("attack_move_distance_tiles"))
+                {
+                    attackMoveChase = chase.ReadFix("attack_move_distance_tiles", Fix.Zero, Fix.FromInt(MaxChaseTiles));
+                }
                 repathInterval = chase.ReadInt("repath_interval_ticks", 1, MaxRepathIntervalTicks);
                 chase.EnsureNoUnknownKeys();
             }
@@ -216,6 +233,7 @@ namespace Rts.Sim.Data
                 ConstructionStartHpPercent = startHpPercent,
                 StartingManaPercent = startManaPercent,
                 AutoChaseDistance = autoChase,
+                AttackMoveChaseDistance = attackMoveChase,
                 RepathIntervalTicks = repathInterval,
             };
         }
