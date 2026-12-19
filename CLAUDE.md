@@ -548,7 +548,7 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
 - Tři testovací schopnosti (Aura léčení, Vyhnutí, Magická střela) mají jen
   testovací jednotky v testovacích datech; skutečné jednotky ras zatím žádné
   schopnosti ani manu nemají (rozhodne vývojář).
-- (k potvrzení) **Simulace zatím umí jen tři kombinace:** `active` + jeden
+- (potvrzeno 12/2026, PROVIZORNÍ) **Simulace zatím umí jen tři kombinace:** `active` + jeden
   efekt `damage` na jeden cíl, `aura` + jeden efekt `heal` s `interval`,
   `passive` + jeden efekt `evade`. Ostatní (buff, debuff, vyvolání, plošný
   `radius`, víc efektů) validace dat **odmítne** – schopnost, která by ve hře
