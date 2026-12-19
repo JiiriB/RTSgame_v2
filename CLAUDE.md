@@ -570,14 +570,14 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   když zbývá jeden tým (`World.IsMatchOver`, `World.WinningTeam`; hlášky
   `PlayerDefeated`, `MatchWon`, `MatchLost`). Hráči, kteří budovu nikdy
   neměli (testy pohybu), neprohrávají.
-- (k potvrzení) **Dostřel se měří od okraje k okraji:** vzdálenost středů
+- (potvrzeno 12/2026) **Dostřel se měří od okraje k okraji:** vzdálenost středů
   minus kolizní poloměry obou jednotek; u budovy k nejbližšímu bodu jejího
   obdélníku. `attack_range` nesmí být větší než `sight_range` (validace dat).
-- (k potvrzení) **Útoky v jednom kroku jsou současné:** mrtvé jednotky
+- (potvrzeno 12/2026) **Útoky v jednom kroku jsou současné:** mrtvé jednotky
   se odstraní až na konci souboje, jednotka zabitá v tomtéž kroku ještě
   udeří (dvě jednotky se mohou zabít navzájem). Pořadí podle `EntityId`
   by jinak zvýhodňovalo starší jednotky.
-- (k potvrzení, PROVIZORNÍ) **Cíl zmizí v mlze:** jednotka s rozkazem útoku
+- (potvrzeno 12/2026, PROVIZORNÍ) **Cíl zmizí v mlze:** jednotka s rozkazem útoku
   dojde na místo, kde tým cíl naposledy viděl, a zastaví. Na jednotku
   se útočí, jen když ji tým vidí; na budovu podle znalosti týmu.
 - **Letec** = jednotka, jejíž způsob pohybu nepoužívá hledání cesty

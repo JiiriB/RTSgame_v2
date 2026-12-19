@@ -585,18 +585,105 @@ včetně výjimek `can_target_air` / `can_target_ground`. Pro testy přidej
 dočasné testovací jednotky (letecká zblízka, letecká na dálku) jen
 do testovacích dat. Testy pro všechny čtyři řádky tabulky.*
 
-Výsledek (12/2026): hotovo podle CLAUDE.md („Rozhodnutí úkolu 5.1“).
-Testy `CombatTests`, `CombatMatchTests`, `CombatDataTests` (tabulka cílů,
-determinismus bitvy 1 200 kroků, uložení hry uprostřed boje). Testovací
-jednotky jsou jen v `CombatWorld` (testy). Měření `tools/Benchmark combat`:
-krok 8 × 200 medián ~9 ms; špičky pohybu ve velkém davu (až ~90 ms) zůstávají
-k řešení.
+Výsledek (12/2026): hotovo podle CLAUDE.md („Rozhodnutí úkolu 5.1“),
+commity f9fdf1e (kód) a 1abc242 (dokumentace), 629 testů zelených.
+- Pořadí v kroku: Pohyb → Souboj → Těžba → Stavba → Výroba → Pravidla
+  zápasu → Viditelnost. Viditelnost se navíc slaďuje i na začátku kroku
+  (oprava desyncu po načtení – razítka dohledu jsou odvozená data).
+- Souboj má tři fáze: regenerace a cooldowny → údery / přiblížení
+  (v pořadí EntityId) → odstranění mrtvých. Útoky v jednom kroku jsou
+  současné (test `MutualKill_InTheSameTick_BothDie`).
+- Kdo smí útočit na koho: jediná funkce `TargetRules` pro automatický
+  útok i `AttackCommand`; `can_target_air` / `can_target_ground` jsou
+  `bool?` (null = pravidlo, hodnota = výjimka).
+- Hledání cíle přes prostorovou mřížku, nejbližší cíl, shoda → nižší
+  EntityId. Automatický útok vybírá nepřítele jen do 8 dlaždic
+  od hlídaného místa (`chase.auto_distance_tiles` v combat.json).
+- Životy budov jsou odvozené: ukládá se jen utržené poškození.
+- Prohra se týká jen hráčů, kteří někdy měli budovu.
+- Ve 4 starších testech nahrazeni nepřátelští bojovníci pasivními
+  jednotkami (`TestUnits.CreatePassiveUnit`).
+- Testy `CombatTests`, `CombatMatchTests`, `CombatDataTests` (tabulka cílů,
+  determinismus bitvy 1 200 kroků, uložení hry uprostřed boje). Testovací
+  jednotky jsou jen v `CombatWorld` (testy).
+- Výkon (`tools/Benchmark combat`, 8 × 200 na 512×512): souboj pod 0,4 ms,
+  celý krok medián ~9 ms, 99. percentil ~22 ms, jednotlivé špičky až
+  ~90 ms – způsobuje je pohyb v davu 1 600 jednotek, ne souboj.
+  Řeší se v úkolu **7.1**.
+- K potvrzení (CLAUDE.md): dostřel od okraje k okraji + validace
+  `attack_range` ≤ `sight_range`; současné útoky v kroku; cíl zmizí
+  v mlze → jednotka dojde na poslední známé místo a zastaví (PROVIZORNÍ).
 
 **5.2 Schopnosti**
 Zadání: *Implementuj systém schopností podle CLAUDE.md: aktivní, pasivní
 a aury složené z obecných efektů, cooldown a cena, `UseAbilityCommand`.
-Přidej jednu ukázkovou schopnost pro každou rasu (PROVIZORNÍ) a testy.
-Než začneš, zeptej se mě, jaké ukázkové schopnosti chci.*
+Schopnosti jsou v datech (`/data/abilities/`), jednotka je má v poli
+`abilities`. Pro ověření systému vytvoř tyto 3 schopnosti a otestuj je:*
+
+*Schopnost 1 – Aura léčení (aura)*
+- *Jednotka s aurou doplňuje **1 HP za sekundu** každé spřátelené jednotce
+  (vlastní i spojenecké) v okruhu aury. Okruh v datech (PROVIZORNÍ 5 dlaždic).*
+- *Celočíselně: +1 HP každých 10 kroků, nikdy nad `max_hp`; počítadlo
+  aury je součást stavu.*
+- *PROVIZORNÍ: léčí i samotného nositele; budovy neléčí; dvě aury stejného
+  typu se nesčítají (jednotka v dosahu dvou aur dostane jen 1 HP/s);
+  mrtvé jednotky neléčí; aura působí i v mlze (je to vlastnost nositele).*
+
+*Schopnost 2 – Vyhnutí (pasivní)*
+- *Pokaždé, když je na jednotku s touto schopností zaútočeno, je **20%
+  šance, že útok mine** a jednotka neztratí žádné životy.*
+- *Náhoda jen přes `SimRandom` (determinismus), procenta celočíselně
+  (hod 0–99 < 20); pořadí hodů je pevné (podle pořadí útoků v kroku).*
+- *PROVIZORNÍ: platí pro běžné útoky (zblízka i na dálku), ne pro
+  schopnosti (magická střela se vyhnout nedá); minutí se zobrazí jako
+  hláška / efekt „minul“ pro prezentaci.*
+
+*Schopnost 3 – Magická střela (aktivní)*
+- *Jednotka může jednou za čas zaměřit **jednu nepřátelskou jednotku**
+  a vystřelit po ní – způsobí definované poškození (v datech, typ útoku
+  `magic` z combat.json).*
+- *Použít ji lze jen tehdy, když má jednotka **dostatek many** a schopnost
+  je **připravená** (uplynul cooldown); mana se odečte při seslání.*
+- *Cíl musí být nepřítel, kterého tým vidí, a musí na něj jít útočit podle
+  pravidla „Cíle útoku“ (střela je útok na dálku – smí i na letce).*
+- *PROVIZORNÍ: když je cíl mimo dosah, jednotka se k němu přiblíží
+  a sešle, jakmile je v dosahu; střela zasáhne okamžitě (bez letu
+  projektilu, jako ostatní střelci); příkaz bez many / v cooldownu
+  / na neplatný cíl se odmítne s hláškou.*
+
+*Mana (nové):*
+- *Do statistik jednotky přidej `max_mana` a `mana_regen` (za krok,
+  může být 0); jednotky bez magie mají 0. Doplň je do tabulky „Statistiky
+  jednotky“ v CLAUDE.md. Mana je součást stavu (hash, snapshot).*
+- *Schopnost má v datech `mana_cost`, `cooldown` (v krocích) a `range`.*
+
+*Přiřazení k jednotkám: schopnosti 1–3 dej v testech **testovacím
+jednotkám** (jen v testovacích datech). Které jednotky elfů a nemrtvých
+je dostanou ve hře, rozhodne vývojář později.*
+
+*Navázání na souboj z 5.1: hod na vyhnutí patří do fáze úderů
+v `CombatSystem` (útoky v kroku jsou současné, mrtví se odstraní až na
+konci kroku); magická střela ověřuje cíl přes `TargetRules` a dosah měří
+od okraje k okraji jako běžný útok; poškození aury, schopností i úderů
+jde přes stejnou cestu (budovy: přičtení k utrženému poškození).
+Cooldown schopnosti se odpočítává ve fázi „regenerace a cooldowny“.*
+
+*Testy:*
+- *aura: zraněná spřátelená jednotka v dosahu dostane přesně +1 HP
+  za 10 kroků; nad `max_hp` nejde; jednotka mimo dosah a nepřítel
+  nedostanou nic; dvě aury se nesčítají; aura přestane působit,
+  když nositel zemře nebo odejde,*
+- *vyhnutí: na 1 000 útoků s pevným seedem mine 15–25 % (statistická
+  kontrola); stejný seed → přesně stejné minutí v obou simulacích;
+  magická střela se nevyhne; bez schopnosti se nemine nic,*
+- *magická střela: zásah sníží HP o poškození podle tabulky typů útoku
+  a brnění (`magic`); mana se odečte; v cooldownu, bez many, na spojence,
+  na neviděný cíl se příkaz odmítne a nic se neodečte; po uplynutí
+  cooldownu jde seslat znovu; mana se doplňuje podle `mana_regen`;
+  cíl mimo dosah – jednotka se přiblíží a sešle,*
+- *kombinace: aura léčí jednotku, na kterou se útočí; vyhnutí a aura
+  na stejné jednotce fungují zároveň,*
+- *determinismus a uložení během cooldownu a s rozpracovaným léčením.*
 
 **5.3 Útok za pohybu (`AttackMoveCommand`)**
 Kontext: `MoveCommand` nikdy neútočí, ani když jednotky blokuje nepřítel
@@ -775,9 +862,20 @@ proti „jeden flow field“. Vypiš tabulku a navrhni nový práh (případně
 různý pro krátké a dlouhé cesty). Hodnota zůstává v datech.*
 
 **7.1 Zátěžový test**
+Kontext: měření z úkolu 5.1 (`tools/Benchmark combat`, 8 × 200 na 512×512)
+– medián kroku ~9 ms, 99. percentil ~22 ms, ale jednotlivé kroky až ~90 ms.
+Špičky dělá **pohyb v davu 1 600 jednotek** uprostřed mapy (souboj stojí
+pod 0,4 ms). Cíl „krok pod 20 ms“ tedy zatím není splněný v maximu.
 Zadání: *Headless benchmark: 8 hráčů × 200 populace v boji, na mapě
-256×256 i 512×512. Změř průměrnou a maximální délku kroku simulace,
-zvlášť i čas hledání cesty, a najdi úzká místa. Cíl: krok pod 20 ms.*
+256×256 i 512×512 – rozšiř stávající `tools/Benchmark combat`, nepiš nový.
+Změř průměrnou, mediánovou, 99. percentil a maximální délku kroku
+simulace a rozpad času po systémech (hledání cesty, separace / prostorová
+mřížka, kolize s terénem a substepy, souboj, viditelnost). Najdi příčinu
+špiček v davu a navrhni řešení (s dopadem na determinismus a na pravidla
+pohybu – změnu pravidel napřed se mnou probrat). Cíl: **maximum** kroku
+pod 20 ms, ne jen průměr. Pokud se bez změny pravidel nevejde, navrhni
+rozložení výpočtu do více kroků (počítané v jednotkách / dlaždicích,
+ne v čase). Vypiš tabulku před a po.*
 
 **7.2 Replay**
 Zadání: *Ukládání a přehrání replaye (seed + nastavení + Commandy).
