@@ -498,6 +498,7 @@ nikdy jako `1.5` (viz `Fix.FromFraction`).
 | Identita | `id`, `race`, `name`, `role` | např. `elves_archer`, role: `builder` / `melee` / `ranged` |
 | Cena | `cost` (po surovinách), `build_time`, `population` | čas v krocích simulace |
 | Životy | `max_hp`, `hp_regen` | regenerace za krok (může být 0) |
+| Mana | `max_mana`, `mana_regen` | doplňování za krok (může být 0); jednotky bez magie mají 0 |
 | Obrana | `armor`, `armor_type` | typ brnění odkazuje do `combat.json` |
 | Útok | `attack_style`, `damage`, `damage_type`, `attack_range`, `attack_cooldown` | melee / ranged; dosah v dlaždicích, cooldown v krocích |
 | Cíle (volitelné) | `can_target_air`, `can_target_ground` | výjimka z pravidla „Cíle útoku“; bez nich platí pravidlo |
@@ -539,9 +540,56 @@ včetně vodních a hybridních jednotek a všech budov).
 Schopnost je v datech složená z obecných **efektů**
 (poškození, léčení, aura, buff/debuff, vyvolání jednotky).
 Má: `id`, `name`, `description`, `type` (aktivní / pasivní / aura),
-`cooldown`, `cost`, `range`, `effects`.
+`cooldown`, `mana_cost`, `cost`, `range`, `effects`.
 Konkrétní schopnosti ras jsou PROVIZORNÍ – navrhne je vývojář,
 prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
+
+**Rozhodnutí úkolu 5.2 (12/2026):**
+- Tři testovací schopnosti (Aura léčení, Vyhnutí, Magická střela) mají jen
+  testovací jednotky v testovacích datech; skutečné jednotky ras zatím žádné
+  schopnosti ani manu nemají (rozhodne vývojář).
+- (k potvrzení) **Simulace zatím umí jen tři kombinace:** `active` + jeden
+  efekt `damage` na jeden cíl, `aura` + jeden efekt `heal` s `interval`,
+  `passive` + jeden efekt `evade`. Ostatní (buff, debuff, vyvolání, plošný
+  `radius`, víc efektů) validace dat **odmítne** – schopnost, která by ve hře
+  tiše nic nedělala, je horší než chyba při startu. Aura a pasivní schopnost
+  nemají cooldown ani cenu.
+- Nová pole dat: `mana_cost` (schopnost), `interval` (léčení, kroky),
+  efekt `evade` s `chance_percent`. Validace: `mana_cost` ≤ `max_mana`
+  a `range` ≤ `sight_range` jednotky (jako `attack_range`).
+- Mana je `Fix` (jako životy, `mana_regen` může být zlomek), cena celá.
+  (k potvrzení) Jednotka vzniká s **plnou** manou.
+- **Fáze souboje:** regenerace životů a many + odpočet cooldownu útoku
+  i schopností → mřížka → **aury** → údery / seslání (podle `EntityId`)
+  → pronásledování → mrtví. Aura léčí před údery.
+- (k potvrzení) **Počítadlo aury je na příjemci**, jedno na každý druh aury:
+  každý krok v dosahu aspoň jednoho nositele +1, při dosažení `interval`
+  +`amount` HP a od nuly; mimo dosah se vynuluje. Proto se dvě aury stejného
+  druhu nesčítají a první HP přijde 10 kroků po vstupu do aury.
+- (k potvrzení) **Dosah aury** = střed příjemce v kruhu o poloměru `range`
+  kolem středu nositele (jako dohled, ne od okraje k okraji).
+- **Vyhnutí:** hod `SimRandom` 0–99 < šance při každém běžném útoku na
+  jednotku se schopností (i na smrtící; za každý efekt `evade` jeden hod,
+  aby počet hodů nezávisel na výsledku). Bez schopnosti se nehází vůbec.
+  Cooldown útočníka po minutí běží; budovy se nevyhýbají. Hláška
+  `AttackEvaded` (s jednotkou v `PlayerNotification.Subject`) jde vlastníkovi
+  oběti i útočníka – podklad pro efekt „minul“.
+- **Magická střela – seslání na cíl je režim útoku** `AttackMode.Ability`
+  (`UseAbilityCommand` jedné jednotky): jednotka jde k cíli stejným
+  pronásledováním jako útok a v dosahu (od okraje k okraji) sešle. Mana,
+  suroviny (`cost`) a cooldown se odečtou **až při seslání**. Po seslání
+  jednotka stojí a jako stojící může sama zaútočit.
+- (k potvrzení, PROVIZORNÍ) **Cíl seslání zemře nebo zmizí v mlze** →
+  seslání se zruší s hláškou `AbilityCancelled` a jednotka zastaví (na rozdíl
+  od `AttackCommand` nejde na poslední známé místo); nic se neodečte.
+- **Kontrola příkazu posuzuje stav v okamžiku seslání:** příkaz se vykoná
+  před fází „regenerace a cooldowny“, seslání až po ní – kontrola proto
+  počítá s cooldownem o krok menším a manou o `mana_regen` větší. Schopnost
+  s cooldownem 50 jde seslat znovu přesně po 50 krocích (jako útok).
+- Cíl schopnosti je jen nepřátelská jednotka, kterou tým vidí; platí řádek
+  „ranged“ tabulky „Cíle útoku“ (i letci), výjimky `can_target_*` se
+  nepoužijí (jsou vlastnost běžného útoku). Odmítnutí (cooldown, mana,
+  suroviny, neplatný cíl) = hláška `CommandRejected` s důvodem.
 
 ### Souboj
 - Útok: poškození, dosah, cooldown (v krocích), typ útoku.

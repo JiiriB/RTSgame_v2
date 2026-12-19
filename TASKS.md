@@ -685,6 +685,28 @@ Cooldown schopnosti se odpočítává ve fázi „regenerace a cooldowny“.*
   na stejné jednotce fungují zároveň,*
 - *determinismus a uložení během cooldownu a s rozpracovaným léčením.*
 
+Výsledek (12/2026): hotovo podle CLAUDE.md („Rozhodnutí úkolu 5.2“),
+commit ece79d9 (kód), 654 testů zelených.
+- Stav schopností je v komponentě `Combatant`: mana (`Fix`), cooldown každé
+  schopnosti, rozpracované léčení každou aurou (počítadlo na příjemci)
+  a čekající seslání. Hash i snapshot (verze 16).
+- Fáze souboje: regenerace životů a many + cooldowny → mřížka → aury →
+  údery / seslání → pronásledování → mrtví. Poškození úderů i schopností
+  jde přes `CombatSystem.DealDamage`, léčení přes `AbilityEffects.Heal`.
+- Magická střela = nový režim útoku `AttackMode.Ability`, využívá stávající
+  pronásledování; platí se až při seslání. Cíl zmizí → seslání se zruší.
+- Nalezená chyba o jeden krok: příkaz se kontroluje před fází cooldownů,
+  seslání až po ní – kontrola proto posuzuje stav v okamžiku seslání
+  (test `MagicMissile_InCooldown_IsRejected_ThenReadyAfterCooldown`).
+- Validace dat odmítne kombinace, které simulace neumí (buff, debuff,
+  vyvolání, `radius`, víc efektů), a schopnost, kterou jednotka nikdy
+  nesešle (`mana_cost` > `max_mana`, `range` > `sight_range`).
+- Všem jednotkám doplněno `max_mana: 0`, `mana_regen: 0`.
+- Testy `AbilityTests` (20) a `AbilityDataTests` (12); testovací schopnosti
+  a jednotky jen v `CombatWorld`. Statistika vyhnutí: 1 000 útoků, 15–25 %.
+- K potvrzení (CLAUDE.md): podporované kombinace, počítadlo aury na příjemci,
+  dosah aury od středu, plná mana při vzniku, zrušení seslání při ztrátě cíle.
+
 **5.3 Útok za pohybu (`AttackMoveCommand`)**
 Kontext: `MoveCommand` nikdy neútočí, ani když jednotky blokuje nepřítel
 (pravidlo 4.5a v „Pravidlech pohybu“). Útok za pohybu řeší samostatný příkaz.
