@@ -743,7 +743,7 @@ commit d82a8d7 (kód), 665 testů zelených.
   zablokovaná skupina v chodbě zničí blokující terče, `MoveCommand` ve stejné
   chodbě neútočí, bojovník zblízka ignoruje letce (střelec ne), limit
   pronásledování, priorita útočníků (oba druhy útoku), stavitel útočí
-  a jednotka bez útoku jen jde (od úpravy 11 testů),
+  a jednotka bez útoku jen jde (po úpravě 11 testů),
   determinismus 1 200 kroků, uložení uprostřed boje.
 - HUD (klávesa, kurzor) přesunuto do úkolu 6.2.
 - K potvrzení (CLAUDE.md): limit hlídá jednotku a puštěný cíl se přeskakuje,
