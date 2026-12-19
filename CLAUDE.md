@@ -579,6 +579,8 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   pronásledováním jako útok a v dosahu (od okraje k okraji) sešle. Mana,
   suroviny (`cost`) a cooldown se odečtou **až při seslání**. Po seslání
   jednotka stojí a jako stojící může sama zaútočit.
+- (potvrzeno 12/2026) **`UseAbilityCommand` sesílá jedna jednotka**; víc mágů
+  = víc příkazů (každý má vlastní cíl, manu a cooldown).
 - (k potvrzení, PROVIZORNÍ) **Cíl seslání zemře nebo zmizí v mlze** →
   seslání se zruší s hláškou `AbilityCancelled` a jednotka zastaví (na rozdíl
   od `AttackCommand` nejde na poslední známé místo); nic se neodečte.
