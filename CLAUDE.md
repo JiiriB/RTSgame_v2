@@ -437,8 +437,9 @@ je ve fixed-pointu 0,1992, takže G vyjde 51 místo 50 kroků.
   se **neslučují** – každá budova má vlastní skupinu (`ArrivalGroupId`)
   a jednotky z různých budov se u bodu chovají jako dva různé rozkazy
   pohybu do stejného místa (platí pravidla 4.8 průchod vs. příchod atd.).
-- **Bod shromáždění na budově (zatím):** chová se jako bod na zemi; útok
-  na objekt přes bod shromáždění řeší úkol 5.4.
+- ~~**Bod shromáždění na budově (zatím):** chová se jako bod na zemi; útok
+  na objekt přes bod shromáždění řeší úkol 5.4.~~ ZMĚNĚNO (12/2026, úkol 5.4):
+  bod na objektu viz „Rozhodnutí úkolu 5.4“.
 - **Plné ložisko (potvrzeno):** když je stavitel poslán k plnému ložisku
   (bodem shromáždění i příkazem hráče), pokusí se v okruhu dohledu najít
   jiné volné ložisko stejné suroviny a jde k němu; jinak čeká u plného
@@ -691,6 +692,41 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   hráče k útoku; „stavitelé útočí jen na příkaz“ z 5.1 se týká jen samovolného
   útoku stojící jednotky). Jednotky bez útoku (poškození 0) jen jdou.
 - Klávesová zkratka a kurzor v HUD: až s úkolem 6.2 (prezentace zatím není).
+
+**Rozhodnutí úkolu 5.4 (12/2026):**
+- `SetRallyPointCommand.OnObject` nastaví bod na objekt; vyhodnocuje se podle
+  **znalosti týmu**: nepřátelská budova, kterou tým zná (i v mlze), nebo
+  nepřátelská jednotka, kterou tým právě vidí → bod na objektu
+  (`Building.RallyTargetId`); vlastní / spojenecká budova → bod na zemi v jejím
+  středu (jednotka dojde co nejblíž a stojí); ložisko → jako dosud (4.4);
+  objekt, který tým nezná, → příkaz se odmítne.
+- (potvrzeno 12/2026) **Bod na spojenecké jednotce = jako na vlastní:** bod
+  na zemi v místě jednotky v okamžiku nastavení (PROVIZORNÍ, následování zatím
+  není).
+- (potvrzeno 12/2026) **Bod sleduje nepřátelskou jednotku, dokud ji tým vidí**
+  (posouvá se každý krok, `ProductionSystem`); v mlze zůstane na posledním
+  známém místě. Bod na budově je její střed podle znalosti týmu.
+- **Po zničení cíle** se bod změní na bod na zemi v místě cíle (budova:
+  až když tým zničení uvidí – znalost; jednotka: hned).
+- Nová bojová jednotka dostane **útok za pohybu s cílem bodu**
+  (`Combatant.AttackMoveObjective`). (potvrzeno 12/2026) **Cíl bodu má vždy
+  přednost:** kdykoli ho tým vidí (budovu zná), jednotka útočí na něj, i když
+  zrovna bojuje s někým jiným; ostatní nepřátele napadá jen, dokud cíl bodu
+  nevidí. Na cíl bodu se nevztahuje limit pronásledování ani přeskakování.
+- Cíl bodu zmizí v mlze → jednotka jde na místo, kde ho tým viděl naposledy
+  (uvidí-li ho cestou, zaútočí); po příchodu útok za pohybu skončí a stojí.
+  Cíl zničen → jde na jeho místo a podle pravidel útoku za pohybu zůstane stát.
+- (k potvrzení) Bojová jednotka, která na cíl útočit **nesmí** (bojovník zblízka
+  a letec), dostane útok za pohybu na místo cíle v okamžiku vzniku bez cíle
+  bodu – „jen dojde k němu“ (nesleduje ho), cestou napadá jiné nepřátele.
+- (PROVIZORNÍ, podle zadání) Stavitel a jednotky bez útoku s bodem
+  na nepřátelském objektu jen dojdou. Liší se od `AttackMoveCommand`, kde
+  stavitel útočí (5.3) – bod shromáždění není přímý příkaz hráče k útoku.
+- (k potvrzení) Nepřátelská jednotka zabitá v mlze změní bod na bod na zemi
+  hned, i když to tým neviděl. Nové jednotky se chovají stejně (jdou
+  na poslední známé místo), liší se jen zobrazení bodu v HUD (malý únik
+  informace z mlhy).
+- Zobrazení bodu na objektu v HUD: až s úkolem 6.4.
 
 ### Mlha války a znalost týmu
 - **Hráči v jednom týmu sdílejí výhled i znalost.** Vše níže platí

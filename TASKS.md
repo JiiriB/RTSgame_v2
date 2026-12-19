@@ -782,6 +782,24 @@ na nepřátelské budově neútočí; bod na nepřátelském objektu v mlze
 bodu na objekt, který tým nikdy neviděl, se odmítne; determinismus
 a uložení s bodem na objektu.*
 
+Výsledek (12/2026): hotovo podle CLAUDE.md („Rozhodnutí úkolu 5.4“),
+commit aefd115 (kód), 678 testů zelených.
+- Budova si pamatuje cíl bodu (`RallyTargetId`), `ProductionSystem` každý krok
+  posune bod za viditelným cílem a po zničení cíle z něj udělá bod na zemi.
+- Nová bojová jednotka dostane útok za pohybu s cílem bodu
+  (`Combatant.AttackMoveObjective`); přednost cíle, výjimku z limitu a ztrátu
+  cíle (mlha → poslední známé místo) řeší `CombatSystem`.
+- Stav v hashi i snapshotu (verze 18).
+- Testy `RallyObjectTests` (12): bojovník dojde k nepřátelské budově a napadne
+  ji, střelec z dostřelu, bod na zemi po zničení, přednost cíle bodu před bližším
+  nepřítelem, letec (střelec útočí, bojovník jen dojde), vlastní budova, stavitel
+  neútočí, cíl v mlze → poslední známé místo, ověření podle znalosti týmu,
+  determinismus 1 100 kroků, uložení. Testovací kasárna a levné jednotky
+  v `CombatWorld` (skutečný bojovník stojí ocel, na startu je 0).
+- HUD (jiné zobrazení bodu na objektu) přesunuto do úkolu 6.4.
+- K potvrzení (CLAUDE.md): bojovník zblízka a letec – útok za pohybu na místo
+  cíle bez sledování; jednotka zabitá v mlze změní bod hned.
+
 ---
 
 ## Fáze 6 – Zobrazení v Godotu
