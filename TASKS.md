@@ -742,11 +742,14 @@ commit d82a8d7 (kód), 665 testů zelených.
 - Testy `AttackMoveTests` (10): skupina porazí oddíl a dojde do cíle,
   zablokovaná skupina v chodbě zničí blokující terče, `MoveCommand` ve stejné
   chodbě neútočí, bojovník zblízka ignoruje letce (střelec ne), limit
-  pronásledování, priorita útočníků (oba druhy útoku), stavitel jen jde,
+  pronásledování, priorita útočníků (oba druhy útoku), stavitel útočí
+  a jednotka bez útoku jen jde (od úpravy 11 testů),
   determinismus 1 200 kroků, uložení uprostřed boje.
 - HUD (klávesa, kurzor) přesunuto do úkolu 6.2.
 - K potvrzení (CLAUDE.md): limit hlídá jednotku a puštěný cíl se přeskakuje,
-  pokračování k cíli po ztrátě cíle, stavitelé jen jdou.
+  pokračování k cíli po ztrátě cíle.
+- Rozhodnuto 12/2026: stavitel při útoku za pohybu útočí jako ostatní jednotky,
+  jednotky bez útoku jen jdou.
 
 **5.4 Bod shromáždění na budově nebo jednotce**
 Kontext: od úkolu 4.4 se bod shromáždění umístěný na budovu (vlastní

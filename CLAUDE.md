@@ -677,8 +677,10 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   (jeden flow field) – stejně jako skupiny pronásledování.
 - Zablokovaná skupina (3.4/4.4) na blokující nepřátele zaútočí sama: jsou
   v dohledu, takže si je vybere jako každý jiný cíl. Žádné zvláštní pravidlo.
-- (k potvrzení) Stavitelé a jednotky bez útoku příkaz plní jako obyčejný
-  pohyb (stavitelé útočí jen na příkaz).
+- (rozhodnuto 12/2026) **Stavitel má útok, takže pro něj při útoku za pohybu
+  platí stejná pravidla jako pro ostatní jednotky** (útok za pohybu je příkaz
+  hráče k útoku; „stavitelé útočí jen na příkaz“ z 5.1 se týká jen samovolného
+  útoku stojící jednotky). Jednotky bez útoku (poškození 0) jen jdou.
 - Klávesová zkratka a kurzor v HUD: až s úkolem 6.2 (prezentace zatím není).
 
 ### Mlha války a znalost týmu
