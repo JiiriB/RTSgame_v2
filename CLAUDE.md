@@ -649,6 +649,38 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   medián ~9 ms, 99. percentil ~22 ms. Špičky (až ~90 ms) dělá **pohyb** v davu
   1 600 jednotek ve středu mapy, ne souboj – úkol na optimalizaci pohybu.
 
+**Rozhodnutí úkolu 5.3 (12/2026):**
+- `AttackMoveCommand` = obyčejný rozkaz pohybu + příznak útoku za pohybu
+  s cílovým bodem (`Combatant.HasAttackMove`, `AttackMoveGoal`). Jednotka
+  s příznakem hledá cíl i za chůze (nový režim `AttackMode.AttackMove`);
+  po příchodu do cíle příznak zanikne a je z ní obyčejná stojící jednotka.
+- (potvrzeno 12/2026, PROVIZORNÍ) **Limit pronásledování se měří od místa
+  zpozorování** (bod na trase, kde jednotka cíl našla), ne od celé trasy:
+  jednotka smí od něj odejít nejvýš `chase.attack_move_distance_tiles`
+  (8, v `combat.json`). Za limitem cíl pustí a pokračuje k cíli rozkazu.
+- (k potvrzení) Limit hlídá **jednotku**, ne cíl (u automatického útoku
+  z 5.1 se měří cíl od hlídaného místa): cíl se hledá v celém dohledu,
+  jinak by nepřítel na hranici dohledu nešel napadnout vůbec. Puštěný cíl
+  si jednotka pamatuje (`IgnoredTarget`) a do konce rozkazu ho přeskakuje,
+  pokud sám neútočí na její tým – bez toho by mezi trasou a cílem kmitala.
+- (potvrzeno 12/2026, PROVIZORNÍ) **Výběr cíle – stejný pro útok za pohybu
+  i automatický útok z 5.1** (nahrazuje „nejbližší jednotka, pak budova“):
+  1) nepřátelé, kteří útočí na jednotku nebo budovu našeho týmu,
+  2) ostatní jednotky, v obou skupinách nejbližší, 3) budovy;
+  shodu rozhoduje nižší `EntityId`. Vybírá se jen z toho, co tým vidí.
+- (k potvrzení) „Útočí“ = nepřítel má cíl útoku (i během přiblížení
+  a seslání schopnosti) a ten cíl patří nám nebo spojenci.
+- (k potvrzení) Cíl padne nebo zmizí v mlze → jednotka **pokračuje k cíli
+  rozkazu** (nejde na místo, kde ho tým viděl naposledy, jako u
+  `AttackCommand`); dalšího nepřítele si za chůze najde sama. Jednotky
+  jednoho hráče, které dobojovaly ve stejném kroku, dostanou společnou cestu
+  (jeden flow field) – stejně jako skupiny pronásledování.
+- Zablokovaná skupina (3.4/4.4) na blokující nepřátele zaútočí sama: jsou
+  v dohledu, takže si je vybere jako každý jiný cíl. Žádné zvláštní pravidlo.
+- (k potvrzení) Stavitelé a jednotky bez útoku příkaz plní jako obyčejný
+  pohyb (stavitelé útočí jen na příkaz).
+- Klávesová zkratka a kurzor v HUD: až s úkolem 6.2 (prezentace zatím není).
+
 ### Mlha války a znalost týmu
 - **Hráči v jednom týmu sdílejí výhled i znalost.** Vše níže platí
   pro tým, ne pro jednotlivého hráče.

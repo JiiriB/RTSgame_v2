@@ -731,6 +731,23 @@ pronásledování; zablokovaná skupina zaútočí na blokující nepřátele;
 `MoveCommand` ve stejné situaci neútočí; determinismus a uložení
 uprostřed boje.*
 
+Výsledek (12/2026): hotovo podle CLAUDE.md („Rozhodnutí úkolu 5.3“),
+commit d82a8d7 (kód), 665 testů zelených.
+- `AttackMoveCommand` vydá rozkaz pohybu a nastaví příznak útoku za pohybu;
+  hledání cíle za chůze, limit a návrat k cíli rozkazu dělá `CombatSystem`
+  (nový režim `AttackMode.AttackMove`, fáze 4b „návrat k cíli“).
+- `TargetSearch` má sdílenou prioritu (útočníci na náš tým → jednotky →
+  budovy) i pro automatický útok z 5.1; stávající testy zůstaly zelené.
+- Stav (příznak, cílový bod, puštěný cíl) v hashi i snapshotu (verze 17).
+- Testy `AttackMoveTests` (10): skupina porazí oddíl a dojde do cíle,
+  zablokovaná skupina v chodbě zničí blokující terče, `MoveCommand` ve stejné
+  chodbě neútočí, bojovník zblízka ignoruje letce (střelec ne), limit
+  pronásledování, priorita útočníků (oba druhy útoku), stavitel jen jde,
+  determinismus 1 200 kroků, uložení uprostřed boje.
+- HUD (klávesa, kurzor) přesunuto do úkolu 6.2.
+- K potvrzení (CLAUDE.md): limit hlídá jednotku a puštěný cíl se přeskakuje,
+  význam „útočí“, pokračování k cíli po ztrátě cíle, stavitelé jen jdou.
+
 **5.4 Bod shromáždění na budově nebo jednotce**
 Kontext: od úkolu 4.4 se bod shromáždění umístěný na budovu (vlastní
 i nepřátelskou) chová jako bod na zemi. Po zavedení souboje (5.1) a útoku
