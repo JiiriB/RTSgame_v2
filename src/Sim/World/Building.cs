@@ -12,7 +12,7 @@ namespace Rts.Sim.GameWorld
     /// sloužit jako sklad surovin (<see cref="BuildingDef.Accepts"/>).
     /// Stavba (úkol 4.3) prochází stavy <see cref="BuildingState"/>:
     /// základy → ve stavbě → hotová. Hotová budova vyrábí jednotky z fronty
-    /// výroby a má bod shromáždění (úkol 4.4). Životy přijdou později.
+    /// výroby a má bod shromáždění (úkol 4.4). Od úkolu 5.1 má životy a dá se zničit.
     /// </summary>
     /// <remarks>
     /// Stejně jako ložisko je to obdélník dlaždic s levým horním rohem
@@ -78,6 +78,44 @@ namespace Rts.Sim.GameWorld
         /// ani ve snapshotu.
         /// </summary>
         internal int SlotHoldersThisTick { get; set; }
+
+        /// <summary>
+        /// Utržené poškození (úkol 5.1). Životy se z něj ODVOZUJÍ
+        /// (<see cref="GetHp"/>), takže se nikde neukládají dvakrát: životy
+        /// rozestavěné budovy rostou s průběhem stavby samy, poškození zůstává.
+        /// </summary>
+        public int DamageTaken { get; internal set; }
+
+        /// <summary>
+        /// Nejvyšší životy budovy v tomto okamžiku (úkol 5.1, rozhodnuto 12/2026):
+        /// hotová budova <c>max_hp</c>; rozestavěná začíná na
+        /// <see cref="CombatRules.ConstructionStartHpPercent"/> % <c>max_hp</c> (aspoň 1)
+        /// a roste úměrně odvedené práci; základy 0 (nejdou napadnout – ještě neblokují plochu).
+        /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS: celočíselně, zaokrouhlení dolů. Největší mezivýsledek
+        /// max_hp × práce ≈ 10⁶ × 2,2 × 10⁶ = 2,2 × 10¹² – vejde se do <c>long</c>.
+        /// </remarks>
+        public int CurrentMaxHp(CombatRules rules)
+        {
+            switch (State)
+            {
+                case BuildingState.Complete:
+                    return Type.MaxHp;
+                case BuildingState.Foundation:
+                    return 0;
+                default:
+                    long start = Math.Max(1L, (long)Type.MaxHp * rules.ConstructionStartHpPercent / PercentBase);
+                    long grown = (Type.MaxHp - start) * BuildProgress / RequiredWork;
+                    return (int)(start + grown);
+            }
+        }
+
+        /// <summary>Aktuální životy: <see cref="CurrentMaxHp"/> − <see cref="DamageTaken"/> (≤ 0 = zničená).</summary>
+        public int GetHp(CombatRules rules) => CurrentMaxHp(rules) - DamageTaken;
+
+        /// <summary>Procenta: 100 = celé.</summary>
+        private const int PercentBase = 100;
 
         /// <summary>Pomocné počitadlo kroku (ne stav): kolik stavitelů čeká u stavby na místo.</summary>
         internal int WaitersThisTick { get; set; }
@@ -222,6 +260,7 @@ namespace Rts.Sim.GameWorld
             hasher.Add(Origin.Y);
             hasher.Add((int)State);
             hasher.Add(BuildProgress);
+            hasher.Add(DamageTaken);
             CostRecord.AddToHash(ref hasher, PaidCost);
 
             // Výroba a bod shromáždění (úkol 4.4).
@@ -252,6 +291,7 @@ namespace Rts.Sim.GameWorld
             writer.Write(Origin.Y);
             writer.Write((byte)State);
             writer.Write(BuildProgress);
+            writer.Write(DamageTaken);
             CostRecord.Write(writer, PaidCost);
 
             writer.Write(queue.Count);
@@ -289,6 +329,7 @@ namespace Rts.Sim.GameWorld
             var origin = new TileCoord(reader.ReadInt32(), reader.ReadInt32());
             var state = (BuildingState)reader.ReadByte();
             int progress = reader.ReadInt32();
+            int damage = reader.ReadInt32();
             IReadOnlyList<ResourceAmount> paid = CostRecord.Read(reader);
 
             BuildingDef? type = map.FindBuildingType(typeId);
@@ -304,7 +345,17 @@ namespace Rts.Sim.GameWorld
                 throw new InvalidDataException("Snapshot obsahuje neplatnou budovu " + id + ".");
             }
 
-            var building = new Building(id, ownerId, type, origin, state, progress, paid);
+            var building = new Building(id, ownerId, type, origin, state, progress, paid)
+            {
+                DamageTaken = damage,
+            };
+
+            // Zničená budova (životy ≤ 0) zmizí ve stejném kroku – do snapshotu se nedostane.
+            if (damage < 0 || (damage > 0 && building.GetHp(map.Combat) <= 0))
+            {
+                throw new InvalidDataException("Snapshot: budova " + id + " má neplatné poškození.");
+            }
+
             int queueLength = reader.ReadInt32();
             if (queueLength < 0 || queueLength > queueLimit || (queueLength > 0 && state != BuildingState.Complete))
             {

@@ -147,12 +147,24 @@ namespace Rts.Sim
 
             // Hlášky pro hráče jsou výstup jednoho kroku (ne stav) – každý krok začíná s prázdnými.
             World.ClearNotifications();
+
+            // Sladění viditelnosti PŘED příkazy a systémy (úkol 5.1). Příkaz k útoku
+            // i souboj se ptají „vidí tým cíl?“ – a razítka dohledu jsou odvozená
+            // data, která mohou být zastaralá: po načtení hry (neukládají se), po
+            // přípravě zápasu nebo po změně mimo krok (testy). V běžném kroku je to
+            // levné „nic se nezměnilo“ (viditelnost se naposledy počítala na konci
+            // minulého kroku). DETERMINISMUS: původní i načtená hra se tu sladí
+            // stejně, takže načtená hra nikdy neuvidí méně než původní.
+            VisionSystem.Step(World);
             ExecuteCommands(SortByPlayer(commands));
 
-            // DETERMINISMUS: systémy běží vždy ve stejném pořadí. Těžba a stavba po
-            // pohybu: stavitel, který právě dorazil, začne pracovat v tomtéž kroku.
+            // DETERMINISMUS: systémy běží vždy ve stejném pořadí. Souboj, těžba
+            // a stavba po pohybu: jednotka, která právě došla na dostřel nebo
+            // k práci, udeří / začne pracovat v tomtéž kroku. Souboj před těžbou
+            // a stavbou: zabitý stavitel už nepracuje, zničená stavba se nestaví.
             // Viditelnost nakonec: tým vidí z nových pozic a přeplánuje v tomtéž kroku.
             MovementSystem.Step(World);
+            CombatSystem.Step(World);
             GatheringSystem.Step(World);
             ConstructionSystem.Step(World);
 
@@ -160,6 +172,10 @@ namespace Rts.Sim
             // až příště – fronta se do ní zadává až po dokončení) a před viditelností,
             // aby nová jednotka viděla hned ve svém prvním kroku.
             ProductionSystem.Step(World);
+
+            // Prohra hráčů a konec zápasu (úkol 5.1) před viditelností: jednotky
+            // poraženého hráče zmizí i z dohledu ještě v tomtéž kroku.
+            MatchRules.Step(World);
             VisionSystem.Step(World);
 
             World.CurrentTick = checked(tick + 1);

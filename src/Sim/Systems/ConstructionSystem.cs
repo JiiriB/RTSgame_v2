@@ -249,6 +249,7 @@ namespace Rts.Sim.Systems
             {
                 Constructor constructor = entity.Constructor!;
                 entity.Gatherer?.ClearTask();
+                entity.Combatant?.ClearOrder();
                 constructor.ClearTask();
                 constructor.Phase = ConstructPhase.ToSite;
                 constructor.BuildingTypeId = type.Id;
@@ -264,6 +265,7 @@ namespace Rts.Sim.Systems
             {
                 Constructor constructor = entity.Constructor!;
                 entity.Gatherer?.ClearTask();
+                entity.Combatant?.ClearOrder();
                 constructor.ClearTask();
                 constructor.Phase = ConstructPhase.ToSite;
                 constructor.BuildingTypeId = site.Type.Id;

@@ -190,7 +190,8 @@ namespace Rts.Sim.Tests.Systems
             var enemies = new List<Entity>();
             for (int y = CorridorTop; y < CorridorTop + CorridorWidth; y++)
             {
-                enemies.Add(world.CreateUnit(Enemy, Warrior, new TileCoord(EnemyColumn, y).Center));
+                // Figurína bez souboje (úkol 5.1): test ověřuje pravidla pohybu, ne boj.
+                enemies.Add(world.CreatePassiveUnit(Enemy, Warrior, new TileCoord(EnemyColumn, y).Center));
             }
 
             return enemies;

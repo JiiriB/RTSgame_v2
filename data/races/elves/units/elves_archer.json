@@ -10,6 +10,7 @@
   "hp_regen": "1/10",
   "armor": 1,
   "armor_type": "light",
+  "attack_style": "ranged",
   "damage": 18,
   "damage_type": "pierce",
   "attack_range": 7,

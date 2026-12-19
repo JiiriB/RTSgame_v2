@@ -50,6 +50,9 @@ Pořadí v seznamu = pořadí zobrazení v HUD.
 | Pole | Význam |
 |---|---|
 | `minimum_damage` | nejmenší poškození jednoho útoku |
+| `construction_start_hp_percent` | úkol 5.1: životy budovy v okamžiku, kdy stavba zablokuje plochu (% z `max_hp`); dál rostou s průběhem stavby |
+| `chase.auto_distance_tiles` | úkol 5.1 (PROVIZORNÍ): jak daleko od hlídaného místa smí jednotka pronásledovat automaticky nalezený cíl |
+| `chase.repath_interval_ticks` | úkol 5.1: nejkratší odstup (v krocích) mezi přeplánováním cesty za pohyblivým cílem |
 | `attack_types`, `armor_types` | seznamy `{ "id", "name" }` |
 | `multipliers_percent` | `{ útok: { brnění: procenta } }`, musí být **úplná** |
 
@@ -138,7 +141,9 @@ neklesne pod 1. Nekonečné suroviny záměrně nejsou.
 | `hp_regen` | zlomek | regenerace za krok (může být 0) |
 | `armor`, `armor_type` | celé, id | brnění |
 | `damage`, `damage_type` | celé, id | útok |
-| `attack_range` | zlomek | dosah v dlaždicích |
+| `attack_style` | `melee` / `ranged` | úkol 5.1: styl útoku – spolu se způsobem pohybu určuje, na koho jednotka smí útočit (CLAUDE.md „Cíle útoku“) |
+| `can_target_air`, `can_target_ground` | `true` / `false` | **nepovinné**: výjimka z pravidla „Cíle útoku“ |
+| `attack_range` | zlomek | dosah v dlaždicích, měří se od okraje k okraji (vzdálenost středů minus kolizní poloměry; u budovy k nejbližšímu bodu jejího obdélníku); nejvýš `sight_range` |
 | `attack_cooldown` | kroky | prodleva mezi útoky |
 | `movement_type` | id | způsob pohybu z `movement.json` (`ground` / `naval` / `hybrid` / `air`) |
 | `move_speed` | zlomek | dlaždice za krok |

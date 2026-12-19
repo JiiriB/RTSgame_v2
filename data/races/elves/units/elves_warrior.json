@@ -10,6 +10,7 @@
   "hp_regen": "1/10",
   "armor": 4,
   "armor_type": "heavy",
+  "attack_style": "melee",
   "damage": 22,
   "damage_type": "normal",
   "attack_range": 1,

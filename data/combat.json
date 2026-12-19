@@ -1,5 +1,7 @@
 {
   "minimum_damage": 1,
+  "construction_start_hp_percent": 10,
+  "chase": { "auto_distance_tiles": 8, "repath_interval_ticks": 10 },
   "attack_types": [
     { "id": "normal", "name": "Běžný" },
     { "id": "pierce", "name": "Průrazný" },

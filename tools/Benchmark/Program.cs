@@ -9,12 +9,12 @@ namespace Rts.Tools.Benchmark
     /// <summary>
     /// Vstupní bod měření výkonu: načte data a mapu <c>test_8p_512.map</c>
     /// a vypíše tabulky (Markdown) pro flow field, hash stavu, viditelnost,
-    /// příchod skupiny a příjem z těžby.
+    /// příchod skupiny, příjem z těžby a souboj.
     /// </summary>
     /// <remarks>
     /// Spuštění z kořene repozitáře:
     /// <code>dotnet run -c Release --project tools/Benchmark</code>
-    /// Nepovinný argument <c>flow</c>, <c>hash</c>, <c>vision</c>, <c>arrival</c> nebo <c>gather</c> spustí jen jednu část.
+    /// Nepovinný argument <c>flow</c>, <c>hash</c>, <c>vision</c>, <c>arrival</c>, <c>gather</c> nebo <c>combat</c> spustí jen jednu část.
     /// <c>arrival &lt;mapa&gt;</c> navíc pustí dav přes další mapu pro 2 hráče (srovnání variant mapy).
     /// <c>density-seeds &lt;od&gt; &lt;do&gt;</c> změří scénu hustoty pro rozsah seedů rozkazů (jen na vyžádání, ne v „all“).
     /// </remarks>
@@ -66,6 +66,11 @@ namespace Rts.Tools.Benchmark
             if (part == "all" || part == "gather")
             {
                 GatherBenchmark.Run(data);
+            }
+
+            if (part == "all" || part == "combat")
+            {
+                CombatBenchmark.Run(data, map);
             }
 
             return 0;

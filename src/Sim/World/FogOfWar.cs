@@ -112,7 +112,8 @@ namespace Rts.Sim.GameWorld
         /// <summary>
         /// Viditelnost dlaždice pro tým. Čte jen to, co je spočítané – nic
         /// nepřepočítává (prezentace stav jen čte). Po načtení hry jsou počty
-        /// pohledů spočítané až po prvním kroku simulace; do té doby hlásí
+        /// pohledů spočítané až na začátku prvního kroku simulace (sladění
+        /// viditelnosti v <see cref="Simulation.Step"/>); do té doby hlásí
         /// prozkoumané dlaždice jako <see cref="TileVisibility.Explored"/>.
         /// </summary>
         public TileVisibility GetVisibility(int team, TileCoord tile)

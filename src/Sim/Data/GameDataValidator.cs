@@ -104,6 +104,14 @@ namespace Rts.Sim.Data
                     errors.Add(unit.SourceFile, "sight_range musí být větší než collision_radius.");
                 }
 
+                // Souboj (úkol 5.1): jednotka smí útočit jen na to, co její tým vidí.
+                // Dostřel větší než dohled by znamenal cíle v dostřelu, které jednotka
+                // sama nevidí – útok by pak prozrazoval, co je v mlze.
+                if (unit.AttackRange > unit.SightRange)
+                {
+                    errors.Add(unit.SourceFile, "attack_range nesmí být větší než sight_range.");
+                }
+
                 if (movement.IndexOfMovement(unit.MovementType) < 0)
                 {
                     errors.Add(unit.SourceFile, "movement_type: neznámý způsob pohybu \"" + unit.MovementType + "\" (viz " + GameDataLoader.MovementFile + ").");

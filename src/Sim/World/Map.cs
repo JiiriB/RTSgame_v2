@@ -62,7 +62,8 @@ namespace Rts.Sim.GameWorld
             IReadOnlyList<DepositTypeDef> depositTypes,
             IReadOnlyList<BuildingDef> buildingTypes,
             IReadOnlyList<UnitDef> unitTypes,
-            StartFairnessRule startFairness)
+            StartFairnessRule startFairness,
+            CombatRules combat)
         {
             if (!IsValidSide(width) || !IsValidSide(height))
             {
@@ -84,6 +85,7 @@ namespace Rts.Sim.GameWorld
             DepositTypes = depositTypes;
             BuildingTypes = buildingTypes;
             UnitTypes = unitTypes;
+            Combat = combat;
 
             // Odvozená data: spočítají se vždy znovu ze stejného vstupu,
             // proto se nikam neukládají (CLAUDE.md, sekce 2).
@@ -186,6 +188,13 @@ namespace Rts.Sim.GameWorld
 
             return null;
         }
+
+        /// <summary>
+        /// Pravidla souboje z herních dat (úkol 5.1): násobitele útok × brnění,
+        /// vzorec poškození, životy stavby, limity pronásledování. Patří k mapě
+        /// ze stejného důvodu jako typy jednotek – snapshot se načítá jen s mapou.
+        /// </summary>
+        public CombatRules Combat { get; }
 
         /// <summary>Pravidla pohybu, podle kterých se terén vykládá.</summary>
         public MovementRules Movement { get; }

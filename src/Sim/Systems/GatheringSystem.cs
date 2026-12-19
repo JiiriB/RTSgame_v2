@@ -143,6 +143,7 @@ namespace Rts.Sim.Systems
             {
                 Gatherer gatherer = entity.Gatherer!;
                 entity.Constructor?.ClearTask();
+                entity.Combatant?.ClearOrder();
                 gatherer.ClearTask();
                 if (gatherer.CarriedAmount > 0 && gatherer.CarriedResource != type.Yields)
                 {

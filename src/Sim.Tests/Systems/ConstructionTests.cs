@@ -135,7 +135,9 @@ namespace Rts.Sim.Tests.Systems
 
             simulation.Order(tick => new BuildCommand(0, tick, builder.Id, Barracks, Site));
             simulation.Run(20);
-            world.CreateUnit(1, Data.GetUnit("undead_warrior"), new TileCoord(61, 51).Center);
+            // Nepřátelský STAVITEL: od úkolu 5.1 by bojovník stavitele napadl
+            // (stavitelé útočí jen na příkaz), test ověřuje jen nepřítele na ploše.
+            world.CreateUnit(1, Data.GetUnit("undead_builder"), new TileCoord(61, 51).Center);
 
             PlayerNotification? notice = null;
             simulation.RunUntil(() => (notice = world.Notifications.FirstOrDefault(n => n.Kind == NotificationKind.BuildNotStarted)) != null, 400, "hláška o nezahájení");

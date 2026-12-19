@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Rts.Sim.Core;
 
 namespace Rts.Sim.Data
 {
@@ -9,13 +10,32 @@ namespace Rts.Sim.Data
     /// a minimální poškození.
     /// </summary>
     /// <remarks>
-    /// Výsledné poškození (CLAUDE.md, sekce 4; přesný vzorec je PROVIZORNÍ
-    /// a implementuje se v úkolu 5.1):
-    /// <c>max(MinimumDamage, damage × násobitel / 100 − armor)</c>.
-    /// Násobitele jsou celá procenta – žádná desetinná čísla.
+    /// Výsledné poškození (CLAUDE.md, sekce 4; přesný vzorec je PROVIZORNÍ):
+    /// <c>max(MinimumDamage, damage × násobitel / 100 − armor)</c>, viz
+    /// <see cref="ComputeDamage"/>. Násobitele jsou celá procenta – žádná
+    /// desetinná čísla. Navíc nastavení souboje z úkolu 5.1 (životy stavby,
+    /// pronásledování).
     /// </remarks>
     public sealed class CombatRules
     {
+        /// <summary>Výchozí <c>construction_start_hp_percent</c>, když v souboru chybí (rozhodnuto 12/2026: 10 %).</summary>
+        private const int DefaultConstructionStartHpPercent = 10;
+
+        /// <summary>Výchozí <c>chase.auto_distance_tiles</c> (PROVIZORNÍ).</summary>
+        private const int DefaultAutoChaseTiles = 8;
+
+        /// <summary>Výchozí <c>chase.repath_interval_ticks</c> (1 s).</summary>
+        private const int DefaultRepathIntervalTicks = 10;
+
+        /// <summary>Horní mez limitu pronásledování v dlaždicích – pojistka proti nesmyslu v datech.</summary>
+        private const int MaxChaseTiles = 256;
+
+        /// <summary>Horní mez intervalu přeplánování (1 minuta).</summary>
+        private const int MaxRepathIntervalTicks = 600;
+
+        /// <summary>Procenta: 100 = beze změny.</summary>
+        private const int PercentBase = 100;
+
         private readonly Dictionary<string, int> multipliers;
 
         private CombatRules(
@@ -28,6 +48,49 @@ namespace Rts.Sim.Data
             ArmorTypes = armorTypes;
             this.multipliers = multipliers;
             MinimumDamage = minimumDamage;
+        }
+
+        /// <summary>
+        /// Životy budovy v procentech <c>max_hp</c> ve chvíli, kdy stavba zablokuje
+        /// plochu (<c>construction_start_hp_percent</c>, úkol 5.1). S průběhem stavby
+        /// rostou úměrně odvedené práci až na 100 % (<see cref="GameWorld.Building.CurrentMaxHp"/>).
+        /// </summary>
+        public int ConstructionStartHpPercent { get; private set; } = DefaultConstructionStartHpPercent;
+
+        /// <summary>
+        /// PROVIZORNÍ (<c>chase.auto_distance_tiles</c>, úkol 5.1): jak daleko od
+        /// hlídaného místa smí být cíl, který jednotka našla sama (automatický útok).
+        /// Dál ho nepronásleduje a vrátí se. Cíl z příkazu hráče limit nemá.
+        /// </summary>
+        public Fix AutoChaseDistance { get; private set; } = Fix.FromInt(DefaultAutoChaseTiles);
+
+        /// <summary>
+        /// Nejkratší odstup (v krocích) mezi dvěma přeplánováními cesty za cílem,
+        /// který se hýbe (<c>chase.repath_interval_ticks</c>). Hledání cesty je
+        /// drahé – přepočítávat ho každý krok pro stovky jednotek by bylo zbytečné.
+        /// </summary>
+        public int RepathIntervalTicks { get; private set; } = DefaultRepathIntervalTicks;
+
+        /// <summary>
+        /// Poškození jednoho útoku (PROVIZORNÍ vzorec, CLAUDE.md „Typy útoku a brnění“):
+        /// <c>max(MinimumDamage, damage × násobitel / 100 − armor)</c>.
+        /// </summary>
+        /// <remarks>
+        /// DETERMINISMUS: jen celá čísla. Všechny vstupy jsou nezáporné, takže
+        /// celočíselné dělení (zaokrouhlení k nule) je tu zaokrouhlení dolů.
+        /// Nejvyšší mezivýsledek: 100 000 × 1 000 = 10⁸ – vejde se do <c>long</c>
+        /// i do <c>int</c>, počítá se v <c>long</c> pro jistotu.
+        /// </remarks>
+        /// <param name="damage">Základní poškození útočníka.</param>
+        /// <param name="attackType">Typ útoku útočníka.</param>
+        /// <param name="armor">Brnění cíle.</param>
+        /// <param name="armorType">Typ brnění cíle.</param>
+        /// <returns>Poškození, nejméně <see cref="MinimumDamage"/>.</returns>
+        public int ComputeDamage(int damage, string attackType, int armor, string armorType)
+        {
+            long scaled = (long)damage * GetMultiplierPercent(attackType, armorType) / PercentBase;
+            long reduced = scaled - armor;
+            return reduced < MinimumDamage ? MinimumDamage : (int)reduced;
         }
 
         /// <summary>Typy útoku v pořadí ze souboru.</summary>
@@ -64,6 +127,19 @@ namespace Rts.Sim.Data
         internal static CombatRules Parse(JsonObjectReader reader)
         {
             int minimumDamage = reader.ReadInt("minimum_damage", 0, DataLimits.MaxCombatValue);
+            int startHpPercent = reader.Has("construction_start_hp_percent")
+                ? reader.ReadInt("construction_start_hp_percent", 1, PercentBase)
+                : DefaultConstructionStartHpPercent;
+            Fix autoChase = Fix.FromInt(DefaultAutoChaseTiles);
+            int repathInterval = DefaultRepathIntervalTicks;
+            JsonObjectReader? chase = reader.ReadObject("chase");
+            if (chase != null)
+            {
+                autoChase = chase.ReadFix("auto_distance_tiles", Fix.Zero, Fix.FromInt(MaxChaseTiles));
+                repathInterval = chase.ReadInt("repath_interval_ticks", 1, MaxRepathIntervalTicks);
+                chase.EnsureNoUnknownKeys();
+            }
+
             List<CombatTypeDef> attackTypes = ParseTypes(reader, "attack_types");
             List<CombatTypeDef> armorTypes = ParseTypes(reader, "armor_types");
 
@@ -108,7 +184,12 @@ namespace Rts.Sim.Data
             }
 
             reader.EnsureNoUnknownKeys();
-            return new CombatRules(attackTypes, armorTypes, multipliers, minimumDamage);
+            return new CombatRules(attackTypes, armorTypes, multipliers, minimumDamage)
+            {
+                ConstructionStartHpPercent = startHpPercent,
+                AutoChaseDistance = autoChase,
+                RepathIntervalTicks = repathInterval,
+            };
         }
 
         private static List<CombatTypeDef> ParseTypes(JsonObjectReader reader, string key)

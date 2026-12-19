@@ -46,6 +46,7 @@ namespace Rts.Sim.Systems.Movement
             Map = map;
             Pathfinder = new Pathfinder(map);
             Grid = new SpatialGrid(map.Width, map.Height);
+            CombatGrid = new SpatialGrid(map.Width, map.Height);
 
             airLayer = new bool[map.Movement.MovementTypes.Count];
             for (int i = 0; i < airLayer.Length; i++)
@@ -62,6 +63,25 @@ namespace Rts.Sim.Systems.Movement
 
         /// <summary>Prostorová mřížka jednotek (staví ji <see cref="MovementSystem"/>).</summary>
         public SpatialGrid Grid { get; }
+
+        /// <summary>
+        /// Prostorová mřížka pro hledání cílů v souboji (úkol 5.1). Zvlášť od
+        /// <see cref="Grid"/>: souboj běží PO pohybu a potřebuje nové pozice,
+        /// mřížka pohybu je postavená z pozic před ním. Staví ji <see cref="CombatSystem"/>.
+        /// </summary>
+        public SpatialGrid CombatGrid { get; }
+
+        /// <summary>Pozice jednotek pro <see cref="CombatGrid"/> (podle indexu jednotky, po pohybu).</summary>
+        public FixVec2[] CombatPositions { get; private set; } = Array.Empty<FixVec2>();
+
+        /// <summary>Zvětší <see cref="CombatPositions"/> na aspoň <paramref name="count"/> položek.</summary>
+        public void EnsureCombatCapacity(int count)
+        {
+            if (CombatPositions.Length < count)
+            {
+                CombatPositions = new FixVec2[Math.Max(count, CombatPositions.Length * 2)];
+            }
+        }
 
         /// <summary>Pozice jednotek zachycené na začátku fáze kroku (podle indexu jednotky).</summary>
         public FixVec2[] Positions { get; private set; } = Array.Empty<FixVec2>();

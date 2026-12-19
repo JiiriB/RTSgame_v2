@@ -26,6 +26,13 @@ namespace Rts.Sim.Data
             new KeyValuePair<string, UnitRole>("ranged", UnitRole.Ranged),
         };
 
+        /// <summary>Převod textu v datech na <see cref="AttackStyle"/> (úkol 5.1).</summary>
+        private static readonly KeyValuePair<string, AttackStyle>[] AttackStyleNames =
+        {
+            new KeyValuePair<string, AttackStyle>("melee", AttackStyle.Melee),
+            new KeyValuePair<string, AttackStyle>("ranged", AttackStyle.Ranged),
+        };
+
         /// <summary>Soubor, ze kterého definice pochází (relativně k <c>data/</c>) – pro chybové hlášky.</summary>
         public string SourceFile { get; init; } = string.Empty;
 
@@ -71,6 +78,19 @@ namespace Rts.Sim.Data
         public string ArmorType { get; init; } = string.Empty;
 
         // --- Útok ---
+
+        /// <summary>Styl útoku (<c>attack_style</c>, úkol 5.1): zblízka, nebo na dálku.</summary>
+        public AttackStyle AttackStyle { get; init; }
+
+        /// <summary>
+        /// Výjimka z pravidla „Cíle útoku“ (<c>can_target_air</c>, nepovinné):
+        /// null = platí pravidlo odvozené ze stylu útoku a způsobu pohybu
+        /// (<see cref="Systems.Combat.TargetRules"/>), jinak přepíše, zda smí útočit na letce.
+        /// </summary>
+        public bool? CanTargetAirOverride { get; init; }
+
+        /// <summary>Výjimka z pravidla „Cíle útoku“ pro pozemní cíle (<c>can_target_ground</c>, nepovinné); null = pravidlo.</summary>
+        public bool? CanTargetGroundOverride { get; init; }
 
         /// <summary>Základní poškození jednoho útoku.</summary>
         public int Damage { get; init; }
@@ -185,6 +205,9 @@ namespace Rts.Sim.Data
                 HpRegen = reader.ReadFix("hp_regen", Fix.Zero, DataLimits.MaxRegenPerTick),
                 Armor = reader.ReadInt("armor", 0, DataLimits.MaxCombatValue),
                 ArmorType = reader.ReadId("armor_type"),
+                AttackStyle = reader.ReadEnum("attack_style", AttackStyleNames),
+                CanTargetAirOverride = reader.Has("can_target_air") ? reader.ReadBool("can_target_air") : null,
+                CanTargetGroundOverride = reader.Has("can_target_ground") ? reader.ReadBool("can_target_ground") : null,
                 Damage = reader.ReadInt("damage", 0, DataLimits.MaxCombatValue),
                 DamageType = reader.ReadId("damage_type"),
                 AttackRange = reader.ReadFix("attack_range", Fix.Epsilon, DataLimits.MaxDistance),

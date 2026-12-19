@@ -231,6 +231,13 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         public Constructor? Constructor { get; internal set; }
 
+        /// <summary>
+        /// Komponenta souboje (úkol 5.1) – životy a útok. Má ji každá jednotka
+        /// s typem z dat (<see cref="World.CreateUnit"/>); entita bez typu (testy
+        /// pohybu) ji nemá, nedá se napadnout a sama neútočí.
+        /// </summary>
+        public Combatant? Combatant { get; internal set; }
+
         /// <summary>Hodnota <see cref="SlotIndex"/> „bez cílového místa“.</summary>
         public const int NoSlot = -1;
 
@@ -579,6 +586,8 @@ namespace Rts.Sim.GameWorld
             Gatherer?.AddToHash(ref hasher);
             hasher.Add(Constructor != null);
             Constructor?.AddToHash(ref hasher);
+            hasher.Add(Combatant != null);
+            Combatant?.AddToHash(ref hasher);
         }
 
         /// <summary>Zapíše entitu do snapshotu (binárně, little-endian).</summary>
@@ -626,6 +635,8 @@ namespace Rts.Sim.GameWorld
             Gatherer?.WriteTo(writer);
             writer.Write(Constructor != null);
             Constructor?.WriteTo(writer);
+            writer.Write(Combatant != null);
+            Combatant?.WriteTo(writer);
         }
 
         /// <summary>
@@ -756,12 +767,21 @@ namespace Rts.Sim.GameWorld
 
             Gatherer? gatherer = reader.ReadBoolean() ? Gatherer.ReadFrom(reader, map) : null;
             Constructor? constructor = reader.ReadBoolean() ? Constructor.ReadFrom(reader, map) : null;
+            Combatant? combatant = null;
+            if (reader.ReadBoolean())
+            {
+                // Životy se kontrolují proti max_hp typu – bez typu komponenta nedává smysl.
+                combatant = unitType == null
+                    ? throw new InvalidDataException("Snapshot: entita " + id + " má souboj, ale nemá typ jednotky.")
+                    : Combatant.ReadFrom(reader, map, unitType.MaxHp);
+            }
 
             return new Entity(id, ownerId, position, moveSpeed, movementIndex, collisionRadius, sightRange)
             {
                 UnitType = unitType,
                 Gatherer = gatherer,
                 Constructor = constructor,
+                Combatant = combatant,
                 MoveMode = mode,
                 MoveTarget = moveTarget,
                 MoveOrderId = orderId,

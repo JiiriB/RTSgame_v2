@@ -69,8 +69,13 @@ namespace Rts.Sim.GameWorld
         /// Verze 13: nejvíc stavitelů na stavbě a délka fronty výroby, zaplacená
         /// cena položek fronty a stavby, průběh stavby v jednotkách 1/60 kroku (úkol 4.5).
         /// Verze 14: uhýbání jednotce téhož rozkazu – komu a od kdy (úkol 5.0 A).
+        /// Verze 15: souboj – životy a útok jednotek, poškození budov, prohra hráčů
+        /// a výsledek zápasu (úkol 5.1).
         /// </summary>
-        private const int SnapshotVersion = 14;
+        private const int SnapshotVersion = 15;
+
+        /// <summary>Hodnota <see cref="WinningTeam"/>, dokud zápas běží nebo když nevyhrál nikdo (remíza).</summary>
+        public const int NoTeam = -1;
 
         /// <summary>
         /// Limit populace světa vytvořeného BEZ herních dat (testy pohybu). Ve hře
@@ -149,6 +154,49 @@ namespace Rts.Sim.GameWorld
         /// smí stavět a vyrábět) a uložená hra ji musí obnovit.
         /// </summary>
         private readonly string[] playerRaces = EmptyRaces();
+
+        /// <summary>
+        /// Vlastnil hráč někdy budovu (i základy)? Prohra „přišel o všechny budovy“
+        /// (úkol 5.1) se týká jen hráčů, kteří nějakou měli – hráč bez budov od
+        /// začátku (testy pohybu a těžby) neprohrává. Ve hře má každý hráč od startu
+        /// hlavní budovu. Index = PlayerId. Stav hry (hash, snapshot).
+        /// </summary>
+        private readonly bool[] playerHadBuilding = new bool[GameWorld.Map.MaxPlayers];
+
+        /// <summary>Je hráč poražený (úkol 5.1)? Index = PlayerId. Stav hry (hash, snapshot).</summary>
+        private readonly bool[] playerDefeated = new bool[GameWorld.Map.MaxPlayers];
+
+        /// <summary>
+        /// True, když zápas skončil – zbyl nejvýš jeden tým s neporaženým hráčem
+        /// (<see cref="Systems.MatchRules"/>). Simulace pak dál běží (prezentace
+        /// může dohrát animace), ale výsledek se už nemění.
+        /// </summary>
+        public bool IsMatchOver { get; internal set; }
+
+        /// <summary>Vítězný tým po konci zápasu; <see cref="NoTeam"/> = zápas běží, nebo remíza.</summary>
+        public int WinningTeam { get; internal set; } = NoTeam;
+
+        /// <summary>True, pokud hráč někdy vlastnil budovu (týká se ho prohra ztrátou budov).</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Pro neplatné číslo hráče.</exception>
+        public bool HadBuilding(int playerId) => playerHadBuilding[CheckedPlayer(playerId)];
+
+        /// <summary>True, pokud je hráč poražený (přišel o všechny budovy, úkol 5.1).</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Pro neplatné číslo hráče.</exception>
+        public bool IsDefeated(int playerId) => playerDefeated[CheckedPlayer(playerId)];
+
+        /// <summary>Označí hráče jako poraženého (volá <see cref="Systems.MatchRules"/>).</summary>
+        internal void MarkDefeated(int playerId)
+        {
+            playerDefeated[CheckedPlayer(playerId)] = true;
+        }
+
+        /// <summary>Vrátí <paramref name="playerId"/>, nebo vyhodí výjimku pro neplatné číslo hráče.</summary>
+        private static int CheckedPlayer(int playerId)
+        {
+            return IsValidPlayer(playerId)
+                ? playerId
+                : throw new ArgumentOutOfRangeException(nameof(playerId), "Neplatné číslo hráče " + playerId + ".");
+        }
 
         /// <summary>
         /// Limit populace hráče (úkol 4.4). Nastavení zápasu z dat – ve stavu je,
@@ -382,6 +430,12 @@ namespace Rts.Sim.GameWorld
             notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, problem, message));
         }
 
+        /// <summary>Přidá hlášku bez důvodu (souboj a konec zápasu, úkol 5.1).</summary>
+        internal void Notify(int playerId, NotificationKind kind, string message)
+        {
+            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, BuildProblem.None, message));
+        }
+
         /// <summary>Vyprázdní hlášky – volá <see cref="Simulation.Step"/> na začátku kroku.</summary>
         internal void ClearNotifications()
         {
@@ -569,6 +623,9 @@ namespace Rts.Sim.GameWorld
 
             Entity entity = CreateEntity(ownerId, position, unit.MoveSpeed, movementIndex, unit.CollisionRadius, unit.SightRange);
             entity.UnitType = unit;
+
+            // Souboj (úkol 5.1): každá jednotka z dat má životy a může útočit.
+            entity.Combatant = new Combatant(unit.MaxHp);
             if (unit.Role == UnitRole.Builder)
             {
                 // Komponenta těžby jen pro stavitele (úkol 4.2).
@@ -736,6 +793,7 @@ namespace Rts.Sim.GameWorld
             }
 
             AddBuilding(building);
+            playerHadBuilding[ownerId] = true;
             ReplaceHomesInside(building.Origin, building.Width, building.Height);
             Systems.VisionSystem.OnRealityChanged(this, building.Origin, building.Width, building.Height, TeamOf(ownerId));
             return building;
@@ -753,6 +811,7 @@ namespace Rts.Sim.GameWorld
             var building = new Building(AllocateId(), ownerId, type, origin, BuildingState.Foundation, 0, paidCost);
             buildings.Add(building);
             buildingsById.Add(building.Id, building);
+            playerHadBuilding[ownerId] = true;
             return building;
         }
 
@@ -770,7 +829,59 @@ namespace Rts.Sim.GameWorld
         }
 
         /// <summary>
-        /// Zničí budovu (úkol 4.4; souboj ji bude volat od úkolu 5.1): vlastníkovi
+        /// Odstraní jednotku ze světa – smrt v souboji nebo zánik jednotek poraženého
+        /// hráče (úkol 5.1). ID se už nikdy nepoužije znovu.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Nic dalšího se uklízet nemusí, a to záměrně – všechno, co na jednotku
+        /// odkazuje, je buď odvozené, nebo odkaz přes ID:
+        /// rezervace u ložisek a místa u staveb se odvozují z fází stavitelů
+        /// (mrtvý stavitel místo prostě přestane držet), skupina pohybu bez jednotek
+        /// zanikne v příštím kroku pohybu, dohled jednotky odrazítkuje příští
+        /// <see cref="FogOfWar.Restamp"/> a ostatní jednotky, které na ni útočily
+        /// nebo jí uhýbaly, zjistí přes <see cref="TryGetEntity"/>, že už neexistuje.
+        /// </para>
+        /// <para>
+        /// DETERMINISMUS: <c>List.Remove</c> zachová pořadí ostatních jednotek,
+        /// seznam zůstane seřazený podle ID. VÝKON: O(počet entit) na jednu smrt –
+        /// při hromadném umírání volej <see cref="RemoveEntities"/>.
+        /// </para>
+        /// </remarks>
+        /// <exception cref="ArgumentException">Když entita neexistuje.</exception>
+        internal void RemoveEntity(EntityId id)
+        {
+            if (!byId.Remove(id, out Entity? entity))
+            {
+                throw new ArgumentException("Entita " + id + " neexistuje.", nameof(id));
+            }
+
+            entities.Remove(entity);
+        }
+
+        /// <summary>
+        /// Odstraní všechny entity, pro které <paramref name="shouldRemove"/> vrátí true,
+        /// jedním průchodem (O(počet entit) celkem, ne na každou smrt).
+        /// </summary>
+        /// <returns>Počet odstraněných entit.</returns>
+        internal int RemoveEntities(Predicate<Entity> shouldRemove)
+        {
+            // DETERMINISMUS: RemoveAll zachová pořadí zbylých prvků (seřazené podle ID).
+            int removed = entities.RemoveAll(entity =>
+            {
+                if (!shouldRemove(entity))
+                {
+                    return false;
+                }
+
+                byId.Remove(entity.Id);
+                return true;
+            });
+            return removed;
+        }
+
+        /// <summary>
+        /// Zničí budovu (úkol 4.4; souboj ji volá od úkolu 5.1): vlastníkovi
         /// se vrátí 100 % ZAPLACENÉ ceny VŠECH položek fronty výroby (i rozpracované,
         /// úkol 4.5), fronta i bod shromáždění zaniknou s budovou a dlaždice se
         /// uvolní. Tým vlastníka to ví hned, nepřítel si budovu pamatuje, dokud
@@ -1160,6 +1271,16 @@ namespace Rts.Sim.GameWorld
                 hasher.Add(race);
             }
 
+            // Prohra hráčů a výsledek zápasu (úkol 5.1).
+            for (int player = 0; player < playerDefeated.Length; player++)
+            {
+                hasher.Add(playerHadBuilding[player]);
+                hasher.Add(playerDefeated[player]);
+            }
+
+            hasher.Add(IsMatchOver);
+            hasher.Add(WinningTeam);
+
             foreach (PlayerResources resources in playerResources)
             {
                 resources.AddToHash(ref hasher);
@@ -1228,6 +1349,15 @@ namespace Rts.Sim.GameWorld
             {
                 writer.Write(race);
             }
+
+            for (int player = 0; player < playerDefeated.Length; player++)
+            {
+                writer.Write(playerHadBuilding[player]);
+                writer.Write(playerDefeated[player]);
+            }
+
+            writer.Write(IsMatchOver);
+            writer.Write(WinningTeam);
 
             foreach (PlayerResources resources in playerResources)
             {
@@ -1338,6 +1468,23 @@ namespace Rts.Sim.GameWorld
                 {
                     throw new InvalidDataException("Snapshot obsahuje neplatnou rasu hráče " + player + ".");
                 }
+            }
+
+            for (int player = 0; player < world.playerDefeated.Length; player++)
+            {
+                world.playerHadBuilding[player] = reader.ReadBoolean();
+                world.playerDefeated[player] = reader.ReadBoolean();
+                if (world.playerDefeated[player] && !world.playerHadBuilding[player])
+                {
+                    throw new InvalidDataException("Snapshot: hráč " + player + " je poražený, ale nikdy neměl budovu.");
+                }
+            }
+
+            world.IsMatchOver = reader.ReadBoolean();
+            world.WinningTeam = reader.ReadInt32();
+            if (world.WinningTeam != NoTeam && (!world.IsMatchOver || !IsValidPlayer(world.WinningTeam)))
+            {
+                throw new InvalidDataException("Snapshot obsahuje neplatný výsledek zápasu.");
             }
 
             for (int player = 0; player < world.playerResources.Length; player++)
@@ -1462,6 +1609,10 @@ namespace Rts.Sim.GameWorld
             }
 
             world.fog.ReadFrom(reader, map);
+
+            // Razítka dohledu (odvozená data) se tu neobnovují – udělá to sladění
+            // viditelnosti na začátku prvního kroku (Simulation.Step), stejně jako
+            // v původní hře. Hash načteného světa tak odpovídá uloženému přesně.
             return world;
         }
 
@@ -1540,7 +1691,7 @@ namespace Rts.Sim.GameWorld
         }
 
         /// <summary>Vidí tým aspoň jednu dlaždici obdélníku?</summary>
-        private bool IsAnyTileVisible(int team, TileCoord origin, int rectWidth, int rectHeight)
+        internal bool IsAnyTileVisible(int team, TileCoord origin, int rectWidth, int rectHeight)
         {
             for (int y = origin.Y; y < origin.Y + rectHeight; y++)
             {

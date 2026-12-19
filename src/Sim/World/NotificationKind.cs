@@ -35,5 +35,21 @@ namespace Rts.Sim.GameWorld
         /// zůstane stát i s nákladem (PROVIZORNÍ).
         /// </summary>
         NothingToGatherNoStorage,
+
+        /// <summary>Budova hráče byla zničena v souboji (úkol 5.1).</summary>
+        BuildingDestroyed,
+
+        /// <summary>
+        /// Hráč přišel o všechny budovy a prohrál (úkol 5.1). Dostanou ji všichni
+        /// hráči zápasu (<see cref="PlayerNotification.PlayerId"/> = příjemce, text
+        /// říká, kdo prohrál).
+        /// </summary>
+        PlayerDefeated,
+
+        /// <summary>Zápas skončil a tým příjemce vyhrál (úkol 5.1).</summary>
+        MatchWon,
+
+        /// <summary>Zápas skončil a tým příjemce prohrál – nebo remíza (úkol 5.1).</summary>
+        MatchLost,
     }
 }

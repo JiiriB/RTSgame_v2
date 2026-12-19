@@ -312,7 +312,12 @@ namespace Rts.Sim.Tests.Systems
             {
                 for (int y = CorridorTop; y < CorridorTop + CorridorWidth; y++)
                 {
-                    units.Add(world.CreateUnit(owner, Warrior, new TileCoord(x, y).Center));
+                    // Nepřátelé jsou figuríny bez souboje (úkol 5.1): test ověřuje pravidla
+                    // pohybu (tvrdé blokování), ne boj; spojenci jsou skuteční bojovníci.
+                    var position = new TileCoord(x, y).Center;
+                    units.Add(world.AreAllies(Mover, owner)
+                        ? world.CreateUnit(owner, Warrior, position)
+                        : world.CreatePassiveUnit(owner, Warrior, position));
                 }
             }
 

@@ -31,9 +31,11 @@ namespace Rts.Sim.Commands
             Entity unit = world.GetEntity(UnitId);
             unit.Stop();
 
-            // Zastavení ruší i práci stavitele (těžbu, stavbu); náklad si nechá.
+            // Zastavení ruší i práci stavitele (těžbu, stavbu) a útok; náklad si nechá.
+            // Stojící bojová jednotka si pak v dalším kroku může sama najít cíl.
             unit.Gatherer?.ClearTask();
             unit.Constructor?.ClearTask();
+            unit.Combatant?.ClearOrder();
         }
     }
 }
