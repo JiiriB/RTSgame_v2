@@ -549,6 +549,52 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
 - Tabulka násobitelů typ útoku × typ brnění v `/data/combat.json`.
 - Střelci zatím střílí okamžitě (bez letu projektilu).
 
+**Rozhodnutí úkolu 5.1 (12/2026):**
+- (potvrzeno) **Automatický útok – pronásleduje a vrátí se:** stojící bojová
+  jednotka (bez rozkazu) napadne nepřítele v dohledu (`sight_range`), za cílem
+  jde nejvýš `chase.auto_distance_tiles` (PROVIZORNÍ 8, v `combat.json`)
+  od hlídaného místa (stanoviště, jinak místo, kde stála) a pak se na něj
+  vrátí. Cíl se vybírá jen v tomto okruhu (bez „ping-pongu“ na hranici).
+  Přednost mají jednotky (nejbližší, při shodě nižší `EntityId`), pak budovy.
+- (potvrzeno) **Stavitelé útočí jen na příkaz** (`AttackCommand`), sami ne.
+- **Pohyb bez útoku:** `MoveCommand`, `StopCommand`, těžba a stavba zruší
+  cíl útoku i hlídané místo; `AttackCommand` zruší těžbu a stavbu.
+- (potvrzeno) **Životy rozestavěné budovy rostou s průběhem stavby:** základy
+  napadnout nejde; po zablokování plochy má budova
+  `construction_start_hp_percent` (10 %) z `max_hp` a život roste úměrně práci
+  až do 100 %. Ukládá se jen utržené poškození (`DamageTaken`), životy
+  jsou odvozené: `aktuální maximum − poškození`.
+- (potvrzeno) **Prohra hráče:** hráč, který měl aspoň jednu budovu a přijde
+  o všechny (počítají se i rozestavěné a základy), prohrává; všechny jeho
+  jednotky zmizí. Tým prohrává, když prohrají všichni jeho hráči; zápas končí,
+  když zbývá jeden tým (`World.IsMatchOver`, `World.WinningTeam`; hlášky
+  `PlayerDefeated`, `MatchWon`, `MatchLost`). Hráči, kteří budovu nikdy
+  neměli (testy pohybu), neprohrávají.
+- (k potvrzení) **Dostřel se měří od okraje k okraji:** vzdálenost středů
+  minus kolizní poloměry obou jednotek; u budovy k nejbližšímu bodu jejího
+  obdélníku. `attack_range` nesmí být větší než `sight_range` (validace dat).
+- (k potvrzení) **Útoky v jednom kroku jsou současné:** mrtvé jednotky
+  se odstraní až na konci souboje, jednotka zabitá v tomtéž kroku ještě
+  udeří (dvě jednotky se mohou zabít navzájem). Pořadí podle `EntityId`
+  by jinak zvýhodňovalo starší jednotky.
+- (k potvrzení, PROVIZORNÍ) **Cíl zmizí v mlze:** jednotka s rozkazem útoku
+  dojde na místo, kde tým cíl naposledy viděl, a zastaví. Na jednotku
+  se útočí, jen když ji tým vidí; na budovu podle znalosti týmu.
+- **Letec** = jednotka, jejíž způsob pohybu nepoužívá hledání cesty
+  (`uses_pathfinding: false` v `movement.json`, dnes `air`).
+- **Pronásledování** je obyčejný rozkaz pohybu ke cíli; přeplánuje se nejdřív
+  po `chase.repath_interval_ticks` (10) krocích a jen když se cíl posunul
+  aspoň o dlaždici.
+- Viditelnost se slaďuje i **na začátku kroku** (před příkazy): souboj
+  se ptá „vidí tým cíl?“ a razítka dohledu jsou odvozená data (po načtení
+  hry chybí). Bez toho se načtená hra rozešla s původní.
+- Testy pohybu, kde nepřítel slouží jen jako překážka, používají **pasivní
+  jednotky** (`TestUnits.CreatePassiveUnit` – bez typu jednotky, neútočí).
+- Naměřeno (`tools/Benchmark combat`, 8 × 200 bojovníků a střelců, mapa
+  512 × 512): souboj stojí v průměru pod 0,4 ms za krok; celý krok má
+  medián ~9 ms, 99. percentil ~22 ms. Špičky (až ~90 ms) dělá **pohyb** v davu
+  1 600 jednotek ve středu mapy, ne souboj – úkol na optimalizaci pohybu.
+
 ### Mlha války a znalost týmu
 - **Hráči v jednom týmu sdílejí výhled i znalost.** Vše níže platí
   pro tým, ne pro jednotlivého hráče.

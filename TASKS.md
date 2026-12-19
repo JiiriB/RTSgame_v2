@@ -574,26 +574,6 @@ zablokovaných jednotka-kroků na testu davu 200 (mapa Brody původní
 i upravená), v esíčku a v chodbě široké 2 (20 proti 20) – před a po.
 Vypiš tabulku a porovnej se 3.5.*
 
-Výsledek (12/2026): hotovo podle CLAUDE.md („Přednost ve skupině 5.0 A“,
-„Míření v ohybu 5.0 B“, „Trpělivost žadatele o uhnutí“). Mapa Brody je zase
-původní (mělčina poloměr 26). Měření `tools/Benchmark arrival` (ustálení v krocích):
-dav 200 přes Brody původní > 6 000 → 1 771, přes upravenou 1 753 → 1 682,
-esíčko (výřez) > 6 000 → 1 908, chodba š. 2 (20 proti 20) 806 → 826,
-hustota 100 seedů průměr 2 050 → 1 984 (limit testu hustoty 2 500, rozhodnuto).
-Syntetické pravoúhlé ohyby (skála, les, budova; skupiny 2–20) procházely
-i před opravou – chybu vyvolá jen geometrie brodu (test na výřezu mapy).
-
-**5.0a Uváznutí v ústí úzké chodby (trychtýř)**
-Kontext (nalezeno v úkolu 5.0, chyba je i v kódu před 5.0): skupina
-60 bojovníků jde z velké místnosti do chodby široké 2 dlaždice
-(`BendMaps`, start → cíl). 39 z 60 se nedostane do chodby: jednotky se
-namačkají kolem ústí, část po 2 minutách „držení přednosti“ (strop 4.9a)
-rozkaz vzdá, zastaví přímo v ústí a ostatní je nedokážou vytlačit.
-Skupiny 2, 5 a 20 projdou; šířka 3 projde.
-Zadání: *Zjisti, proč jednotky téhož rozkazu v ústí drží přednost (strop
-4.9a se na frontu vlastní skupiny podle CLAUDE.md vztahovat nemá), a oprav to.
-Test: skupina 60 a 200 projde ústím chodby šířky 2 ze skály, lesa i budovy.*
-
 
 **5.1 Útok a smrt**
 Zadání: *Implementuj `AttackCommand`, automatické vyhledání cíle v dosahu,
@@ -604,6 +584,13 @@ Dodrž pravidlo „Cíle útoku“ z CLAUDE.md: doplň všem jednotkám pole
 včetně výjimek `can_target_air` / `can_target_ground`. Pro testy přidej
 dočasné testovací jednotky (letecká zblízka, letecká na dálku) jen
 do testovacích dat. Testy pro všechny čtyři řádky tabulky.*
+
+Výsledek (12/2026): hotovo podle CLAUDE.md („Rozhodnutí úkolu 5.1“).
+Testy `CombatTests`, `CombatMatchTests`, `CombatDataTests` (tabulka cílů,
+determinismus bitvy 1 200 kroků, uložení hry uprostřed boje). Testovací
+jednotky jsou jen v `CombatWorld` (testy). Měření `tools/Benchmark combat`:
+krok 8 × 200 medián ~9 ms; špičky pohybu ve velkém davu (až ~90 ms) zůstávají
+k řešení.
 
 **5.2 Schopnosti**
 Zadání: *Implementuj systém schopností podle CLAUDE.md: aktivní, pasivní
@@ -685,6 +672,14 @@ Zadání: *Výběr jednotek (klik, obdélník, Shift pro přidání), pravé tla
 Zadání: *Lišta se všemi 6 surovinami hráče (ikona + množství) a populací
 (aktuální / limit). Zástupné ikony stačí. Hodnoty se jen čtou ze stavu
 simulace.*
+
+*Hlášky pro hráče: zobraz hlášky ze simulace (`World.Notifications` –
+výstup kroku, ne stav) jako krátké zprávy na obrazovce, jen pro hráče,
+kterému patří. Minimálně: „Stavitel nemá co těžit“ (úkol 4.5), „Stavba
+nebyla zahájena“ s důvodem, „Jednotka nemůže opustit budovu“, odmítnuté
+příkazy s důvodem, „Stavba dokončena“, dokončená jednotka (`UnitProduced`).
+U hlášky o staviteli bez práce umožni kliknutím vybrat daného stavitele.
+Texty přes systém překladů (6.7).*
 
 **6.4 HUD – panel vybrané jednotky**
 Zadání: *Spodní panel: u jedné vybrané jednotky portrét (zástupný),
