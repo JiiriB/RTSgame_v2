@@ -10,16 +10,21 @@ namespace Rts.Sim.Systems
     /// <summary>
     /// Souboj (úkol 5.1): regenerace, automatické vyhledání cíle, pronásledování,
     /// útok s cooldownem, poškození podle tabulky útok × brnění, smrt jednotky
-    /// a zničení budovy. Běží hned po pohybu.
+    /// a zničení budovy. Od úkolu 5.2 i schopnosti: mana, cooldowny, aury,
+    /// vyhnutí a seslání aktivní schopnosti (<see cref="AbilityEffects"/>).
+    /// Běží hned po pohybu.
     /// </summary>
     /// <remarks>
     /// <para>
     /// <b>Fáze kroku</b> (pořadí je pevné):
-    /// 1) regenerace a odpočet cooldownu všech jednotek – PŘED útoky, aby výsledek
-    ///    nezávisel na tom, kdo je v seznamu dřív;
-    /// 2) prostorová mřížka z pozic PO pohybu (hledání cílů);
+    /// 1) regenerace životů a many, odpočet cooldownu útoku i schopností všech
+    ///    jednotek – PŘED útoky, aby výsledek nezávisel na tom, kdo je v seznamu dřív;
+    /// 2) prostorová mřížka z pozic PO pohybu (hledání cílů, dosah aur);
+    /// 2b) aury – léčení jednotek v dosahu (úkol 5.2), před údery: jednotka
+    ///    s posledním životem dostane léčení dřív, než ji zasáhne úder;
     /// 3) každá jednotka v pořadí ID: najde / ověří cíl, je-li v dostřelu, zastaví
-    ///    a udeří (když jí doběhl cooldown), jinak se zařadí k pronásledování;
+    ///    a udeří (když jí doběhl cooldown; na jednotku s vyhnutím se hází), nebo
+    ///    sešle čekající schopnost; jinak se zařadí k pronásledování;
     /// 4) cesty za cíli – po skupinách se stejným cílem (jeden flow field pro celou
     ///    skupinu místo stovek A*);
     /// 5) smrt: jednotky s životy ≤ 0 zmizí, budovy s životy ≤ 0 se zničí.
@@ -87,6 +92,9 @@ namespace Rts.Sim.Systems
             // 2) Mřížka pro hledání cílů (pozice po pohybu).
             BuildGrid(world);
 
+            // 2b) Aury (úkol 5.2).
+            AbilityEffects.ApplyAuras(world);
+
             // 3) Jednotky. Klíč skupiny pronásledování: (cíl, vlastník) – jeden rozkaz
             // smí mít jen jednotky jednoho hráče (hledání cesty plánuje podle znalosti týmu).
             var chases = new SortedDictionary<long, List<Entity>>();
@@ -133,6 +141,23 @@ namespace Rts.Sim.Systems
         /// </summary>
         internal static void AssignCommanded(World world, IReadOnlyList<Entity> units, EntityId targetId, FixVec2 targetPosition)
         {
+            AssignInternal(world, units, AttackMode.Commanded, Combatant.NoAbility, targetId, targetPosition);
+        }
+
+        /// <summary>
+        /// Seslání schopnosti na příkaz hráče (<see cref="Commands.UseAbilityCommand"/>,
+        /// úkol 5.2): jednotka <paramref name="unit"/> půjde k cíli jako při útoku
+        /// a v dosahu schopnosti ji sešle (fáze 3 souboje). Je-li cíl už v dosahu,
+        /// zastaví a sešle v tomtéž kroku – seslání má tak jedinou cestu.
+        /// </summary>
+        internal static void AssignAbility(World world, Entity unit, int abilityIndex, EntityId targetId, FixVec2 targetPosition)
+        {
+            AssignInternal(world, new[] { unit }, AttackMode.Ability, abilityIndex, targetId, targetPosition);
+        }
+
+        /// <summary>Společná část útoku a seslání na příkaz: zruší práci, nastaví cíl, vydá cestu.</summary>
+        private static void AssignInternal(World world, IReadOnlyList<Entity> units, AttackMode mode, int abilityIndex, EntityId targetId, FixVec2 targetPosition)
+        {
             var chasers = new List<Entity>(units.Count);
             foreach (Entity unit in units)
             {
@@ -141,8 +166,16 @@ namespace Rts.Sim.Systems
                 unit.Constructor?.ClearTask();
                 Combatant combatant = unit.Combatant!;
                 combatant.ClearOrder();
-                combatant.SetTarget(AttackMode.Commanded, targetId, targetPosition);
-                if (IsTargetInRange(world, unit, targetId))
+                if (mode == AttackMode.Ability)
+                {
+                    combatant.SetAbilityTarget(abilityIndex, targetId, targetPosition);
+                }
+                else
+                {
+                    combatant.SetTarget(mode, targetId, targetPosition);
+                }
+
+                if (IsTargetInRange(world, unit, targetId, RangeOf(unit, combatant)))
                 {
                     unit.Stop();
                 }
@@ -158,7 +191,11 @@ namespace Rts.Sim.Systems
             }
         }
 
-        /// <summary>Regenerace životů (<c>hp_regen</c> za krok, nejvýš na <c>max_hp</c>) a odpočet cooldownu.</summary>
+        /// <summary>
+        /// Regenerace životů (<c>hp_regen</c> za krok, nejvýš na <c>max_hp</c>) a many
+        /// (<c>mana_regen</c>, nejvýš na <c>max_mana</c>), odpočet cooldownu útoku
+        /// i všech schopností (úkol 5.2).
+        /// </summary>
         private static void RegenerateAndCool(Entity entity)
         {
             Combatant? combatant = entity.Combatant;
@@ -172,10 +209,19 @@ namespace Rts.Sim.Systems
                 combatant.CooldownLeft--;
             }
 
-            Fix maxHp = Fix.FromInt(entity.UnitType!.MaxHp);
+            combatant.CoolAbilities();
+
+            UnitDef type = entity.UnitType!;
+            Fix maxHp = Fix.FromInt(type.MaxHp);
             if (combatant.Hp < maxHp)
             {
-                combatant.Hp = Fix.Min(maxHp, combatant.Hp + entity.UnitType.HpRegen);
+                combatant.Hp = Fix.Min(maxHp, combatant.Hp + type.HpRegen);
+            }
+
+            Fix maxMana = Fix.FromInt(type.MaxMana);
+            if (combatant.Mana < maxMana)
+            {
+                combatant.Mana = Fix.Min(maxMana, combatant.Mana + type.ManaRegen);
             }
         }
 
@@ -250,9 +296,10 @@ namespace Rts.Sim.Systems
                 return;
             }
 
+            Fix range = RangeOf(entity, combatant);
             bool inRange = targetUnit != null
-                ? CombatGeometry.IsUnitInRange(entity, targetUnit, type.AttackRange)
-                : CombatGeometry.IsRectInRange(entity, knownBuilding!.Origin, knownBuilding.Width, knownBuilding.Height, type.AttackRange);
+                ? CombatGeometry.IsUnitInRange(entity, targetUnit, range)
+                : CombatGeometry.IsRectInRange(entity, knownBuilding!.Origin, knownBuilding.Width, knownBuilding.Height, range);
 
             if (inRange)
             {
@@ -262,12 +309,20 @@ namespace Rts.Sim.Systems
                     entity.Stop();
                 }
 
+                // Seslání schopnosti (úkol 5.2): cíl schopnosti je vždy jednotka (Resolve).
+                // Sesílá i jednotka zasažená v tomto kroku – současnost jako u úderů.
+                if (combatant.Mode == AttackMode.Ability)
+                {
+                    AbilityEffects.Cast(world, entity, targetUnit!);
+                    return;
+                }
+
                 if (combatant.CooldownLeft == 0)
                 {
                     // Budova v mlze (znalost ji drží, skutečnost ještě neověřená) se nebije.
                     if (targetUnit != null)
                     {
-                        Strike(world, type, targetUnit);
+                        Strike(world, entity, targetUnit);
                         combatant.CooldownLeft = type.AttackCooldown;
                     }
                     else if (targetBuilding != null)
@@ -330,11 +385,14 @@ namespace Rts.Sim.Systems
             knownBuilding = null;
             int team = world.TeamOf(entity.OwnerId);
 
+            bool ability = combatant.Mode == AttackMode.Ability;
             if (world.TryGetEntity(combatant.TargetId, out Entity? unit))
             {
+                // Schopnost míří podle pravidla pro útok na dálku (úkol 5.2), běžný útok podle typu jednotky.
+                bool allowed = ability ? TargetRules.CanAbilityTargetUnit(world.Map, entity, unit) : TargetRules.CanTargetUnit(world.Map, entity, unit);
                 if (unit.Combatant == null || unit.Combatant.Hp <= Fix.Zero
                     || world.AreAllies(entity.OwnerId, unit.OwnerId)
-                    || !TargetRules.CanTargetUnit(world.Map, entity, unit))
+                    || !allowed)
                 {
                     return TargetStatus.Gone;
                 }
@@ -347,6 +405,12 @@ namespace Rts.Sim.Systems
                 targetUnit = unit;
                 combatant.TargetLastSeen = unit.Position;
                 return TargetStatus.Valid;
+            }
+
+            // Schopnost na cíl míří jen na jednotky – budova (ani zničená jednotka) cílem není.
+            if (ability)
+            {
+                return TargetStatus.Gone;
             }
 
             KnownObject? known = world.Fog.GetKnowledge(team).Find(combatant.TargetId);
@@ -393,7 +457,22 @@ namespace Rts.Sim.Systems
         {
             AttackMode mode = combatant.Mode;
             FixVec2 lastSeen = combatant.TargetLastSeen;
+            int abilityIndex = combatant.PendingAbility;
             combatant.ClearTarget();
+
+            // Seslání schopnosti (úkol 5.2, PROVIZORNÍ): cíl zemřel nebo zmizel v mlze →
+            // seslání se zruší a jednotka zastaví; nic se neodečetlo (platí se až při seslání).
+            if (mode == AttackMode.Ability)
+            {
+                if (entity.HasMoveTarget)
+                {
+                    entity.Stop();
+                }
+
+                string name = entity.UnitType!.AbilityDefs[abilityIndex].Name;
+                world.Notify(entity.OwnerId, NotificationKind.AbilityCancelled, entity.Id, name + " nebyla seslána: cíl zmizel.");
+                return;
+            }
 
             if (mode == AttackMode.Commanded)
             {
@@ -441,32 +520,76 @@ namespace Rts.Sim.Systems
             }
         }
 
-        /// <summary>Úder na jednotku: odečte poškození podle tabulky útok × brnění.</summary>
-        private static void Strike(World world, UnitDef attacker, Entity target)
+        /// <summary>
+        /// Úder na jednotku: odečte poškození podle tabulky útok × brnění. Má-li cíl
+        /// schopnost „Vyhnutí“, nejdřív se hodí, zda útok mine (úkol 5.2) – pak cíl
+        /// neztratí nic a oba hráči dostanou hlášku pro efekt „minul“. Cooldown
+        /// útočníka běží i po minutí (útok proběhl, jen netrefil).
+        /// </summary>
+        private static void Strike(World world, Entity attacker, Entity target)
         {
+            if (AbilityEffects.RollEvade(world, target))
+            {
+                world.Notify(target.OwnerId, NotificationKind.AttackEvaded, target.Id, "Útok minul.");
+                if (attacker.OwnerId != target.OwnerId)
+                {
+                    world.Notify(attacker.OwnerId, NotificationKind.AttackEvaded, target.Id, "Útok minul.");
+                }
+
+                return;
+            }
+
+            UnitDef type = attacker.UnitType!;
             UnitDef defender = target.UnitType!;
-            int damage = world.Map.Combat.ComputeDamage(attacker.Damage, attacker.DamageType, defender.Armor, defender.ArmorType);
+            DealDamage(target, world.Map.Combat.ComputeDamage(type.Damage, type.DamageType, defender.Armor, defender.ArmorType));
+        }
+
+        /// <summary>
+        /// Jediná cesta poškození jednotky (údery, schopnosti; úkol 5.2): odečte celé
+        /// poškození od životů. Pod nulu se smí – jednotka zemře na konci kroku.
+        /// </summary>
+        internal static void DealDamage(Entity target, int damage)
+        {
             target.Combatant!.Hp -= Fix.FromInt(damage);
         }
 
-        /// <summary>Úder na budovu: přičte utržené poškození (nejvýš <c>max_hp</c> – víc nemá smysl a nepřeteče).</summary>
+        /// <summary>
+        /// Dosah, který pro jednotku platí: při seslání schopnosti dosah schopnosti,
+        /// jinak dostřel běžného útoku. Obojí se měří od okraje k okraji.
+        /// </summary>
+        private static Fix RangeOf(Entity unit, Combatant combatant)
+        {
+            return combatant.Mode == AttackMode.Ability
+                ? unit.UnitType!.AbilityDefs[combatant.PendingAbility].Range
+                : unit.UnitType!.AttackRange;
+        }
+
+        /// <summary>Úder na budovu: spočítá poškození a předá ho <see cref="DealDamage(Building, int)"/>.</summary>
         private static void Strike(World world, UnitDef attacker, Building target)
         {
-            int damage = world.Map.Combat.ComputeDamage(attacker.Damage, attacker.DamageType, target.Type.Armor, target.Type.ArmorType);
+            DealDamage(target, world.Map.Combat.ComputeDamage(attacker.Damage, attacker.DamageType, target.Type.Armor, target.Type.ArmorType));
+        }
+
+        /// <summary>
+        /// Jediná cesta poškození budovy: přičte utržené poškození (nejvýš <c>max_hp</c> –
+        /// víc nemá smysl a nepřeteče). Budovy se nevyhýbají.
+        /// </summary>
+        internal static void DealDamage(Building target, int damage)
+        {
             target.DamageTaken = (int)System.Math.Min((long)target.DamageTaken + damage, target.Type.MaxHp);
         }
 
-        /// <summary>Je cíl s ID <paramref name="targetId"/> (jednotka nebo budova podle znalosti) v dostřelu?</summary>
-        private static bool IsTargetInRange(World world, Entity unit, EntityId targetId)
+        /// <summary>Je cíl s ID <paramref name="targetId"/> (jednotka nebo budova podle znalosti) v dosahu <paramref name="range"/>?</summary>
+        private static bool IsTargetInRange(World world, Entity unit, EntityId targetId, Fix range)
         {
             if (world.TryGetEntity(targetId, out Entity? target))
             {
-                return IsInRange(unit, target);
+                return CombatGeometry.IsUnitInRange(unit, target, range);
             }
 
             KnownObject? known = world.Fog.GetKnowledge(world.TeamOf(unit.OwnerId)).Find(targetId);
             return known != null
-                && CombatGeometry.IsRectInRange(unit, known.Origin, known.Width, known.Height, unit.UnitType!.AttackRange);
+                && CombatGeometry.IsRectInRange(unit, known.Origin, known.Width, known.Height, range);
         }
 
         /// <summary>

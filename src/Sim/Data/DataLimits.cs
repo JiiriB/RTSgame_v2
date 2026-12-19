@@ -16,6 +16,9 @@ namespace Rts.Sim.Data
         /// <summary>Nejvyšší počet životů.</summary>
         public const int MaxHitPoints = 1_000_000;
 
+        /// <summary>Nejvyšší mana jednotky (<c>max_mana</c>, cena schopnosti <c>mana_cost</c>; úkol 5.2).</summary>
+        public const int MaxMana = 1_000_000;
+
         /// <summary>Nejvyšší hodnota brnění a poškození.</summary>
         public const int MaxCombatValue = 100_000;
 

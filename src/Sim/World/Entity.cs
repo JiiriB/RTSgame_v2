@@ -773,7 +773,7 @@ namespace Rts.Sim.GameWorld
                 // Životy se kontrolují proti max_hp typu – bez typu komponenta nedává smysl.
                 combatant = unitType == null
                     ? throw new InvalidDataException("Snapshot: entita " + id + " má souboj, ale nemá typ jednotky.")
-                    : Combatant.ReadFrom(reader, map, unitType.MaxHp);
+                    : Combatant.ReadFrom(reader, map, unitType);
             }
 
             return new Entity(id, ownerId, position, moveSpeed, movementIndex, collisionRadius, sightRange)

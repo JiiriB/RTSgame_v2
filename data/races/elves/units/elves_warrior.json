@@ -8,6 +8,8 @@
   "population": 2,
   "max_hp": 650,
   "hp_regen": "1/10",
+  "max_mana": 0,
+  "mana_regen": 0,
   "armor": 4,
   "armor_type": "heavy",
   "attack_style": "melee",

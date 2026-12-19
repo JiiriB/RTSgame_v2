@@ -71,8 +71,10 @@ namespace Rts.Sim.GameWorld
         /// Verze 14: uhýbání jednotce téhož rozkazu – komu a od kdy (úkol 5.0 A).
         /// Verze 15: souboj – životy a útok jednotek, poškození budov, prohra hráčů
         /// a výsledek zápasu (úkol 5.1).
+        /// Verze 16: schopnosti – mana, cooldowny schopností, rozpracované léčení
+        /// aurou a čekající seslání (úkol 5.2).
         /// </summary>
-        private const int SnapshotVersion = 15;
+        private const int SnapshotVersion = 16;
 
         /// <summary>Hodnota <see cref="WinningTeam"/>, dokud zápas běží nebo když nevyhrál nikdo (remíza).</summary>
         public const int NoTeam = -1;
@@ -436,6 +438,12 @@ namespace Rts.Sim.GameWorld
             notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, BuildProblem.None, message));
         }
 
+        /// <summary>Přidá hlášku týkající se jednotky <paramref name="subject"/> (schopnosti, úkol 5.2).</summary>
+        internal void Notify(int playerId, NotificationKind kind, EntityId subject, string message)
+        {
+            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, subject, message));
+        }
+
         /// <summary>Vyprázdní hlášky – volá <see cref="Simulation.Step"/> na začátku kroku.</summary>
         internal void ClearNotifications()
         {
@@ -624,8 +632,9 @@ namespace Rts.Sim.GameWorld
             Entity entity = CreateEntity(ownerId, position, unit.MoveSpeed, movementIndex, unit.CollisionRadius, unit.SightRange);
             entity.UnitType = unit;
 
-            // Souboj (úkol 5.1): každá jednotka z dat má životy a může útočit.
-            entity.Combatant = new Combatant(unit.MaxHp);
+            // Souboj (úkol 5.1): každá jednotka z dat má životy a může útočit;
+            // od úkolu 5.2 i manu, cooldowny schopností a počítadla aur.
+            entity.Combatant = new Combatant(unit, Map.AuraAbilities.Count);
             if (unit.Role == UnitRole.Builder)
             {
                 // Komponenta těžby jen pro stavitele (úkol 4.2).

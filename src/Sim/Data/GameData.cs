@@ -66,6 +66,19 @@ namespace Rts.Sim.Data
             unitsById = Index(units, u => u.Id);
             buildingsById = Index(buildings, b => b.Id);
             abilitiesById = Index(abilities, a => a.Id);
+
+            // Úkol 5.2: jednotky dostanou přímo definice svých schopností (pořadí jako
+            // v datech) – simulace pak za běhu nehledá schopnosti podle textu.
+            foreach (UnitDef unit in units)
+            {
+                var defs = new AbilityDef[unit.Abilities.Count];
+                for (int i = 0; i < defs.Length; i++)
+                {
+                    defs[i] = abilitiesById[unit.Abilities[i]];
+                }
+
+                unit.AbilityDefs = defs;
+            }
         }
 
         /// <summary>Suroviny v pořadí z <c>resources.json</c>.</summary>

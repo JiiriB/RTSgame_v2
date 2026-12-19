@@ -9,8 +9,15 @@ namespace Rts.Sim.Data
     /// obecných efektů (<see cref="AbilityEffectDef"/>) s cooldownem, cenou a dosahem.
     /// </summary>
     /// <remarks>
-    /// PROVIZORNÍ: konkrétní schopnosti navrhne vývojář (úkol 5.2).
-    /// Formát popisuje <c>data/abilities/README.md</c>.
+    /// <para>
+    /// Formát popisuje <c>data/abilities/README.md</c>. Konkrétní schopnosti ras
+    /// navrhne vývojář; úkol 5.2 přinesl systém a tři testovací schopnosti.
+    /// </para>
+    /// <para>
+    /// Které kombinace druhu schopnosti a efektů simulace umí, hlídá
+    /// <see cref="GameDataValidator"/> – ostatní data odmítne, aby schopnost
+    /// v datech nikdy „tiše nic nedělala“.
+    /// </para>
     /// </remarks>
     public sealed class AbilityDef
     {
@@ -40,7 +47,13 @@ namespace Rts.Sim.Data
         /// <summary>Prodleva mezi použitími v krocích (0 = bez prodlevy).</summary>
         public int Cooldown { get; init; }
 
-        /// <summary>Cena jednoho použití v surovinách (může být prázdná).</summary>
+        /// <summary>
+        /// Cena jednoho použití v maně sesílatele (<c>mana_cost</c>, úkol 5.2).
+        /// Odečte se při seslání; jednotka musí mít aspoň tolik many.
+        /// </summary>
+        public int ManaCost { get; init; }
+
+        /// <summary>Cena jednoho použití v surovinách hráče (může být prázdná); odečte se při seslání.</summary>
         public IReadOnlyList<ResourceAmount> Cost { get; init; } = Array.Empty<ResourceAmount>();
 
         /// <summary>Dosah v dlaždicích (u aury poloměr působení; 0 = jen na sebe).</summary>
@@ -61,6 +74,7 @@ namespace Rts.Sim.Data
                 Description = reader.ReadString("description"),
                 Type = reader.ReadEnum("type", TypeNames),
                 Cooldown = reader.ReadInt("cooldown", 0, DataLimits.MaxDurationTicks),
+                ManaCost = reader.ReadInt("mana_cost", 0, DataLimits.MaxMana),
                 Cost = ResourceAmount.ReadCost(reader, "cost"),
                 Range = reader.ReadFix("range", Fix.Zero, DataLimits.MaxDistance),
                 Effects = effects,

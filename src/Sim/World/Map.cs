@@ -85,6 +85,7 @@ namespace Rts.Sim.GameWorld
             DepositTypes = depositTypes;
             BuildingTypes = buildingTypes;
             UnitTypes = unitTypes;
+            AuraAbilities = CollectAuras(unitTypes);
             Combat = combat;
 
             // Odvozená data: spočítají se vždy znovu ze stejného vstupu,
@@ -187,6 +188,51 @@ namespace Rts.Sim.GameWorld
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Všechny aury, které má některý typ jednotky (úkol 5.2), seřazené podle id.
+        /// Index v seznamu je index počítadla léčení v
+        /// <see cref="Combatant.AuraProgress"/> – každá jednotka má jedno počítadlo
+        /// na každý druh aury. Odvozeno z typů jednotek, takže po načtení hry se
+        /// stejnou mapou vyjde stejně.
+        /// </summary>
+        public IReadOnlyList<AbilityDef> AuraAbilities { get; }
+
+        /// <summary>Index aury v <see cref="AuraAbilities"/>, nebo −1.</summary>
+        public int IndexOfAura(AbilityDef ability)
+        {
+            for (int i = 0; i < AuraAbilities.Count; i++)
+            {
+                if (ReferenceEquals(AuraAbilities[i], ability))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// Sesbírá aury všech typů jednotek bez duplicit, seřazené podle id.
+        /// DETERMINISMUS: řazení podle id (ordinal) – pořadí nezávisí na pořadí souborů.
+        /// </summary>
+        private static List<AbilityDef> CollectAuras(IReadOnlyList<UnitDef> unitTypes)
+        {
+            var auras = new List<AbilityDef>();
+            foreach (UnitDef type in unitTypes)
+            {
+                foreach (AbilityDef ability in type.AbilityDefs)
+                {
+                    if (ability.Type == AbilityType.Aura && !auras.Contains(ability))
+                    {
+                        auras.Add(ability);
+                    }
+                }
+            }
+
+            auras.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            return auras;
         }
 
         /// <summary>

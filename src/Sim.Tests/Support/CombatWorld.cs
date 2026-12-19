@@ -24,6 +24,18 @@ namespace Rts.Sim.Tests.Support
     /// <item><see cref="Glass"/> – „skleněné dělo“: zabije jednou ranou a jednou
     /// ranou zemře – test současnosti útoků.</item>
     /// </list>
+    /// Úkol 5.2 – testovací schopnosti (<see cref="HealingAura"/>, <see cref="Evasion"/>,
+    /// <see cref="MagicMissile"/>) a jednotky, které je mají (zadání: „schopnosti 1–3
+    /// dej v testech testovacím jednotkám“; které jednotky ras je dostanou ve hře,
+    /// rozhodne vývojář):
+    /// <list type="bullet">
+    /// <item><see cref="Healer"/> – terč s Aurou léčení (bez útoku);</item>
+    /// <item><see cref="Evader"/> – terč s Vyhnutím (bez útoku, 100 000 životů);</item>
+    /// <item><see cref="EvadingHealer"/> – terč s aurou i vyhnutím (100 000 životů);</item>
+    /// <item><see cref="Mage"/> – mág s Magickou střelou a manou, bez běžného útoku
+    /// (poškození 0) – počítá se jen střela;</item>
+    /// <item><see cref="PoorMage"/> – mág s manou jen na jednu střelu (test „bez many“).</item>
+    /// </list>
     /// </remarks>
     public static class CombatWorld
     {
@@ -47,6 +59,48 @@ namespace Rts.Sim.Tests.Support
 
         /// <summary>Skleněné dělo: 10 životů, rána za 50, dostřel 5.</summary>
         public const string Glass = "elves_test_glass";
+
+        /// <summary>Testovací aura: +1 HP každých 10 kroků spřáteleným jednotkám do 5 dlaždic.</summary>
+        public const string HealingAura = "test_healing_aura";
+
+        /// <summary>Testovací pasivní schopnost: 20% šance, že běžný útok mine.</summary>
+        public const string Evasion = "test_evasion";
+
+        /// <summary>Testovací aktivní schopnost: 40 magického poškození, 30 many, cooldown 50, dosah 6.</summary>
+        public const string MagicMissile = "test_magic_missile";
+
+        /// <summary>Terč s aurou léčení (500 životů, bez útoku a regenerace).</summary>
+        public const string Healer = "elves_test_healer";
+
+        /// <summary>Terč s vyhnutím (500 životů, lehké brnění 0, bez útoku).</summary>
+        public const string Evader = "elves_test_evader";
+
+        /// <summary>Terč s aurou léčení i vyhnutím.</summary>
+        public const string EvadingHealer = "elves_test_evading_healer";
+
+        /// <summary>Mág: mana 100, doplňování ½ za krok, Magická střela, bez běžného útoku.</summary>
+        public const string Mage = "elves_test_mage";
+
+        /// <summary>Mág bez doplňování many: mana 30 = přesně jedna střela.</summary>
+        public const string PoorMage = "elves_test_poor_mage";
+
+        /// <summary>Životy terčů s vyhnutím – vydrží stovky úderů (statistika vyhnutí).</summary>
+        public const int EvaderHp = 100_000;
+
+        /// <summary>Poškození Magické střely v datech.</summary>
+        public const int MissileDamage = 40;
+
+        /// <summary>Cena Magické střely v maně.</summary>
+        public const int MissileManaCost = 30;
+
+        /// <summary>Cooldown Magické střely v krocích.</summary>
+        public const int MissileCooldown = 50;
+
+        /// <summary>Dosah Magické střely v dlaždicích.</summary>
+        public const int MissileRange = 6;
+
+        /// <summary>Maximální mana mága.</summary>
+        public const int MageMaxMana = 100;
 
         private static readonly Lazy<GameData> LazyData = new Lazy<GameData>(LoadData);
 
@@ -124,9 +178,26 @@ namespace Rts.Sim.Tests.Support
             simulation.Order(tick => new AttackCommand(player, tick, ids, target));
         }
 
+        /// <summary>Příkaz k seslání schopnosti v aktuálním kroku.</summary>
+        public static void UseAbility(this Simulation simulation, int player, Entity caster, string abilityId, Entity target)
+        {
+            simulation.Order(tick => new UseAbilityCommand(player, tick, caster.Id, abilityId, target.Id));
+        }
+
+        /// <summary>Mana jednotky jako Fix.</summary>
+        public static Fix Mana(this Entity unit) => unit.Combatant!.Mana;
+
         private static GameData LoadData()
         {
             using var fixture = new DataFixture();
+            fixture.Write("abilities/" + HealingAura + ".json", AbilityJson(HealingAura, "aura", 0, 0, "5", "{ \"type\": \"heal\", \"amount\": 1, \"interval\": 10 }"));
+            fixture.Write("abilities/" + Evasion + ".json", AbilityJson(Evasion, "passive", 0, 0, "0", "{ \"type\": \"evade\", \"chance_percent\": 20 }"));
+            fixture.Write("abilities/" + MagicMissile + ".json", AbilityJson(MagicMissile, "active", MissileCooldown, MissileManaCost, MissileRange.ToString(), "{ \"type\": \"damage\", \"amount\": " + MissileDamage + ", \"damage_type\": \"magic\" }"));
+            fixture.Write("races/elves/units/" + Healer + ".json", UnitJson(Healer, "melee", "melee", "ground", damage: 0, damageType: "normal", range: "1", cooldown: 10, speed: "1/4", maxHp: 500, abilities: "\"" + HealingAura + "\""));
+            fixture.Write("races/elves/units/" + Evader + ".json", UnitJson(Evader, "melee", "melee", "ground", damage: 0, damageType: "normal", range: "1", cooldown: 10, speed: "1/4", maxHp: EvaderHp, abilities: "\"" + Evasion + "\""));
+            fixture.Write("races/elves/units/" + EvadingHealer + ".json", UnitJson(EvadingHealer, "melee", "melee", "ground", damage: 0, damageType: "normal", range: "1", cooldown: 10, speed: "1/4", maxHp: EvaderHp, abilities: "\"" + HealingAura + "\", \"" + Evasion + "\""));
+            fixture.Write("races/elves/units/" + Mage + ".json", UnitJson(Mage, "ranged", "ranged", "ground", damage: 0, damageType: "normal", range: "5", cooldown: 10, speed: "3/10", maxHp: 300, maxMana: MageMaxMana, manaRegen: "1/2", abilities: "\"" + MagicMissile + "\""));
+            fixture.Write("races/elves/units/" + PoorMage + ".json", UnitJson(PoorMage, "ranged", "ranged", "ground", damage: 0, damageType: "normal", range: "5", cooldown: 10, speed: "3/10", maxHp: 300, maxMana: MissileManaCost, manaRegen: "0", abilities: "\"" + MagicMissile + "\""));
             fixture.Write("races/elves/units/" + AirMelee + ".json", UnitJson(AirMelee, "melee", "melee", "air", damage: 20, damageType: "normal", range: "1", cooldown: 10, speed: "3/10", maxHp: 300));
             fixture.Write("races/elves/units/" + AirRanged + ".json", UnitJson(AirRanged, "ranged", "ranged", "air", damage: 15, damageType: "pierce", range: "5", cooldown: 12, speed: "1/2", maxHp: 300));
             fixture.Write("races/elves/units/" + AntiAirMelee + ".json", UnitJson(AntiAirMelee, "melee", "melee", "ground", damage: 20, damageType: "normal", range: "1", cooldown: 10, speed: "3/10", maxHp: 300, extra: "\"can_target_air\": true,"));
@@ -136,7 +207,22 @@ namespace Rts.Sim.Tests.Support
             return fixture.Load();
         }
 
-        private static string UnitJson(string id, string role, string style, string movement, int damage, string damageType, string range, int cooldown, string speed, int maxHp, int armor = 0, string armorType = "light", string extra = "")
+        private static string AbilityJson(string id, string type, int cooldown, int manaCost, string range, string effect)
+        {
+            return "{\n"
+                + "  \"id\": \"" + id + "\",\n"
+                + "  \"name\": \"Testovací " + id + "\",\n"
+                + "  \"description\": \"Testovací schopnost (úkol 5.2).\",\n"
+                + "  \"type\": \"" + type + "\",\n"
+                + "  \"cooldown\": " + cooldown + ",\n"
+                + "  \"mana_cost\": " + manaCost + ",\n"
+                + "  \"cost\": {},\n"
+                + "  \"range\": " + range + ",\n"
+                + "  \"effects\": [ " + effect + " ]\n"
+                + "}\n";
+        }
+
+        private static string UnitJson(string id, string role, string style, string movement, int damage, string damageType, string range, int cooldown, string speed, int maxHp, int armor = 0, string armorType = "light", string extra = "", int maxMana = 0, string manaRegen = "0", string abilities = "")
         {
             return "{\n"
                 + "  \"id\": \"" + id + "\",\n"
@@ -148,6 +234,8 @@ namespace Rts.Sim.Tests.Support
                 + "  \"population\": 1,\n"
                 + "  \"max_hp\": " + maxHp + ",\n"
                 + "  \"hp_regen\": 0,\n"
+                + "  \"max_mana\": " + maxMana + ",\n"
+                + "  \"mana_regen\": \"" + manaRegen + "\",\n"
                 + "  \"armor\": " + armor + ",\n"
                 + "  \"armor_type\": \"" + armorType + "\",\n"
                 + "  \"attack_style\": \"" + style + "\",\n"
@@ -160,7 +248,7 @@ namespace Rts.Sim.Tests.Support
                 + "  \"move_speed\": \"" + speed + "\",\n"
                 + "  \"collision_radius\": \"2/5\",\n"
                 + "  \"sight_range\": 9,\n"
-                + "  \"abilities\": [],\n"
+                + "  \"abilities\": [" + abilities + "],\n"
                 + "  \"visual\": { \"shape\": \"sphere\", \"color\": \"#FFFFFF\" }\n"
                 + "}\n";
         }

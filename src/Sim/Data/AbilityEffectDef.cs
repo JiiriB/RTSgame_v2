@@ -7,14 +7,15 @@ namespace Rts.Sim.Data
     /// Jeden obecný efekt schopnosti. Které pole je povinné, závisí na <see cref="Type"/>:
     /// <list type="table">
     /// <item><term>damage</term><description><c>amount</c>, <c>damage_type</c>, nepovinně <c>radius</c></description></item>
-    /// <item><term>heal</term><description><c>amount</c>, nepovinně <c>radius</c></description></item>
+    /// <item><term>heal</term><description><c>amount</c>, nepovinně <c>radius</c> a <c>interval</c></description></item>
     /// <item><term>buff / debuff</term><description><c>stat</c>, <c>percent</c>, <c>duration</c>, nepovinně <c>radius</c></description></item>
     /// <item><term>summon</term><description><c>unit</c>, <c>count</c>, <c>duration</c> (0 = trvale)</description></item>
+    /// <item><term>evade</term><description><c>chance_percent</c></description></item>
     /// </list>
     /// Pole, které daný druh nepoužívá, je chyba (neznámé pole).
     /// </summary>
     /// <remarks>
-    /// PROVIZORNÍ: formát se upřesní v úkolu 5.2, až budou navržené konkrétní schopnosti.
+    /// Úkol 5.2 doplnil <c>interval</c> u léčení (aura léčí po dávkách) a efekt <c>evade</c>.
     /// Jedna třída se všemi poli (místo podtřídy pro každý druh) je záměrně
     /// jednoduchá – data jsou plochá a snadno se ukládají.
     /// </remarks>
@@ -28,6 +29,7 @@ namespace Rts.Sim.Data
             new KeyValuePair<string, AbilityEffectType>("buff", AbilityEffectType.Buff),
             new KeyValuePair<string, AbilityEffectType>("debuff", AbilityEffectType.Debuff),
             new KeyValuePair<string, AbilityEffectType>("summon", AbilityEffectType.Summon),
+            new KeyValuePair<string, AbilityEffectType>("evade", AbilityEffectType.Evade),
         };
 
         /// <summary>Převod textu v datech na <see cref="StatType"/>.</summary>
@@ -39,6 +41,9 @@ namespace Rts.Sim.Data
             new KeyValuePair<string, StatType>("attack_cooldown", StatType.AttackCooldown),
             new KeyValuePair<string, StatType>("hp_regen", StatType.HpRegen),
         };
+
+        /// <summary>Nejvyšší šance (100 % = útok mine vždy).</summary>
+        private const int MaxChancePercent = 100;
 
         /// <summary>Druh efektu.</summary>
         public AbilityEffectType Type { get; init; }
@@ -67,6 +72,16 @@ namespace Rts.Sim.Data
         /// <summary>Počet vyvolaných jednotek (summon).</summary>
         public int Count { get; init; }
 
+        /// <summary>
+        /// Po kolika krocích se léčení opakuje (heal, nepovinné; 0 = jednou). Aura
+        /// „1 HP za sekundu“ = <c>amount</c> 1, <c>interval</c> 10 – celočíselně,
+        /// bez zlomků životů (úkol 5.2).
+        /// </summary>
+        public int Interval { get; init; }
+
+        /// <summary>Šance v procentech, že běžný útok mine (evade, 1–100).</summary>
+        public int ChancePercent { get; init; }
+
         /// <summary>Přečte jeden efekt ze seznamu <c>effects</c>.</summary>
         internal static AbilityEffectDef Parse(JsonObjectReader reader)
         {
@@ -91,6 +106,7 @@ namespace Rts.Sim.Data
                         Type = type,
                         Amount = reader.ReadInt("amount", 1, DataLimits.MaxHitPoints),
                         Radius = ReadRadius(reader),
+                        Interval = reader.Has("interval") ? reader.ReadInt("interval", 1, DataLimits.MaxDurationTicks) : 0,
                     };
                     break;
 
@@ -103,6 +119,14 @@ namespace Rts.Sim.Data
                         Percent = reader.ReadInt("percent", 1, DataLimits.MaxPercent),
                         Duration = reader.ReadInt("duration", 1, DataLimits.MaxDurationTicks),
                         Radius = ReadRadius(reader),
+                    };
+                    break;
+
+                case AbilityEffectType.Evade:
+                    effect = new AbilityEffectDef
+                    {
+                        Type = type,
+                        ChancePercent = reader.ReadInt("chance_percent", 1, MaxChancePercent),
                     };
                     break;
 

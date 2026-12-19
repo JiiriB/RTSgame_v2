@@ -1,3 +1,5 @@
+using Rts.Sim.Core;
+
 namespace Rts.Sim.GameWorld
 {
     /// <summary>
@@ -29,6 +31,16 @@ namespace Rts.Sim.GameWorld
         {
             ProductionProblem = problem;
         }
+
+        /// <summary>Vytvoří hlášku týkající se jednotky <paramref name="subject"/> (úkol 5.2 – efekt „minul“, seslání).</summary>
+        public PlayerNotification(int playerId, int tick, NotificationKind kind, EntityId subject, string message)
+            : this(playerId, tick, kind, BuildProblem.None, message)
+        {
+            Subject = subject;
+        }
+
+        /// <summary>Jednotka, které se hláška týká (prezentace nad ní zobrazí efekt), jinak <see cref="EntityId.None"/>.</summary>
+        public EntityId Subject { get; }
 
         /// <summary>Hráč, kterému hláška patří.</summary>
         public int PlayerId { get; }

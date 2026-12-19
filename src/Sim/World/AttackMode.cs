@@ -22,5 +22,13 @@ namespace Rts.Sim.GameWorld
         /// místa (<see cref="Combatant.Guard"/>), pak se tam vrátí.
         /// </summary>
         Auto = 2,
+
+        /// <summary>
+        /// Seslání aktivní schopnosti na cíl (úkol 5.2, <see cref="Commands.UseAbilityCommand"/>):
+        /// jednotka jde k cíli jako při útoku na příkaz, a jakmile je v dosahu schopnosti,
+        /// sešle ji (<see cref="Combatant.PendingAbility"/>) a přestane útočit. Ztratí-li
+        /// cíl, seslání se zruší (PROVIZORNÍ).
+        /// </summary>
+        Ability = 3,
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Rts.Sim.Core;
 
 namespace Rts.Sim.Data
 {
@@ -69,7 +70,7 @@ namespace Rts.Sim.Data
             // „elves_barracks“ nesmí být zároveň jednotka i budova.
             var unitsById = new Dictionary<string, UnitDef>(StringComparer.Ordinal);
             var buildingsById = new Dictionary<string, BuildingDef>(StringComparer.Ordinal);
-            var abilityIds = new HashSet<string>(StringComparer.Ordinal);
+            var abilitiesById = new Dictionary<string, AbilityDef>(StringComparer.Ordinal);
             var allIds = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (UnitDef unit in units)
@@ -87,7 +88,7 @@ namespace Rts.Sim.Data
             foreach (AbilityDef ability in abilities)
             {
                 CheckUnique(allIds, ability.Id, ability.SourceFile, errors);
-                abilityIds.Add(ability.Id);
+                abilitiesById[ability.Id] = ability;
             }
 
             foreach (UnitDef unit in units)
@@ -119,9 +120,13 @@ namespace Rts.Sim.Data
 
                 foreach (string abilityId in unit.Abilities)
                 {
-                    if (!abilityIds.Contains(abilityId))
+                    if (!abilitiesById.TryGetValue(abilityId, out AbilityDef? ability))
                     {
                         errors.Add(unit.SourceFile, "abilities: neznámá schopnost \"" + abilityId + "\".");
+                    }
+                    else
+                    {
+                        ValidateUnitAbility(unit, ability, errors);
                     }
                 }
 
@@ -175,6 +180,7 @@ namespace Rts.Sim.Data
             foreach (AbilityDef ability in abilities)
             {
                 CheckCost(ability.Cost, resourceIds, ability.SourceFile, errors);
+                ValidateSupportedAbility(ability, errors);
                 foreach (AbilityEffectDef effect in ability.Effects)
                 {
                     if (effect.DamageType != null)
@@ -193,6 +199,104 @@ namespace Rts.Sim.Data
             {
                 ValidateRace(race, unitsById, buildingsById, errors);
                 ValidateRaceResources(race, resourceIds, units, buildings, errors);
+            }
+        }
+
+        /// <summary>
+        /// Úkol 5.2: smí jednotka schopnost opravdu použít? Aktivní schopnost
+        /// s <c>mana_cost</c> nad <c>max_mana</c> by nešla seslat nikdy a dosah
+        /// nad <c>sight_range</c> by mířil na cíle, které jednotka sama nevidí
+        /// (stejné pravidlo jako <c>attack_range</c>).
+        /// </summary>
+        private static void ValidateUnitAbility(UnitDef unit, AbilityDef ability, DataErrorList errors)
+        {
+            if (ability.Type != AbilityType.Active)
+            {
+                return;
+            }
+
+            if (ability.ManaCost > unit.MaxMana)
+            {
+                errors.Add(unit.SourceFile, "abilities: schopnost \"" + ability.Id + "\" stojí " + ability.ManaCost + " many, ale max_mana jednotky je " + unit.MaxMana + ".");
+            }
+
+            if (ability.Range > unit.SightRange)
+            {
+                errors.Add(unit.SourceFile, "abilities: dosah schopnosti \"" + ability.Id + "\" je větší než sight_range jednotky.");
+            }
+        }
+
+        /// <summary>
+        /// Úkol 5.2: simulace zatím umí jen tyto kombinace (data/abilities/README.md):
+        /// <list type="bullet">
+        /// <item><b>active</b> – jeden efekt <c>damage</c> na jeden cíl (bez <c>radius</c>), <c>range</c> &gt; 0;</item>
+        /// <item><b>aura</b> – jeden efekt <c>heal</c> s <c>interval</c> ≥ 1 (bez <c>radius</c>), <c>range</c> &gt; 0;</item>
+        /// <item><b>passive</b> – jeden efekt <c>evade</c>.</item>
+        /// </list>
+        /// Aura a pasivní schopnost působí trvale, takže nemají cooldown ani cenu.
+        /// Proč chyba, a ne tiché ignorování: autor dat by si myslel, že schopnost
+        /// funguje, a ve hře by se nestalo nic. Rozšíření (buff, vyvolání, plošný
+        /// účinek) přinese až konkrétní schopnost, která je bude potřebovat.
+        /// </summary>
+        private static void ValidateSupportedAbility(AbilityDef ability, DataErrorList errors)
+        {
+            AbilityEffectType expected = ability.Type switch
+            {
+                AbilityType.Active => AbilityEffectType.Damage,
+                AbilityType.Aura => AbilityEffectType.Heal,
+                _ => AbilityEffectType.Evade,
+            };
+
+            string typeName = ability.Type switch
+            {
+                AbilityType.Active => "active",
+                AbilityType.Aura => "aura",
+                _ => "passive",
+            };
+
+            if (ability.Effects.Count > 1)
+            {
+                errors.Add(ability.SourceFile, "effects: schopnost typu \"" + typeName + "\" smí mít zatím jen jeden efekt.");
+            }
+
+            foreach (AbilityEffectDef effect in ability.Effects)
+            {
+                if (effect.Type != expected)
+                {
+                    errors.Add(ability.SourceFile, "effects: efekt \"" + effect.Type.ToString().ToLowerInvariant() + "\" u schopnosti typu \"" + typeName + "\" simulace zatím nepodporuje (podporováno: active + damage, aura + heal, passive + evade).");
+                }
+                else if (effect.Radius != Fix.Zero)
+                {
+                    errors.Add(ability.SourceFile, "effects: radius (plošný účinek) simulace zatím nepodporuje.");
+                }
+                else if (ability.Type == AbilityType.Aura && effect.Interval == 0)
+                {
+                    errors.Add(ability.SourceFile, "effects: léčení aury musí mít interval (po kolika krocích léčí).");
+                }
+                else if (ability.Type != AbilityType.Aura && effect.Interval != 0)
+                {
+                    errors.Add(ability.SourceFile, "effects: interval léčení má zatím smysl jen u aury.");
+                }
+            }
+
+            if (ability.Type == AbilityType.Active)
+            {
+                if (ability.Range == Fix.Zero)
+                {
+                    errors.Add(ability.SourceFile, "range: aktivní schopnost na cíl musí mít dosah větší než 0.");
+                }
+
+                return;
+            }
+
+            if (ability.Type == AbilityType.Aura && ability.Range == Fix.Zero)
+            {
+                errors.Add(ability.SourceFile, "range: aura musí mít poloměr větší než 0.");
+            }
+
+            if (ability.Cooldown != 0 || ability.ManaCost != 0 || ability.Cost.Count != 0)
+            {
+                errors.Add(ability.SourceFile, "schopnost typu \"" + typeName + "\" působí trvale – cooldown, mana_cost a cost musí být 0 / prázdné.");
             }
         }
 

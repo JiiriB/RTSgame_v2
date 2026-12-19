@@ -8,20 +8,26 @@ namespace Rts.Sim.Tests.Data
 {
     /// <summary>
     /// Testy formátu schopností. Skutečná data zatím žádnou schopnost
-    /// nemají (navrhnou se v úkolu 5.2), proto testy vytvoří testovací
-    /// schopnosti v kopii dat.
+    /// nemají (které jednotky ras je dostanou, rozhodne vývojář), proto testy
+    /// vytvoří testovací schopnosti v kopii dat. Úkol 5.2 přidal <c>mana_cost</c>,
+    /// <c>interval</c>, efekt <c>evade</c>, manu jednotek a kontrolu kombinací,
+    /// které simulace umí.
     /// </summary>
     public class AbilityDataTests
     {
         private const string ElfArcher = "races/elves/units/elves_archer.json";
 
-        /// <summary>Testovací schopnost se všemi druhy efektů.</summary>
+        /// <summary>
+        /// Testovací schopnost se všemi druhy efektů formátu. Formát ji přečte,
+        /// ale simulace zatím umí jen část kombinací – validace zbytek nahlásí.
+        /// </summary>
         private const string ValidAbility = @"{
   ""id"": ""test_volley"",
   ""name"": ""Testovací salva"",
   ""description"": ""Ukázka všech druhů efektů."",
   ""type"": ""active"",
   ""cooldown"": 300,
+  ""mana_cost"": 25,
   ""cost"": { ""food"": 10, ""dragonglass"": 1 },
   ""range"": 8,
   ""effects"": [
@@ -33,37 +39,153 @@ namespace Rts.Sim.Tests.Data
   ]
 }";
 
+        /// <summary>Aura léčení ve formátu úkolu 5.2.</summary>
+        private const string AuraAbility = @"{
+  ""id"": ""test_aura"", ""name"": ""Aura"", ""description"": ""-"",
+  ""type"": ""aura"", ""cooldown"": 0, ""mana_cost"": 0, ""cost"": {}, ""range"": 5,
+  ""effects"": [ { ""type"": ""heal"", ""amount"": 1, ""interval"": 10 } ]
+}";
+
+        /// <summary>Vyhnutí ve formátu úkolu 5.2.</summary>
+        private const string EvadeAbility = @"{
+  ""id"": ""test_evade"", ""name"": ""Vyhnutí"", ""description"": ""-"",
+  ""type"": ""passive"", ""cooldown"": 0, ""mana_cost"": 0, ""cost"": {}, ""range"": 0,
+  ""effects"": [ { ""type"": ""evade"", ""chance_percent"": 20 } ]
+}";
+
+        /// <summary>Magická střela ve formátu úkolu 5.2.</summary>
+        private const string MissileAbility = @"{
+  ""id"": ""test_missile"", ""name"": ""Střela"", ""description"": ""-"",
+  ""type"": ""active"", ""cooldown"": 50, ""mana_cost"": 30, ""cost"": { ""dragonglass"": 1 }, ""range"": 6,
+  ""effects"": [ { ""type"": ""damage"", ""amount"": 40, ""damage_type"": ""magic"" } ]
+}";
+
         /// <summary>
-        /// Platná schopnost se načte se všemi poli a jednotka na ni může odkazovat.
-        /// Ověřuje celý formát z <c>data/abilities/README.md</c>.
+        /// Tři podporované druhy schopností (aura + léčení, pasivní + vyhnutí, aktivní
+        /// + poškození) se načtou se všemi poli; jednotka s manou je smí mít a dostane
+        /// propojené definice ve stejném pořadí jako v datech. Proč: simulace čte
+        /// schopnosti přes <see cref="UnitDef.AbilityDefs"/> – pořadí je index cooldownu.
         /// </summary>
         [Fact]
-        public void ValidAbility_IsLoadedWithAllEffects()
+        public void SupportedAbilities_AreLoadedAndLinkedToUnit()
+        {
+            using var data = new DataFixture();
+            data.Write("abilities/test_aura.json", AuraAbility);
+            data.Write("abilities/test_evade.json", EvadeAbility);
+            data.Write("abilities/test_missile.json", MissileAbility);
+            data.Edit(ElfArcher, unit =>
+            {
+                unit["abilities"] = new JsonArray("test_missile", "test_aura", "test_evade");
+                unit["max_mana"] = 100;
+                unit["mana_regen"] = "1/2";
+            });
+
+            GameData loaded = data.Load();
+            AbilityDef aura = loaded.GetAbility("test_aura");
+            AbilityDef evade = loaded.GetAbility("test_evade");
+            AbilityDef missile = loaded.GetAbility("test_missile");
+
+            Assert.Equal(AbilityType.Aura, aura.Type);
+            Assert.Equal(1, aura.Effects[0].Amount);
+            Assert.Equal(10, aura.Effects[0].Interval);
+            Assert.Equal(Fix.FromInt(5), aura.Range);
+            Assert.Equal(AbilityEffectType.Evade, evade.Effects[0].Type);
+            Assert.Equal(20, evade.Effects[0].ChancePercent);
+            Assert.Equal(30, missile.ManaCost);
+            Assert.Equal(50, missile.Cooldown);
+            Assert.Equal("magic", missile.Effects[0].DamageType);
+            Assert.Single(missile.Cost);
+
+            UnitDef archer = loaded.GetUnit("elves_archer");
+            Assert.Equal(100, archer.MaxMana);
+            Assert.Equal(Fix.Half, archer.ManaRegen);
+            Assert.Equal(new[] { missile, aura, evade }, archer.AbilityDefs);
+            Assert.Equal(1, archer.IndexOfAbility("test_aura"));
+            Assert.Equal(-1, archer.IndexOfAbility("nic"));
+        }
+
+        /// <summary>
+        /// Skutečné jednotky ras mají manu 0 (zatím žádná nekouzlí) a žádné schopnosti –
+        /// zadání 5.2: které jednotky schopnosti dostanou, rozhodne vývojář později.
+        /// </summary>
+        [Fact]
+        public void RealUnits_HaveZeroMana_AndNoAbilities()
+        {
+            GameData loaded = GameDataLoader.Load(RepoPaths.DataDirectory);
+            foreach (UnitDef unit in loaded.Units)
+            {
+                Assert.Equal(0, unit.MaxMana);
+                Assert.Equal(Fix.Zero, unit.ManaRegen);
+                Assert.Empty(unit.AbilityDefs);
+            }
+        }
+
+        /// <summary>
+        /// Ukázka všech druhů efektů se přečte (formát je obecný), ale validace nahlásí
+        /// kombinace, které simulace zatím neumí: víc efektů, léčení / buff / debuff /
+        /// vyvolání u aktivní schopnosti, plošný účinek. Proč: schopnost, která by ve hře
+        /// tiše nic nedělala, je horší než chyba při startu.
+        /// </summary>
+        [Fact]
+        public void UnsupportedEffectCombinations_AreReported()
         {
             using var data = new DataFixture();
             data.Write("abilities/test_volley.json", ValidAbility);
-            data.Edit(ElfArcher, unit => unit["abilities"] = new JsonArray("test_volley"));
 
-            GameData loaded = data.Load();
-            AbilityDef ability = loaded.GetAbility("test_volley");
+            GameDataException exception = data.AssertError("abilities/test_volley.json", "jen jeden efekt");
+            Assert.Contains(exception.Errors, e => e.Contains("radius") && e.Contains("nepodporuje"));
+            foreach (string effect in new[] { "heal", "buff", "debuff", "summon" })
+            {
+                Assert.Contains(exception.Errors, e => e.Contains("\"" + effect + "\"") && e.Contains("nepodporuje"));
+            }
+        }
 
-            Assert.Equal(AbilityType.Active, ability.Type);
-            Assert.Equal(300, ability.Cooldown);
-            Assert.Equal(Fix.FromInt(8), ability.Range);
-            Assert.Equal(2, ability.Cost.Count);
-            Assert.Equal(5, ability.Effects.Count);
+        /// <summary>
+        /// Aura musí mít interval léčení a poloměr; aura a pasivní schopnost působí
+        /// trvale, takže nesmějí mít cooldown ani cenu.
+        /// </summary>
+        [Fact]
+        public void AuraWithoutInterval_AndPermanentAbilityWithCost_AreReported()
+        {
+            using var data = new DataFixture();
+            data.Write("abilities/test_aura.json", AuraAbility.Replace(", \"interval\": 10", string.Empty).Replace("\"range\": 5", "\"range\": 0"));
+            data.Write("abilities/test_evade.json", EvadeAbility.Replace("\"mana_cost\": 0", "\"mana_cost\": 5"));
 
-            Assert.Equal(AbilityEffectType.Damage, ability.Effects[0].Type);
-            Assert.Equal("magic", ability.Effects[0].DamageType);
-            Assert.Equal(Fix.FromFraction(3, 2), ability.Effects[0].Radius);
-            Assert.Equal(AbilityEffectType.Heal, ability.Effects[1].Type);
-            Assert.Equal(Fix.Zero, ability.Effects[1].Radius);
-            Assert.Equal(StatType.MoveSpeed, ability.Effects[2].Stat);
-            Assert.Equal(AbilityEffectType.Debuff, ability.Effects[3].Type);
-            Assert.Equal("elves_warrior", ability.Effects[4].SummonUnit);
-            Assert.Equal(2, ability.Effects[4].Count);
+            GameDataException exception = data.AssertError("abilities/test_aura.json", "interval");
+            Assert.Contains(exception.Errors, e => e.Contains("test_aura") && e.Contains("poloměr"));
+            Assert.Contains(exception.Errors, e => e.Contains("test_evade") && e.Contains("mana_cost"));
+        }
 
-            Assert.Equal(new[] { "test_volley" }, loaded.GetUnit("elves_archer").Abilities);
+        /// <summary>
+        /// Jednotka nesmí mít aktivní schopnost, kterou nikdy nesešle (cena v maně nad
+        /// <c>max_mana</c>), ani schopnost s dosahem za hranicí svého dohledu (stejné
+        /// pravidlo jako <c>attack_range</c> ≤ <c>sight_range</c>).
+        /// </summary>
+        [Fact]
+        public void UnitThatCannotCastItsAbility_IsReported()
+        {
+            using var data = new DataFixture();
+            data.Write("abilities/test_missile.json", MissileAbility.Replace("\"range\": 6", "\"range\": 20"));
+            data.Edit(ElfArcher, unit =>
+            {
+                unit["abilities"] = new JsonArray("test_missile");
+                unit["max_mana"] = 10;
+            });
+
+            GameDataException exception = data.AssertError(ElfArcher, "test_missile", "max_mana");
+            Assert.Contains(exception.Errors, e => e.Contains(ElfArcher) && e.Contains("sight_range"));
+        }
+
+        /// <summary>Šance vyhnutí musí být 1–100 %, mana jednotky nezáporná.</summary>
+        [Fact]
+        public void EvadeChanceAndManaOutOfRange_AreReported()
+        {
+            using var data = new DataFixture();
+            data.Write("abilities/test_evade.json", EvadeAbility.Replace("20", "150"));
+            data.Edit(ElfArcher, unit => unit["max_mana"] = -1);
+
+            GameDataException exception = data.AssertError("abilities/test_evade.json", "chance_percent");
+            Assert.Contains(exception.Errors, e => e.Contains(ElfArcher) && e.Contains("max_mana"));
         }
 
         /// <summary>Odkaz jednotky na neexistující schopnost je chyba.</summary>

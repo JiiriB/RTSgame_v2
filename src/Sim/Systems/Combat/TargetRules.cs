@@ -49,10 +49,34 @@ namespace Rts.Sim.Systems.Combat
                 return false;
             }
 
-            bool ranged = attacker.AttackStyle == AttackStyle.Ranged;
+            bool rule = CanTargetWithStyle(attacker.AttackStyle, attackerIsAir, targetIsAir);
             return targetIsAir
-                ? attacker.CanTargetAirOverride ?? (ranged || attackerIsAir)
-                : attacker.CanTargetGroundOverride ?? (ranged || !attackerIsAir);
+                ? attacker.CanTargetAirOverride ?? rule
+                : attacker.CanTargetGroundOverride ?? rule;
+        }
+
+        /// <summary>
+        /// Smí jednotka s daným stylem útoku útočit na cíl? Čisté pravidlo z tabulky,
+        /// bez výjimek z dat a bez kontroly poškození (úkol 5.2 – schopnosti).
+        /// </summary>
+        public static bool CanTargetWithStyle(AttackStyle style, bool attackerIsAir, bool targetIsAir)
+        {
+            bool ranged = style == AttackStyle.Ranged;
+            return targetIsAir ? ranged || attackerIsAir : ranged || !attackerIsAir;
+        }
+
+        /// <summary>
+        /// Smí jednotka <paramref name="caster"/> zasáhnout schopností na cíl jednotku
+        /// <paramref name="target"/>? (Úkol 5.2.) Schopnost na cíl je útok NA DÁLKU –
+        /// platí řádek „ranged“ tabulky bez ohledu na styl útoku sesílatele, takže smí
+        /// i na letce. Výjimky <c>can_target_*</c> jsou vlastnost běžného útoku
+        /// jednotky, ne schopnosti, proto se tu nepoužijí. Vlastník, dosah ani
+        /// viditelnost se tu nekontrolují.
+        /// </summary>
+        public static bool CanAbilityTargetUnit(Map map, Entity caster, Entity target)
+        {
+            return target.Combatant != null
+                && CanTargetWithStyle(AttackStyle.Ranged, IsAir(map, caster.MovementIndex), IsAir(map, target.MovementIndex));
         }
 
         /// <summary>True, pokud způsob pohybu <paramref name="movementIndex"/> patří do vrstvy letců.</summary>

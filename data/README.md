@@ -139,6 +139,8 @@ neklesne pod 1. Nekonečné suroviny záměrně nejsou.
 | `population` | celé ≥ 1 | zabraná populace |
 | `max_hp` | celé ≥ 1 | životy |
 | `hp_regen` | zlomek | regenerace za krok (může být 0) |
+| `max_mana` | celé ≥ 0 | úkol 5.2: mana (jednotky bez magie 0); jednotka vzniká s plnou manou |
+| `mana_regen` | zlomek | úkol 5.2: doplňování many za krok (může být 0) |
 | `armor`, `armor_type` | celé, id | brnění |
 | `damage`, `damage_type` | celé, id | útok |
 | `attack_style` | `melee` / `ranged` | úkol 5.1: styl útoku – spolu se způsobem pohybu určuje, na koho jednotka smí útočit (CLAUDE.md „Cíle útoku“) |

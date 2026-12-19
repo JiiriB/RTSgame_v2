@@ -69,6 +69,14 @@ namespace Rts.Sim.Data
         /// <summary>Regenerace životů za krok (může být 0).</summary>
         public Fix HpRegen { get; init; }
 
+        // --- Mana (úkol 5.2) ---
+
+        /// <summary>Maximální mana (<c>max_mana</c>); jednotky bez magie mají 0. Jednotka vzniká s plnou manou.</summary>
+        public int MaxMana { get; init; }
+
+        /// <summary>Doplňování many za krok (<c>mana_regen</c>, může být 0), nejvýš na <see cref="MaxMana"/>.</summary>
+        public Fix ManaRegen { get; init; }
+
         // --- Obrana ---
 
         /// <summary>Hodnota brnění (snižuje poškození).</summary>
@@ -127,6 +135,28 @@ namespace Rts.Sim.Data
 
         /// <summary>Id schopností (odkazy do <c>data/abilities/</c>).</summary>
         public IReadOnlyList<string> Abilities { get; init; } = Array.Empty<string>();
+
+        /// <summary>
+        /// Definice schopností ve stejném pořadí jako <see cref="Abilities"/> (úkol 5.2).
+        /// Propojí je <see cref="GameData"/> po úspěšné validaci, aby simulace nemusela
+        /// za běhu hledat schopnosti podle textového id. Index v tomto seznamu je i index
+        /// cooldownu schopnosti v <see cref="GameWorld.Combatant.AbilityCooldowns"/>.
+        /// </summary>
+        public IReadOnlyList<AbilityDef> AbilityDefs { get; internal set; } = Array.Empty<AbilityDef>();
+
+        /// <summary>Index schopnosti <paramref name="abilityId"/> v <see cref="AbilityDefs"/>, nebo −1.</summary>
+        public int IndexOfAbility(string abilityId)
+        {
+            for (int i = 0; i < AbilityDefs.Count; i++)
+            {
+                if (string.Equals(AbilityDefs[i].Id, abilityId, StringComparison.Ordinal))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
 
         // --- Stavitel (jen role builder; jinak 0 / prázdné) ---
 
@@ -203,6 +233,8 @@ namespace Rts.Sim.Data
                 Population = reader.ReadInt("population", 1, DataLimits.MaxPopulation),
                 MaxHp = reader.ReadInt("max_hp", 1, DataLimits.MaxHitPoints),
                 HpRegen = reader.ReadFix("hp_regen", Fix.Zero, DataLimits.MaxRegenPerTick),
+                MaxMana = reader.ReadInt("max_mana", 0, DataLimits.MaxMana),
+                ManaRegen = reader.ReadFix("mana_regen", Fix.Zero, DataLimits.MaxRegenPerTick),
                 Armor = reader.ReadInt("armor", 0, DataLimits.MaxCombatValue),
                 ArmorType = reader.ReadId("armor_type"),
                 AttackStyle = reader.ReadEnum("attack_style", AttackStyleNames),

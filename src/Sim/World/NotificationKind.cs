@@ -51,5 +51,21 @@ namespace Rts.Sim.GameWorld
 
         /// <summary>Zápas skončil a tým příjemce prohrál – nebo remíza (úkol 5.1).</summary>
         MatchLost,
+
+        /// <summary>
+        /// Běžný útok minul díky schopnosti „Vyhnutí“ (úkol 5.2). Pro prezentaci
+        /// (efekt „minul“ nad jednotkou <see cref="PlayerNotification.Subject"/>).
+        /// Dostane ji vlastník napadené jednotky i vlastník útočníka.
+        /// </summary>
+        AttackEvaded,
+
+        /// <summary>Jednotka seslala schopnost (úkol 5.2); <see cref="PlayerNotification.Subject"/> = sesílatel.</summary>
+        AbilityCast,
+
+        /// <summary>
+        /// Seslání schopnosti se zrušilo cestou k cíli (úkol 5.2): cíl zemřel nebo
+        /// zmizel v mlze, nebo už sesílateli chybí mana či suroviny.
+        /// </summary>
+        AbilityCancelled,
     }
 }

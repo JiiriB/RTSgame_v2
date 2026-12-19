@@ -1,5 +1,8 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using Rts.Sim.Core;
+using Rts.Sim.Data;
 
 namespace Rts.Sim.GameWorld
 {
@@ -23,13 +26,92 @@ namespace Rts.Sim.GameWorld
     /// Životy jsou <see cref="Fix"/>, ne celé číslo: regenerace je zlomek za krok
     /// (<c>hp_regen</c> 1/10). Poškození je vždy celé.
     /// </para>
+    /// <para>
+    /// <b>Schopnosti (úkol 5.2)</b> – stav patří sem, protože schopnosti jsou
+    /// součást souboje: mana (<see cref="Mana"/>), cooldown každé schopnosti
+    /// (<see cref="AbilityCooldowns"/>, index = pořadí v <c>abilities</c> typu),
+    /// rozpracované léčení každou aurou (<see cref="AuraProgress"/>, index =
+    /// <see cref="Map.AuraAbilities"/>) a čekající seslání (<see cref="PendingAbility"/>).
+    /// Pole mají pevnou délku danou daty – snapshot ji kontroluje.
+    /// </para>
     /// </remarks>
     public sealed class Combatant
     {
-        /// <summary>Vytvoří komponentu s plnými životy <paramref name="maxHp"/>. Volá jen <see cref="World"/>.</summary>
-        internal Combatant(int maxHp)
+        /// <summary>Žádné čekající seslání (<see cref="PendingAbility"/>).</summary>
+        public const int NoAbility = -1;
+
+        /// <summary>Cooldown každé schopnosti typu jednotky (kroky do připravenosti).</summary>
+        private readonly int[] abilityCooldowns;
+
+        /// <summary>Rozpracované léčení každou aurou mapy (kroky v dosahu od posledního léčení).</summary>
+        private readonly int[] auraProgress;
+
+        /// <summary>
+        /// Vytvoří komponentu jednotky typu <paramref name="type"/> s plnými životy
+        /// a plnou manou, se všemi schopnostmi připravenými. Volá jen <see cref="World"/>.
+        /// </summary>
+        /// <param name="type">Typ jednotky.</param>
+        /// <param name="auraCount">Počet druhů aur na mapě (<see cref="Map.AuraAbilities"/>).</param>
+        internal Combatant(UnitDef type, int auraCount)
         {
-            Hp = Fix.FromInt(maxHp);
+            Hp = Fix.FromInt(type.MaxHp);
+            Mana = Fix.FromInt(type.MaxMana);
+            abilityCooldowns = new int[type.AbilityDefs.Count];
+            auraProgress = new int[auraCount];
+            PendingAbility = NoAbility;
+        }
+
+        /// <summary>
+        /// Aktuální mana (0 ≤ Mana ≤ <c>max_mana</c>, úkol 5.2). <see cref="Fix"/> jako
+        /// životy – <c>mana_regen</c> může být zlomek za krok. Cena schopnosti je celá.
+        /// </summary>
+        public Fix Mana { get; internal set; }
+
+        /// <summary>
+        /// Kolik kroků zbývá, než bude schopnost s daným indexem (pořadí v <c>abilities</c>
+        /// typu jednotky) znovu připravená; 0 = připravená. Odpočítává se v souboji ve fázi
+        /// „regenerace a cooldowny“ (úkol 5.2).
+        /// </summary>
+        public IReadOnlyList<int> AbilityCooldowns => abilityCooldowns;
+
+        /// <summary>
+        /// Rozpracované léčení aurou (úkol 5.2): pro každou auru mapy
+        /// (<see cref="Map.AuraAbilities"/>) počet kroků, které jednotka v kuse strávila
+        /// v jejím dosahu od posledního vyléčení. Při dosažení <c>interval</c> se jednotka
+        /// vyléčí a počítadlo začne od nuly; mimo dosah se vynuluje.
+        /// </summary>
+        public IReadOnlyList<int> AuraProgress => auraProgress;
+
+        /// <summary>
+        /// Schopnost čekající na seslání (index v <c>abilities</c> typu), nebo
+        /// <see cref="NoAbility"/>. Nastavená právě tehdy, když <see cref="Mode"/> je
+        /// <see cref="AttackMode.Ability"/> – cíl je pak <see cref="TargetId"/>.
+        /// </summary>
+        public int PendingAbility { get; private set; }
+
+        /// <summary>Nastaví cooldown schopnosti s indexem <paramref name="index"/> (po seslání).</summary>
+        internal void SetAbilityCooldown(int index, int ticks) => abilityCooldowns[index] = ticks;
+
+        /// <summary>Nastaví rozpracované léčení aurou s indexem <paramref name="auraIndex"/>.</summary>
+        internal void SetAuraProgress(int auraIndex, int ticks) => auraProgress[auraIndex] = ticks;
+
+        /// <summary>Odečte jeden krok ze všech běžících cooldownů schopností.</summary>
+        internal void CoolAbilities()
+        {
+            for (int i = 0; i < abilityCooldowns.Length; i++)
+            {
+                if (abilityCooldowns[i] > 0)
+                {
+                    abilityCooldowns[i]--;
+                }
+            }
+        }
+
+        /// <summary>Začne sesílat schopnost <paramref name="abilityIndex"/> na cíl <paramref name="targetId"/>.</summary>
+        internal void SetAbilityTarget(int abilityIndex, EntityId targetId, FixVec2 targetPosition)
+        {
+            SetTarget(AttackMode.Ability, targetId, targetPosition);
+            PendingAbility = abilityIndex;
         }
 
         /// <summary>Aktuální životy (0 &lt; Hp ≤ <c>max_hp</c>; jednotka s Hp ≤ 0 na konci souboje zemře).</summary>
@@ -85,6 +167,7 @@ namespace Rts.Sim.GameWorld
         internal void SetTarget(AttackMode mode, EntityId targetId, FixVec2 targetPosition)
         {
             Mode = mode;
+            PendingAbility = NoAbility;
             TargetId = targetId;
             TargetLastSeen = targetPosition;
             ChaseGoal = FixVec2.Zero;
@@ -98,10 +181,11 @@ namespace Rts.Sim.GameWorld
             NextChaseTick = nextChaseTick;
         }
 
-        /// <summary>Přestane útočit (cíl mrtvý, ztracený, mimo limit). Hlídané místo zůstává.</summary>
+        /// <summary>Přestane útočit / sesílat (cíl mrtvý, ztracený, mimo limit, schopnost seslaná). Hlídané místo zůstává.</summary>
         internal void ClearTarget()
         {
             Mode = AttackMode.None;
+            PendingAbility = NoAbility;
             TargetId = EntityId.None;
             TargetLastSeen = FixVec2.Zero;
             ChaseGoal = FixVec2.Zero;
@@ -145,6 +229,19 @@ namespace Rts.Sim.GameWorld
             hasher.Add(NextChaseTick);
             hasher.Add(HasGuard);
             hasher.Add(Guard);
+            hasher.Add(Mana);
+            hasher.Add(PendingAbility);
+            hasher.Add(abilityCooldowns.Length);
+            foreach (int cooldown in abilityCooldowns)
+            {
+                hasher.Add(cooldown);
+            }
+
+            hasher.Add(auraProgress.Length);
+            foreach (int progress in auraProgress)
+            {
+                hasher.Add(progress);
+            }
         }
 
         /// <summary>Zapíše komponentu do snapshotu.</summary>
@@ -162,19 +259,34 @@ namespace Rts.Sim.GameWorld
             writer.Write(HasGuard);
             writer.Write(Guard.X.Raw);
             writer.Write(Guard.Y.Raw);
+            writer.Write(Mana.Raw);
+            writer.Write(PendingAbility);
+            writer.Write(abilityCooldowns.Length);
+            foreach (int cooldown in abilityCooldowns)
+            {
+                writer.Write(cooldown);
+            }
+
+            writer.Write(auraProgress.Length);
+            foreach (int progress in auraProgress)
+            {
+                writer.Write(progress);
+            }
         }
 
         /// <summary>
-        /// Načte komponentu ze snapshotu a ověří vnitřní soulad: životy v mezích,
-        /// cíl právě tehdy, když jednotka útočí, body na mapě.
+        /// Načte komponentu ze snapshotu a ověří vnitřní soulad: životy a mana v mezích,
+        /// cíl právě tehdy, když jednotka útočí, body na mapě, délky polí schopností
+        /// a aur podle dat, čekající seslání jen u aktivní schopnosti.
         /// </summary>
         /// <param name="reader">Zdroj dat.</param>
-        /// <param name="map">Mapa (kontrola bodů).</param>
-        /// <param name="maxHp">Maximální životy typu jednotky.</param>
+        /// <param name="map">Mapa (kontrola bodů, seznam aur).</param>
+        /// <param name="type">Typ jednotky (životy, mana, schopnosti).</param>
         /// <exception cref="InvalidDataException">Při neplatných datech.</exception>
-        internal static Combatant ReadFrom(BinaryReader reader, Map map, int maxHp)
+        internal static Combatant ReadFrom(BinaryReader reader, Map map, UnitDef type)
         {
-            var combatant = new Combatant(maxHp)
+            int maxHp = type.MaxHp;
+            var combatant = new Combatant(type, map.AuraAbilities.Count)
             {
                 Hp = Fix.FromRaw(reader.ReadInt64()),
             };
@@ -187,16 +299,26 @@ namespace Rts.Sim.GameWorld
             int nextChase = reader.ReadInt32();
             bool hasGuard = reader.ReadBoolean();
             var guard = new FixVec2(Fix.FromRaw(reader.ReadInt64()), Fix.FromRaw(reader.ReadInt64()));
+            combatant.Mana = Fix.FromRaw(reader.ReadInt64());
+            int pending = reader.ReadInt32();
+            ReadCounters(reader, combatant.abilityCooldowns, i => Data.DataLimits.MaxDurationTicks);
+            ReadCounters(reader, combatant.auraProgress, i => AuraInterval(map.AuraAbilities[i]) - 1);
 
+            bool validAbility = mode == AttackMode.Ability
+                ? pending >= 0 && pending < type.AbilityDefs.Count && type.AbilityDefs[pending].Type == AbilityType.Active
+                : pending == NoAbility;
             bool valid = combatant.Hp > Fix.Zero && combatant.Hp <= Fix.FromInt(maxHp)
-                && mode <= AttackMode.Auto
+                && combatant.Mana >= Fix.Zero && combatant.Mana <= Fix.FromInt(type.MaxMana)
+                && validAbility
+                && mode <= AttackMode.Ability
                 && combatant.CooldownLeft >= 0 && combatant.CooldownLeft <= Data.DataLimits.MaxDurationTicks
                 && nextChase >= 0
                 && (mode == AttackMode.None
                     ? target == EntityId.None && lastSeen == FixVec2.Zero && chaseGoal == FixVec2.Zero && nextChase == 0
                     : target.IsValid && map.IsInside(lastSeen))
                 && (hasGuard ? map.IsInside(guard) : guard == FixVec2.Zero)
-                && (mode != AttackMode.Auto || hasGuard);
+                && (mode != AttackMode.Auto || hasGuard)
+                && (mode != AttackMode.Ability || !hasGuard);
             if (!valid)
             {
                 throw new InvalidDataException("Snapshot obsahuje neplatný stav souboje jednotky.");
@@ -209,7 +331,35 @@ namespace Rts.Sim.GameWorld
             combatant.NextChaseTick = nextChase;
             combatant.HasGuard = hasGuard;
             combatant.Guard = guard;
+            combatant.PendingAbility = pending;
             return combatant;
+        }
+
+        /// <summary>Interval léčení aury (jediný efekt <c>heal</c>; validace dat to zaručuje).</summary>
+        internal static int AuraInterval(AbilityDef aura) => aura.Effects[0].Interval;
+
+        /// <summary>
+        /// Načte pole počítadel ze snapshotu: délka musí odpovídat datům a každá hodnota
+        /// být v ⟨0; <paramref name="maxOf"/>(i)⟩.
+        /// </summary>
+        private static void ReadCounters(BinaryReader reader, int[] target, Func<int, int> maxOf)
+        {
+            int length = reader.ReadInt32();
+            if (length != target.Length)
+            {
+                throw new InvalidDataException("Snapshot: počet schopností nebo aur jednotky neodpovídá datům.");
+            }
+
+            for (int i = 0; i < length; i++)
+            {
+                int value = reader.ReadInt32();
+                if (value < 0 || value > maxOf(i))
+                {
+                    throw new InvalidDataException("Snapshot obsahuje neplatný cooldown schopnosti nebo průběh léčení aurou.");
+                }
+
+                target[i] = value;
+            }
         }
     }
 }
