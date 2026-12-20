@@ -756,11 +756,11 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   k němu dojde.
 - Bez útoku: následující jednotka si cíl nevybírá nikdy (automatický útok 5.1
   ani útok za pohybu 5.3); zablokovaná nepřáteli tlačí dál jako `MoveCommand`.
-- **Smrt cíle** (pozná se v dalším kroku): kdo je od místa smrti nejvýš
-  `distance_tiles` (od okraje k okraji, s uloženým poloměrem cíle), tam už „je“ –
-  hned je z něj stojící jednotka s automatickým útokem (k potvrzení: jinak by se
-  tlačil do vraha, který na místě stojí, a jako jdoucí jednotka by se nebránil).
-  Ostatní dostanou obyčejný rozkaz pohybu na místo smrti (společný pro jednotky
+- (potvrzeno 12/2026) **Smrt cíle** (pozná se v dalším kroku): kdo je od místa
+  smrti nejvýš `distance_tiles` (od okraje k okraji, s uloženým poloměrem cíle),
+  tam už „je“ – zůstane stát a hned je z něj stojící jednotka s automatickým
+  útokem (jinak by se tlačil do vraha, který na místě stojí, a jako jdoucí
+  jednotka by se nebránil). Na místo smrti jdou jen vzdálenější: ostatní dostanou obyčejný rozkaz pohybu na místo smrti (společný pro jednotky
   se stejným místem) a po příchodu stojí. Totéž, když cíl přestane být spřátelený.
 - Následování ukončí `MoveCommand`, `StopCommand`, `AttackCommand`,
   `AttackMoveCommand`, `UseAbilityCommand`, těžba, stavba (i pokračování)
@@ -1020,6 +1020,25 @@ dotnet test src/Sim.Tests        # všechny testy simulace
 - editor: `C:\MojeProgramy\GODOT\Godot_v4.8-stable_mono_win64.exe`
 - konzolová verze (výstup do terminálu, vhodná pro skripty a headless běh):
   `C:\MojeProgramy\GODOT\Godot_v4.8-stable_mono_win64_console.exe`
+- verze musí sedět: `config/features` v `project.godot` („4.8“)
+  a `Godot.NET.Sdk/4.8.0` v kořenovém `RTS.csproj` (herní C# projekt;
+  skripty jsou v `src/Game/`, ale .csproj musí ležet vedle `project.godot`).
+
+Ověření bez okna (headless), z kořene repozitáře (Git Bash):
+```
+GODOT="/c/MojeProgramy/GODOT/Godot_v4.8-stable_mono_win64_console.exe"
+dotnet build RTS.csproj                          # přeložit herní C# (Godot ho sám nepřeloží)
+"$GODOT" --headless --path . --import            # naimportovat zdroje (.godot/), pak skončí
+"$GODOT" --headless --path . --quit-after 5      # spustit hlavní scénu, 5 snímků, konec
+```
+- Úspěch = žádné řádky `ERROR:` / `SCRIPT ERROR:` z projektu; hlavní scéna
+  vypíše „RTS prototyp: simulace 'Rts.Sim' je připojena.“
+- `--import` spouští editor bez okna. Hláška `ERROR: Unable to start the timer
+  … HotReloadAssemblyWatcher` pochází z editoru Godotu (bez okna), ne z projektu –
+  dá se ignorovat.
+- Pozor: `--import` znovu otevře soubory, které byly otevřené v editoru, a při
+  ukončení je může uložit s tabulátory místo mezer. Po importu zkontroluj
+  `git status` a nechtěné změny vrať (`git checkout -- <soubor>`).
 
 ## 7. Definice hotového úkolu
 
