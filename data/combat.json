@@ -4,18 +4,18 @@
   "starting_mana_percent": 50,
   "chase": { "auto_distance_tiles": 8, "attack_move_distance_tiles": 8, "repath_interval_ticks": 10 },
   "attack_types": [
-    { "id": "normal", "name": "Běžný" },
-    { "id": "pierce", "name": "Průrazný" },
-    { "id": "magic", "name": "Magický" }
+	{ "id": "normal", "name": "Běžný" },
+	{ "id": "pierce", "name": "Průrazný" },
+	{ "id": "magic", "name": "Magický" }
   ],
   "armor_types": [
-    { "id": "light", "name": "Lehké" },
-    { "id": "heavy", "name": "Těžké" },
-    { "id": "fortified", "name": "Opevnění" }
+	{ "id": "light", "name": "Lehké" },
+	{ "id": "heavy", "name": "Těžké" },
+	{ "id": "fortified", "name": "Opevnění" }
   ],
   "multipliers_percent": {
-    "normal": { "light": 100, "heavy": 100, "fortified": 50 },
-    "pierce": { "light": 150, "heavy": 50, "fortified": 35 },
-    "magic": { "light": 125, "heavy": 125, "fortified": 35 }
+	"normal": { "light": 100, "heavy": 100, "fortified": 50 },
+	"pierce": { "light": 150, "heavy": 50, "fortified": 35 },
+	"magic": { "light": 125, "heavy": 125, "fortified": 35 }
   }
 }
