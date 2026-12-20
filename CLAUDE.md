@@ -321,6 +321,10 @@ další stavitelé nad limit čekají nebo jdou k jinému ložisku stejné surov
 - **Startovní suroviny:** normální = bohatství 200, dřevo 100, kámen 100,
   jídlo 100, ocel 0, dračí sklo 0; nízké = 50 %, vysoké = 200 % (násobek).
   Ocel a dračí sklo jsou vždy 0. Částky jsou v datech.
+- **Startovní jednotky (rozhodnuto 12/2026):** každý hráč dostane na startu
+  hlavní budovu a 5 stavitelů, žádnou armádu. Počet a typ startovních jednotek
+  jsou v datech rasy (`race.json`, např. `starting_units`) – stejné pro všechny
+  hráče, kód nesmí mít číslo natvrdo. Implementace v úkolu 6.6.
 - Násobení se počítá celočíselně (deterministicky).
 
 **Rozhodnutí úkolu 4.1 (potvrzeno 12/2026):**
@@ -803,6 +807,10 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   cesty budovami / ložisky řeší A* (nejbližší dosažitelné místo).
 - Znalost týmů je součást stavu (hash, snapshot). AI hráči se řídí
   stejnou znalostí – nepodvádějí.
+- **Prezentace (rozhodnuto 12/2026):** neprozkoumaná oblast je černá
+  a nekreslí se v ní žádné objekty, i když je tým zná (stejně jako terén).
+  Platí i pro minimapu (6.5). Ovládání (6.2) nesmí dovolit zadat příkaz
+  na objekt, který hráč nevidí na obrazovce.
 - VÝKON: viditelnost se přepočítává jen v okolí jednotek a budov,
   které se pohnuly nebo vznikly / zanikly.
 - **Rozhodnutí úkolu 3.6 (potvrzeno):**

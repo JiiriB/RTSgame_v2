@@ -995,6 +995,8 @@ Obrazovka nové hry: výběr mapy, počtu hráčů, rasy a barvy každého
 hráče, týmů a obtížnosti AI. Výsledkem je nastavení zápasu (seed, mapa,
 hráči), ze kterého se spustí simulace – stejné nastavení později použije
 multiplayer lobby i replay. Přechody mezi scénami s načítací obrazovkou.*
+*Nová hra spustí zápas se startem podle dat rasy (hlavní budova + 5 stavitelů);
+ukázkový zápas z 6.1 (armády, automatický útok) zůstane jen jako ladicí scéna.*
 
 **6.7 Menu nastavení**
 Zadání: *Menu nastavení se záložkami:*
