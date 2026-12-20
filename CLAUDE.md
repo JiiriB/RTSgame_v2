@@ -1016,6 +1016,11 @@ dotnet build                     # build simulace a testů
 dotnet test src/Sim.Tests        # všechny testy simulace
 ```
 
+**Godot engine** (4.8 stable, .NET/mono, Windows):
+- editor: `C:\MojeProgramy\GODOT\Godot_v4.8-stable_mono_win64.exe`
+- konzolová verze (výstup do terminálu, vhodná pro skripty a headless běh):
+  `C:\MojeProgramy\GODOT\Godot_v4.8-stable_mono_win64_console.exe`
+
 ## 7. Definice hotového úkolu
 
 1. Kód se zkompiluje bez varování.
