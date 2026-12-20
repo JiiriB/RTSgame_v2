@@ -700,9 +700,10 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   (`Building.RallyTargetId`); vlastní / spojenecká budova → bod na zemi v jejím
   středu (jednotka dojde co nejblíž a stojí); ložisko → jako dosud (4.4);
   objekt, který tým nezná, → příkaz se odmítne.
-- (potvrzeno 12/2026) **Bod na spojenecké jednotce = jako na vlastní:** bod
+- ~~(potvrzeno 12/2026) **Bod na spojenecké jednotce = jako na vlastní:** bod
   na zemi v místě jednotky v okamžiku nastavení (PROVIZORNÍ, následování zatím
-  není).
+  není).~~ ZMĚNĚNO (12/2026, úkol 5.5): bod na vlastní nebo spojenecké jednotce
+  = nové jednotky ji následují, viz „Rozhodnutí úkolu 5.5“.
 - (potvrzeno 12/2026) **Bod sleduje nepřátelskou jednotku, dokud ji tým vidí**
   (posouvá se každý krok, `ProductionSystem`); v mlze zůstane na posledním
   známém místě. Bod na budově je její střed podle znalosti týmu.
@@ -727,6 +728,50 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   na poslední známé místo), liší se jen zobrazení bodu v HUD (malý únik
   informace z mlhy).
 - Zobrazení bodu na objektu v HUD: až s úkolem 6.4.
+
+**Rozhodnutí úkolu 5.5 (12/2026):**
+- `FollowCommand` (výběr jednotek + cíl): cílem je jen **živá vlastní nebo
+  spojenecká jednotka**. Nepřítel, budova, ložisko, neznámý objekt i jednotka
+  sama sobě → příkaz se odmítne s hláškou `CommandRejected` (subjekt = cíl).
+  Je-li cíl sám ve výběru, přeskočí se, ostatní ho následují.
+- Stav je komponenta `Entity.Follow` (`Follower`, null = nenásleduje): cíl a jeho
+  poloměr, poslední známá pozice cíle, pozice cíle při posledním plánování, krok
+  dalšího přeplánování, číslo rozkazu a skupina cílových míst – v hashi i snapshotu
+  (verze 19).
+- Data: `follow` v `/data/movement.json` – `distance_tiles` 2, `resume_tiles` 4,
+  `repath_interval_ticks` 10 (PROVIZORNÍ). Validace: `resume_tiles` > `distance_tiles`.
+- `FollowSystem` běží **po pohybu a před soubojem**: poslední známá pozice cíle je
+  pak přesně místo, kde ho souboj zabije (souboj jednotkami nehýbe).
+- Jdoucí jednotka u cíle (≤ `distance_tiles` od okraje k okraji) zastaví jako
+  „dorazivší“ – číslo rozkazu si nechá, takže další jednotky téhož příkazu se o ni
+  zastaví (záloha 3.9). Stojící vyrazí, až je cíl dál než `resume_tiles`.
+- Přeplánování nejdřív po intervalu a jen po posunu cíle aspoň o dlaždici;
+  číslo rozkazu (`MoveOrderId`) se nemění. Technická volba: stojící jednotka vyrazí
+  jen tehdy, když se cíl od posledního plánování posunul – u nedosažitelného cíle
+  (letec nad vodou) a ve vnějším kruhu velké skupiny by jinak plánovala dokola.
+- Jeden příkaz = jedna skupina cílových míst kolem aktuální pozice cíle (počet míst
+  = počet jednotek, rozteč 2 × největší poloměr + mezera).
+- Stojící následovník odsunutý spojencem (i samotným cílem) se na stanoviště
+  nevrací: po intervalu přeplánování stanoviště zapomene a není-li u cíle, znovu
+  k němu dojde.
+- Bez útoku: následující jednotka si cíl nevybírá nikdy (automatický útok 5.1
+  ani útok za pohybu 5.3); zablokovaná nepřáteli tlačí dál jako `MoveCommand`.
+- **Smrt cíle** (pozná se v dalším kroku): kdo je od místa smrti nejvýš
+  `distance_tiles` (od okraje k okraji, s uloženým poloměrem cíle), tam už „je“ –
+  hned je z něj stojící jednotka s automatickým útokem (k potvrzení: jinak by se
+  tlačil do vraha, který na místě stojí, a jako jdoucí jednotka by se nebránil).
+  Ostatní dostanou obyčejný rozkaz pohybu na místo smrti (společný pro jednotky
+  se stejným místem) a po příchodu stojí. Totéž, když cíl přestane být spřátelený.
+- Následování ukončí `MoveCommand`, `StopCommand`, `AttackCommand`,
+  `AttackMoveCommand`, `UseAbilityCommand`, těžba, stavba (i pokračování)
+  a nové `FollowCommand`. Následování ruší těžbu a stavbu (náklad zůstává).
+- **Bod shromáždění na vlastní / spojenecké jednotce:** `RallyTargetId` = jednotka;
+  bod se s ní posouvá (ve `FollowSystem`, před soubojem), po její smrti zůstane jako
+  bod na zemi v místě smrti. Nová jednotka (i stavitel) ji následuje s vlastním
+  rozkazem a se skupinou cílových míst budovy; útok za pohybu nedostane.
+- Přijaté omezení: jednotka, která po smrti cíle jde z dálky na místo smrti, je
+  obyčejná jdoucí jednotka (4.5a) – stojí-li tam nepřítel, nebrání se, dokud nedojde.
+- HUD (pravé tlačítko = následuj, zobrazení bodu na jednotce): úkoly 6.2 a 6.4.
 
 ### Mlha války a znalost týmu
 - **Hráči v jednom týmu sdílejí výhled i znalost.** Vše níže platí

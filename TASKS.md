@@ -891,6 +891,25 @@ zobrazení bodu na jednotce (6.4).*
 - *determinismus 1 000+ kroků a uložení / načtení uprostřed následování
   pohybujícího se cíle i těsně po smrti cíle (stejný hash v každém kroku).*
 
+Výsledek (12/2026): hotovo podle CLAUDE.md („Rozhodnutí úkolu 5.5“), 704 testů zelených.
+- Nový příkaz `FollowCommand`, komponenta `Follower` (`Entity.Follow`) a systém
+  `FollowSystem` (běží po pohybu a před soubojem). Pohyb jde přes
+  `MoveOrderPlanner.IssueFollow` se stálým číslem rozkazu – platí všechna
+  standardní pravidla pohybu.
+- Data `follow` v `movement.json` (2 / 4 / 10, PROVIZORNÍ), validace hystereze.
+- Bod shromáždění na vlastní / spojenecké jednotce = následování (nahrazuje
+  pravidlo z 5.4). Stav v hashi i snapshotu (verze 19).
+- Testy `FollowTests` (23) + 3 datové v `MovementRulesTests`: zastavení
+  a hystereze, zeď, skupina 10 bez překryvu a průchod cíle, spojenec a odmítnuté
+  cíle, bez útoku (za chůze, u cíle, zablokovaný), smrt cíle (u cíle i z dálky),
+  konec příkazem (5 druhů), stavitel přestane těžit, řetěz, kruh, letec nad
+  jezerem, bod shromáždění (vlastní, spojenecký + stavitel, smrt cíle),
+  determinismus 1 100 kroků, uložení za pohybu i těsně po smrti cíle.
+- Generátor náhodných příkazů (`RandomCommandGenerator`) jsem nerozšířil – změnil by
+  scénáře stávajících testů determinismu; následování hlídají vlastní testy.
+- K potvrzení (CLAUDE.md): kdo je při smrti cíle u něj (≤ `distance_tiles`),
+  nikam nejde a hned je stojící jednotkou s automatickým útokem.
+
 ---
 
 ## Fáze 6 – Zobrazení v Godotu
