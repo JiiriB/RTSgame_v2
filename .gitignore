@@ -21,6 +21,10 @@ export_credentials.cfg
 # Godot 3 (pro jistotu, kdyby se otevřel starší verzí).
 .import/
 
+# Zálohy, které si Godot vytvoří při převodu projektu na novou verzi
+# (např. RTS.csproj.old).
+*.old
+
 # --- .NET / C# -------------------------------------------------------
 # Výstup kompilátoru – vznikne znovu příkazem `dotnet build`.
 [Bb]in/

@@ -23,8 +23,12 @@
 
     <!--
       .NET 8 skončil s podporou 10. 11. 2026 a novější SDK pak hlásí varování
-      NETSDK1138. CLAUDE.md i Godot 4 ale cílí na net8.0, takže varování
-      vědomě vypínáme. Až se projekt přesune na novější .NET, tento řádek smaž.
+      NETSDK1138. Herní projekt (RTS.csproj) cílí na net10.0, protože to
+      vyžaduje Godot 4.8; simulace a testy (src/Sim, src/Sim.Tests) ale
+      zůstávají na net8.0, takže varování vědomě vypínáme.
+      Kombinace funguje, protože projekt pro novější .NET smí odkazovat
+      na knihovnu pro starší .NET (net10.0 → net8.0), ne naopak.
+      Až se simulace a testy přesunou na novější .NET, tento řádek smaž.
     -->
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
   </PropertyGroup>
