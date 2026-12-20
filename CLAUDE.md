@@ -1034,8 +1034,9 @@ dotnet build RTS.csproj                          # přeložit herní C# (Godot h
 - Úspěch = žádné řádky `ERROR:` / `SCRIPT ERROR:` z projektu; hlavní scéna
   vypíše „RTS prototyp: simulace 'Rts.Sim' je připojena.“
 - `--import` spouští editor bez okna. Hláška `ERROR: Unable to start the timer
-  … HotReloadAssemblyWatcher` pochází z editoru Godotu (bez okna), ne z projektu –
-  dá se ignorovat.
+  … HotReloadAssemblyWatcher` pochází z editoru Godotu (bez okna), ne z projektu.
+  Je to **známá a neškodná** chyba headless běhu editoru – **nehlásit ji jako
+  problém**.
 - Pozor: `--import` znovu otevře soubory, které byly otevřené v editoru, a při
   ukončení je může uložit s tabulátory místo mezer. Po importu zkontroluj
   `git status` a nechtěné změny vrať (`git checkout -- <soubor>`).
