@@ -905,9 +905,10 @@ interpolace pozic mezi kroky. RTS kamera (posun, zoom).*
 *Kamera (rozhodnuto 12/2026):*
 - *šikmý pohled **55°**, **bez otáčení**; přiblížení / oddálení kolečkem
   myši v mezích (min. a max. výška kamery v nastavení, PROVIZORNÍ),*
-- *posun klávesami WASD i šipkami, myší u okraje obrazovky (vypínatelné
-  v nastavení 6.7) a tažením prostředním tlačítkem; kamera nesmí
-  opustit mapu,*
+- ~~*posun klávesami WASD i šipkami,*~~ ZMĚNĚNO (12/2026, úkol 6.2): *posun
+  **šipkami** (WASD jsou volné pro příkazy, A = útok za pohybu), myší u okraje
+  obrazovky (vypínatelné v nastavení 6.7) a tažením prostředním tlačítkem;
+  kamera nesmí opustit mapu,*
 - *na začátku zápasu je kamera nad startem hráče,*
 - ***každý hráč má vlastní kameru** – kamera je čistě lokální prezentace,
   není ve stavu simulace, v hashi, v uložené hře ani v replayi; v multiplayeru
@@ -960,6 +961,22 @@ okamžitou odezvu (značka cíle, zvuk), i když se jednotka pohne o krok
 později.*
 
 *Fronta rozkazů přes Shift (víc příkazů za sebou) zatím není – úkol P.6.*
+
+*Kamera a klávesa A (rozhodnuto 12/2026): A = útok za pohybu, kamera se
+WASD neposouvá (jen šipky, okraj obrazovky, prostřední tlačítko).*
+
+Výsledek (12/2026): hotovo podle CLAUDE.md („Ovládání (úkol 6.2)“), 761 testů zelených
+(708 simulace + 53 prezentace).
+- Logika bez Godotu (testovaná): `Selection`, `ObjectPicker`, `OrderResolver`
+  (kliknutí → Commandy), `ControlGroups`, `CommandScheduler` + `CommandSettings`
+  (zpoždění), `BuildTool`, `FixConvert`; uzly `PlayerInput` (události, režimy
+  A / B) a `InputFeedback` (značky, obdélník, duch budovy, nápověda).
+- Stavba kasáren: klávesa **B** (PROVIZORNÍ do nabídky staveb v HUD 6.4), duch budovy
+  zelený / červený podle `BuildCommand.Check`, důvod odmítnutí v nápovědě.
+- Vlastní kurzor útoku za pohybu: zatím systémový křížek (grafika kurzoru s HUD).
+- Ukázkový zápas: armáda místního hráče sama neútočí, vysoké startovní suroviny
+  (kasárna jdou postavit hned).
+- Ověřeno v okně podstrčenými událostmi myši (výběr obdélníkem, pohyb, stavba).
 
 **6.3 HUD – horní lišta surovin**
 Zadání: *Lišta se všemi 6 surovinami hráče (ikona + množství) a populací

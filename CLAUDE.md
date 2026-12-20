@@ -700,7 +700,7 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   platí stejná pravidla jako pro ostatní jednotky** (útok za pohybu je příkaz
   hráče k útoku; „stavitelé útočí jen na příkaz“ z 5.1 se týká jen samovolného
   útoku stojící jednotky). Jednotky bez útoku (poškození 0) jen jdou.
-- Klávesová zkratka a kurzor v HUD: až s úkolem 6.2 (prezentace zatím není).
+- Klávesová zkratka a kurzor: A + levé tlačítko (úkol 6.2, viz „Ovládání“).
 
 **Rozhodnutí úkolu 5.4 (12/2026):**
 - `SetRallyPointCommand.OnObject` nastaví bod na objekt; vyhodnocuje se podle
@@ -1045,10 +1045,36 @@ Každé pravidlo má vlastní roli a vlastní fázi:
 - **Ukázkový zápas (`DemoScenario`) – PROVIZORNÍ do 6.6:** hráči střídavě elfové /
   nemrtví, každý sám; hlavní budova se středem na startu, 5 stavitelů těží
   3 nejbližší velká ložiska, 5 bojovníků + 5 střelců v kroku 50 vyrazí útokem
-  za pohybu na start dalšího hráče.
+  za pohybu na start dalšího hráče – kromě armády místního hráče (ovládá ji
+  hráč, 6.2). Startovní suroviny „vysoké“, aby šla kasárna postavit hned.
 - Naměřeno (ladicí panel, okno 1600 × 900, GTX 1660 Ti): mapa 256 × 256, 30 jednotek:
   krok ~0,4 ms, ~57 FPS se všemi ladicími čarami; mapa 512 × 512, 120 jednotek:
   krok ~1,5 ms.
+
+### Ovládání (úkol 6.2, 12/2026)
+- **Jen Commandy:** ovládání stav jen čte a posílá Commandy přes
+  `GameSession.Issue` → `CommandScheduler`. Rozhodování je v testované logice
+  (`OrderResolver`, `Selection`, `ObjectPicker`), uzel `PlayerInput` jen převádí
+  události Godotu.
+- **Zpoždění:** příkaz má krok „aktuální + N“ už při zadání (`CommandSettings`,
+  PROVIZORNÍ SP 1, MP 2). Značka rozkazu (`InputFeedback`) vzniká hned při kliknutí.
+- **Bod kliknutí → Fix** (`FixConvert`): float se převádí jen na počítači hráče,
+  který kliká; do simulace jde hotové celé číslo v Commandu (DETERMINISMUS).
+- **Vybírat jde jen nakreslené:** jednotky podle `ViewerPerspective`, budovy
+  a ložiska z `EntityView.ShownStatic` (ne na neprozkoumaných místech).
+  Jednotky se vybírají v prostoru obrazovky (promítnutý kruh), budovy a ložiska
+  podle dlaždice pod kurzorem.
+- **Pravé tlačítko:** ložisko / vlastní nedokončená budova → stavitelé těží /
+  staví, ostatní vybrané jednotky jen dojdou (`MoveCommand`); hotová vlastní
+  nebo spojenecká budova → pohyb; klik vybrané budovy na sebe nic nedělá; bod
+  shromáždění nastavuje jen budova, která něco vyrábí.
+- **Druhy výběru se nemíchají:** vlastní jednotky, NEBO jedna budova, NEBO
+  jeden cizí objekt (jen prohlížení).
+- **Klávesy (InputMap, fyzické klávesy):** šipky = kamera (WASD ne – rozhodnuto
+  12/2026), A = útok za pohybu, B = stavba kasáren (PROVIZORNÍ – první budova
+  z `can_build`, která není hlavní; do HUD 6.4), Esc / pravé tlačítko = zrušit
+  režim, Ctrl + 1–9 / 1–9 = skupiny (dvojí stisk do 0,4 s = kamera).
+- Výběr a skupiny jsou lokální – nejsou ve stavu, hashi ani uložené hře.
 
 ---
 
