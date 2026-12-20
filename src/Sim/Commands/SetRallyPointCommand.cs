@@ -25,8 +25,9 @@ namespace Rts.Sim.Commands
     /// (útok za pohybu s cílem bodu, viz <see cref="Systems.ProductionSystem"/>);</item>
     /// <item>vlastní nebo spojenecká budova → bod na zemi v jejím středu (jednotka
     /// dojde co nejblíž a zůstane stát);</item>
-    /// <item>vlastní nebo spojenecká jednotka (PROVIZORNÍ, následování zatím není) →
-    /// bod na zemi v místě jednotky v okamžiku nastavení;</item>
+    /// <item>vlastní nebo spojenecká jednotka (úkol 5.5) → bod na objektu: nové
+    /// jednotky (i stavitelé) ji následují (<see cref="FollowCommand"/>), bod se s ní
+    /// posouvá a po její smrti zůstane jako bod na zemi v místě smrti;</item>
     /// <item>ložisko → jako <see cref="RallyTarget.Deposit"/>;</item>
     /// <item>cokoli, co tým nezná (nikdy neviděl, nepřátelská jednotka v mlze) → příkaz
     /// se odmítne. Hráč na takový objekt ani nemůže kliknout, odmítnutí nic neprozradí.</item>
@@ -160,7 +161,7 @@ namespace Rts.Sim.Commands
         /// <param name="world">Svět.</param>
         /// <param name="point">Bod shromáždění (střed objektu, u jednotky její pozice).</param>
         /// <param name="depositId">Ložisko, je-li objekt ložisko, jinak <see cref="EntityId.None"/>.</param>
-        /// <param name="targetId">Nepřátelský objekt (bod na objektu), jinak <see cref="EntityId.None"/> = bod na zemi.</param>
+        /// <param name="targetId">Nepřátelský objekt nebo spřátelená jednotka (bod na objektu), jinak <see cref="EntityId.None"/> = bod na zemi.</param>
         /// <returns>False, pokud tým objekt nezná – příkaz je neplatný.</returns>
         private bool TryResolveObject(World world, out FixVec2 point, out EntityId depositId, out EntityId targetId)
         {
@@ -180,7 +181,8 @@ namespace Rts.Sim.Commands
                 }
 
                 point = unit.Position;
-                targetId = ally ? EntityId.None : unit.Id;
+                // Bod na objektu i u spřátelené jednotky (úkol 5.5 – následování).
+                targetId = unit.Id;
                 return true;
             }
 

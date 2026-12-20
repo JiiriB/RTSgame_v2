@@ -238,6 +238,13 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         public Combatant? Combatant { get; internal set; }
 
+        /// <summary>
+        /// Komponenta následování (úkol 5.5) – jen u jednotky, která právě následuje
+        /// spřátelenou jednotku (<see cref="Commands.FollowCommand"/>), jinak null.
+        /// Každý jiný příkaz hráče ji zruší.
+        /// </summary>
+        public Follower? Follow { get; internal set; }
+
         /// <summary>Hodnota <see cref="SlotIndex"/> „bez cílového místa“.</summary>
         public const int NoSlot = -1;
 
@@ -588,6 +595,8 @@ namespace Rts.Sim.GameWorld
             Constructor?.AddToHash(ref hasher);
             hasher.Add(Combatant != null);
             Combatant?.AddToHash(ref hasher);
+            hasher.Add(Follow != null);
+            Follow?.AddToHash(ref hasher);
         }
 
         /// <summary>Zapíše entitu do snapshotu (binárně, little-endian).</summary>
@@ -637,6 +646,8 @@ namespace Rts.Sim.GameWorld
             Constructor?.WriteTo(writer);
             writer.Write(Combatant != null);
             Combatant?.WriteTo(writer);
+            writer.Write(Follow != null);
+            Follow?.WriteTo(writer);
         }
 
         /// <summary>
@@ -776,12 +787,19 @@ namespace Rts.Sim.GameWorld
                     : Combatant.ReadFrom(reader, map, unitType);
             }
 
+            Follower? follow = reader.ReadBoolean() ? Follower.ReadFrom(reader, map) : null;
+            if (follow != null && follow.TargetId == id)
+            {
+                throw new InvalidDataException("Snapshot: entita " + id + " následuje sama sebe.");
+            }
+
             return new Entity(id, ownerId, position, moveSpeed, movementIndex, collisionRadius, sightRange)
             {
                 UnitType = unitType,
                 Gatherer = gatherer,
                 Constructor = constructor,
                 Combatant = combatant,
+                Follow = follow,
                 MoveMode = mode,
                 MoveTarget = moveTarget,
                 MoveOrderId = orderId,

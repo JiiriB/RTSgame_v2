@@ -210,6 +210,13 @@ namespace Rts.Sim.Tests.Support
             simulation.Order(tick => new AttackMoveCommand(player, tick, ids, new TileCoord(x, y).Center));
         }
 
+        /// <summary>Příkaz k následování jednotky <paramref name="target"/> v aktuálním kroku (úkol 5.5).</summary>
+        public static void Follow(this Simulation simulation, int player, Entity target, params Entity[] units)
+        {
+            EntityId[] ids = Ids(units);
+            simulation.Order(tick => new FollowCommand(player, tick, ids, target.Id));
+        }
+
         /// <summary>Příkaz k pohybu jednotek na dlaždici [x, y] v aktuálním kroku.</summary>
         public static void MoveTo(this Simulation simulation, int player, int x, int y, params Entity[] units)
         {

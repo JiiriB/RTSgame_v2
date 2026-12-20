@@ -21,5 +21,6 @@
   "arrival": { "ring_extra_tiles": 3 },
   "home_return": { "arriving_radius_tiles": 1, "max_return_distance_tiles": 30 },
   "group_yield": { "detect_ticks": 5 },
-  "steering": { "lookahead_tiles": "3/2" }
+  "steering": { "lookahead_tiles": "3/2" },
+  "follow": { "distance_tiles": 2, "resume_tiles": 4, "repath_interval_ticks": 10 }
 }

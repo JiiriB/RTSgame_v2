@@ -152,11 +152,14 @@ namespace Rts.Sim.GameWorld
         public EntityId RallyDepositId { get; private set; }
 
         /// <summary>
-        /// Nepřátelský objekt (jednotka nebo budova), na který bod shromáždění ukazuje
+        /// Objekt (nepřátelská jednotka nebo budova), na který bod shromáždění ukazuje
         /// (úkol 5.4), nebo <see cref="EntityId.None"/>. <see cref="RallyPoint"/> je pak
         /// jeho poslední známé místo: dokud ho tým vidí (budovu zná), posouvá se s ním
         /// (<see cref="Systems.ProductionSystem"/>); po zničení cíle se ID zapomene a bod
         /// zůstane jako bod na zemi v místě cíle.
+        /// Od úkolu 5.5 to může být i vlastní nebo spojenecká JEDNOTKA – nové jednotky
+        /// ji pak následují (<see cref="Systems.FollowSystem"/>); bod se s ní posouvá
+        /// a po její smrti zůstane jako bod na zemi v místě smrti.
         /// </summary>
         public EntityId RallyTargetId { get; private set; }
 

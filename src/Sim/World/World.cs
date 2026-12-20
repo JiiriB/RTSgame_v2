@@ -76,8 +76,10 @@ namespace Rts.Sim.GameWorld
         /// Verze 17: rozkaz útoku za pohybu – příznak, cílový bod a puštěný cíl (úkol 5.3).
         /// Verze 18: bod shromáždění na nepřátelském objektu (budova) a cíl bodu
         /// shromáždění u útoku za pohybu (jednotka) – úkol 5.4.
+        /// Verze 19: následování spřátelené jednotky – cíl, poslední známá pozice,
+        /// přeplánování, rozkaz a cílová místa (úkol 5.5).
         /// </summary>
-        private const int SnapshotVersion = 18;
+        private const int SnapshotVersion = 19;
 
         /// <summary>Hodnota <see cref="WinningTeam"/>, dokud zápas běží nebo když nevyhrál nikdo (remíza).</summary>
         public const int NoTeam = -1;

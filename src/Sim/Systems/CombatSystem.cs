@@ -176,6 +176,7 @@ namespace Rts.Sim.Systems
                 unit.Constructor?.ClearTask();
                 Combatant combatant = unit.Combatant!;
                 combatant.ClearOrder();
+                unit.Follow = null;
                 if (mode == AttackMode.Ability)
                 {
                     combatant.SetAbilityTarget(abilityIndex, targetId, targetPosition);
@@ -414,12 +415,14 @@ namespace Rts.Sim.Systems
         /// na příkaz, úkol 5.1), jdoucí jednotka s obyčejným rozkazem pohybu nikdy
         /// (pravidlo 4.5a – pohyb bez útoku).</item>
         /// </list>
-        /// Jednotky bez útoku při útoku za pohybu jen jdou.
+        /// Jednotky bez útoku při útoku za pohybu jen jdou. Jednotka, která následuje
+        /// spřátelenou jednotku (úkol 5.5), si cíl nehledá nikdy – ani za chůze, ani
+        /// když u cíle stojí (upřednostňuje pohyb k cíli).
         /// </summary>
         private static bool CanAutoAcquire(Entity entity, Combatant combatant)
         {
             UnitDef type = entity.UnitType!;
-            if (combatant.Mode != AttackMode.None || type.Damage <= 0)
+            if (combatant.Mode != AttackMode.None || type.Damage <= 0 || entity.Follow != null)
             {
                 return false;
             }

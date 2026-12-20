@@ -36,6 +36,7 @@ namespace Rts.Sim.Commands
             unit.Gatherer?.ClearTask();
             unit.Constructor?.ClearTask();
             unit.Combatant?.ClearOrder();
+            unit.Follow = null;
         }
     }
 }

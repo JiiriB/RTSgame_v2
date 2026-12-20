@@ -57,6 +57,41 @@ namespace Rts.Sim.Tests.Data
             Assert.Equal(-1, rules.IndexOfMovement("swimming"));
         }
 
+        /// <summary>
+        /// Následování (úkol 5.5, PROVIZORNÍ): skutečná data mají zastavení u cíle
+        /// 2 dlaždice, opětovný rozchod nad 4 dlaždicemi a přeplánování po 10 krocích.
+        /// Hodnoty jsou ze zadání – test drží data a zadání ve shodě.
+        /// </summary>
+        [Fact]
+        public void RealData_FollowDistances()
+        {
+            MovementRules rules = TestMaps.Data.Movement;
+            Assert.Equal(Rts.Sim.Core.Fix.FromInt(2), rules.FollowDistance);
+            Assert.Equal(Rts.Sim.Core.Fix.FromInt(4), rules.FollowResumeDistance);
+            Assert.Equal(10, rules.FollowRepathIntervalTicks);
+        }
+
+        /// <summary>
+        /// <c>resume_tiles</c> musí být větší než <c>distance_tiles</c>: bez mezery
+        /// (hystereze) by jednotka na hranici kmitala „stůj–jdi“. Rovnost se odmítne.
+        /// </summary>
+        [Fact]
+        public void FollowResumeNotAboveDistance_IsRejected()
+        {
+            using var data = new DataFixture();
+            data.Edit(MovementFile, root => root["follow"]!["resume_tiles"] = 2);
+            data.AssertError(MovementFile, "resume_tiles", "musí být větší než distance_tiles");
+        }
+
+        /// <summary>Sekce <c>follow</c> je povinná jako ostatní sekce pohybu (překlep se nepřehlédne).</summary>
+        [Fact]
+        public void MissingFollowSection_IsRejected()
+        {
+            using var data = new DataFixture();
+            data.Edit(MovementFile, root => root.AsObject().Remove("follow"));
+            data.AssertError(MovementFile, "follow", string.Empty);
+        }
+
         /// <summary>Všechny stávající jednotky prototypu jsou pozemní (zadání úkolu 2.2).</summary>
         [Fact]
         public void AllPrototypeUnits_AreGround()

@@ -72,6 +72,7 @@ Poškození (PROVIZORNÍ): `max(minimum_damage, damage × násobitel / 100 − a
 | `home_return` | `arriving_radius_tiles` = R z pravidla 4.8 (4.8b), `max_return_distance_tiles` = limit 4.8a |
 | `group_yield.detect_ticks` | úkol 5.0 A: po kolika krocích vzájemného zablokování uhne jednotka téhož rozkazu s větší cenou cesty; `0` = vypnuto (jen měření) |
 | `steering.lookahead_tiles` | úkol 5.0 B: jak daleko před sebou ve směru flow fieldu jednotka míří (zlomek, např. `"3/2"`); `0` = střed sousední dlaždice |
+| `follow` | úkol 5.5 (PROVIZORNÍ): `distance_tiles` = u cíle následování zastaví (od okraje k okraji), `resume_tiles` = znovu vyrazí, až se cíl vzdálí víc (musí být větší než `distance_tiles`), `repath_interval_ticks` = nejkratší odstup přeplánování za pohybujícím se cílem |
 
 Pořadí typů terénu = hodnota v mapě (max. 256 typů).
 

@@ -163,7 +163,11 @@ namespace Rts.Sim
             // k práci, udeří / začne pracovat v tomtéž kroku. Souboj před těžbou
             // a stavbou: zabitý stavitel už nepracuje, zničená stavba se nestaví.
             // Viditelnost nakonec: tým vidí z nových pozic a přeplánuje v tomtéž kroku.
+            // Následování (úkol 5.5) mezi pohybem a soubojem: zapamatuje si pozici cíle
+            // PO pohybu – souboj jednotkami nehýbe, takže zabitý cíl zemře přesně tam,
+            // kde si ho následovníci (a bod shromáždění) naposledy zapamatovali.
             MovementSystem.Step(World);
+            FollowSystem.Step(World);
             CombatSystem.Step(World);
             GatheringSystem.Step(World);
             ConstructionSystem.Step(World);

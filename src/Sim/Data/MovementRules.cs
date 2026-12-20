@@ -57,6 +57,12 @@ namespace Rts.Sim.Data
         /// <summary>Horní mez <c>steering.lookahead_tiles</c> (dlaždice) – dál než pár dlaždic míření ztrácí smysl.</summary>
         private const int MaxSteerLookaheadTiles = 4;
 
+        /// <summary>Horní mez vzdáleností následování v datech (dlaždice) – pojistka proti nesmyslu.</summary>
+        private const int MaxFollowDistanceTiles = 64;
+
+        /// <summary>Horní mez <c>follow.repath_interval_ticks</c> (1 minuta).</summary>
+        private const int MaxFollowRepathTicks = 600;
+
         private MovementRules(IReadOnlyList<TerrainTypeDef> terrainTypes, IReadOnlyList<MovementTypeDef> movementTypes, int[] speedPercent, int passageMovementIndex, int minPassageWidth, GroupDistances group)
         {
             TerrainTypes = terrainTypes;
@@ -69,6 +75,9 @@ namespace Rts.Sim.Data
             MaxReturnDistance = Fix.FromInt(group.MaxReturnDistanceTiles);
             GroupYieldDetectTicks = group.GroupYieldDetectTicks;
             SteerLookahead = group.SteerLookahead;
+            FollowDistance = group.FollowDistance;
+            FollowResumeDistance = group.FollowResume;
+            FollowRepathIntervalTicks = group.FollowRepathTicks;
 
             terrainBySymbol = new int[AsciiTableSize];
             Array.Fill(terrainBySymbol, NoTerrain);
@@ -134,6 +143,25 @@ namespace Rts.Sim.Data
         /// 0 = vypnuto – míří na střed sousední dlaždice (chování před úkolem 5.0).
         /// </summary>
         public Fix SteerLookahead { get; }
+
+        /// <summary>
+        /// Úkol 5.5, PROVIZORNÍ (<c>follow.distance_tiles</c>): následující jednotka
+        /// zastaví, když je od cíle nejvýš tak daleko (od okraje k okraji).
+        /// </summary>
+        public Fix FollowDistance { get; }
+
+        /// <summary>
+        /// Úkol 5.5, PROVIZORNÍ (<c>follow.resume_tiles</c>): stojící následující jednotka
+        /// znovu vyrazí, až je cíl dál než tohle (od okraje k okraji). Vždy větší než
+        /// <see cref="FollowDistance"/> – mezera (hystereze) brání kmitání „stůj–jdi“.
+        /// </summary>
+        public Fix FollowResumeDistance { get; }
+
+        /// <summary>
+        /// Úkol 5.5 (<c>follow.repath_interval_ticks</c>): nejkratší odstup (kroky) mezi
+        /// dvěma přeplánováními cesty za pohybujícím se cílem následování.
+        /// </summary>
+        public int FollowRepathIntervalTicks { get; }
 
         /// <summary>
         /// Násobitel rychlosti v procentech pro způsob pohybu a terén
@@ -285,7 +313,7 @@ namespace Rts.Sim.Data
         /// <summary>
         /// Přečte vzdálenosti skupinového pohybu: okruh příchodu (3.7), pravidla
         /// návratu na stanoviště (4.8, 4.8a), přednost ve skupině (5.0 A)
-        /// a míření podle pole (5.0 B). Všechny sekce jsou povinné.
+        /// míření podle pole (5.0 B) a následování (5.5). Všechny sekce jsou povinné.
         /// </summary>
         private static GroupDistances ParseGroupDistances(JsonObjectReader reader)
         {
@@ -319,6 +347,22 @@ namespace Rts.Sim.Data
                 steering.EnsureNoUnknownKeys();
             }
 
+            JsonObjectReader? follow = reader.ReadObject("follow");
+            if (follow != null)
+            {
+                result.FollowDistance = follow.ReadFix("distance_tiles", Fix.Zero, Fix.FromInt(MaxFollowDistanceTiles));
+                result.FollowResume = follow.ReadFix("resume_tiles", Fix.Zero, Fix.FromInt(MaxFollowDistanceTiles));
+                result.FollowRepathTicks = follow.ReadInt("repath_interval_ticks", 1, MaxFollowRepathTicks);
+
+                // Bez mezery mezi oběma hodnotami by jednotka na hranici kmitala „stůj–jdi“.
+                if (result.FollowResume <= result.FollowDistance)
+                {
+                    follow.AddError("resume_tiles", "musí být větší než distance_tiles (mezera brání kmitání).");
+                }
+
+                follow.EnsureNoUnknownKeys();
+            }
+
             return result;
         }
 
@@ -330,6 +374,9 @@ namespace Rts.Sim.Data
             public int MaxReturnDistanceTiles;
             public int GroupYieldDetectTicks;
             public Fix SteerLookahead;
+            public Fix FollowDistance;
+            public Fix FollowResume;
+            public int FollowRepathTicks;
         }
 
         /// <summary>

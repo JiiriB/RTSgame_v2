@@ -331,9 +331,9 @@ namespace Rts.Sim.Systems
             {
                 if (world.AreAllies(building.OwnerId, unit.OwnerId))
                 {
-                    // Cíl přešel ke spojenci (to se nestává – jednotky přecházejí jen na
-                    // spoluhráče odcházejícího hráče); pro jistotu jako zničený.
-                    building.ClearRallyTarget();
+                    // Spřátelená jednotka (úkol 5.5) – tým ji vidí vždy, bod jde s ní.
+                    // (Posouvá ho už FollowSystem před soubojem; tady jen pro úplnost.)
+                    building.MoveRallyPoint(unit.Position);
                 }
                 else if (TargetSearch.IsVisibleTo(world, team, unit))
                 {
@@ -357,6 +357,9 @@ namespace Rts.Sim.Systems
         /// Rozkaz nové jednotce podle bodu shromáždění budovy:
         /// <list type="bullet">
         /// <item>bez bodu – stojí, kde vznikla (to je její stanoviště);</item>
+        /// <item>bod na vlastní nebo spojenecké jednotce (úkol 5.5) – každá nová jednotka
+        /// (i stavitel) ji následuje (<see cref="FollowSystem"/>) s vlastním rozkazem
+        /// a společnými cílovými místy budovy;</item>
         /// <item>bod na nepřátelském objektu (úkol 5.4) – bojová jednotka, která na cíl
         /// smí útočit, dostane útok za pohybu s cílem bodu (cíl má přednost před
         /// ostatními nepřáteli, kdykoli ho tým vidí). Bojová jednotka, která na cíl
@@ -388,6 +391,14 @@ namespace Rts.Sim.Systems
                 }
             }
 
+            var arrival = new SharedArrival(building.RallyArrivalGroup, world.PopulationLimit, RallySpacing(world, building.Type));
+            if (building.RallyTargetId.IsValid && world.TryGetEntity(building.RallyTargetId, out Entity? friend)
+                && FollowSystem.CanFollow(world, unit, friend))
+            {
+                FollowSystem.AssignRally(world, unit, friend, arrival);
+                return;
+            }
+
             Combatant? combatant = unit.Combatant;
             if (building.RallyTargetId.IsValid && combatant != null && unit.UnitType != null
                 && unit.UnitType.Role != UnitRole.Builder && unit.UnitType.Damage > 0)
@@ -396,7 +407,6 @@ namespace Rts.Sim.Systems
                 combatant.SetAttackMove(building.RallyPoint, objective);
             }
 
-            var arrival = new SharedArrival(building.RallyArrivalGroup, world.PopulationLimit, RallySpacing(world, building.Type));
             MoveOrderPlanner.IssueRally(world, unit, building.RallyPoint, arrival);
         }
 

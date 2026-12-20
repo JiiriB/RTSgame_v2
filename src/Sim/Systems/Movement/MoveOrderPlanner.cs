@@ -49,7 +49,7 @@ namespace Rts.Sim.Systems.Movement
         /// <param name="target">Cílový bod (uvnitř mapy).</param>
         public static void Issue(World world, IReadOnlyList<Entity> units, FixVec2 target)
         {
-            IssueCore(world, units, target, null);
+            IssueCore(world, units, target, null, world.AllocateMoveOrderId());
         }
 
         /// <summary>
@@ -61,13 +61,28 @@ namespace Rts.Sim.Systems.Movement
         /// </summary>
         public static void IssueRally(World world, Entity unit, FixVec2 target, SharedArrival arrival)
         {
-            IssueCore(world, new[] { unit }, target, arrival);
+            IssueCore(world, new[] { unit }, target, arrival, world.AllocateMoveOrderId());
         }
 
-        /// <summary>Společný výkon <see cref="Issue(World, IReadOnlyList{Entity}, FixVec2)"/> a <see cref="IssueRally"/>.</summary>
-        private static void IssueCore(World world, IReadOnlyList<Entity> units, FixVec2 target, SharedArrival? shared)
+        /// <summary>
+        /// Vydá (nebo přeplánuje) cestu jednotkám, které následují spřátelenou jednotku
+        /// (úkol 5.5), s DANÝM číslem rozkazu <paramref name="orderId"/>: přeplánování
+        /// za pohybujícím se cílem je stále tentýž rozkaz, takže přednost podle pravidla B
+        /// se nemění. Cílová místa sdílí skupina <paramref name="arrival"/> (jedna na příkaz).
+        /// </summary>
+        /// <param name="world">Svět.</param>
+        /// <param name="units">Jednotky seřazené podle ID, bez duplicit (DETERMINISMUS).</param>
+        /// <param name="target">Pozice cíle následování.</param>
+        /// <param name="orderId">Číslo rozkazu z <see cref="World.AllocateMoveOrderId"/> při zadání příkazu.</param>
+        /// <param name="arrival">Společná cílová místa kolem cíle.</param>
+        public static void IssueFollow(World world, IReadOnlyList<Entity> units, FixVec2 target, int orderId, SharedArrival arrival)
         {
-            int orderId = world.AllocateMoveOrderId();
+            IssueCore(world, units, target, arrival, orderId);
+        }
+
+        /// <summary>Společný výkon <see cref="Issue(World, IReadOnlyList{Entity}, FixVec2)"/>, <see cref="IssueRally"/> a <see cref="IssueFollow"/>.</summary>
+        private static void IssueCore(World world, IReadOnlyList<Entity> units, FixVec2 target, SharedArrival? shared, int orderId)
+        {
             TileCoord requestedTile = TileCoord.FromPosition(target);
             Map map = world.Map;
             IReadOnlyList<MovementTypeDef> movementTypes = map.Movement.MovementTypes;
