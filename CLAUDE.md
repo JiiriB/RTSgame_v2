@@ -461,11 +461,11 @@ je ve fixed-pointu 0,1992, takže G vyjde 51 místo 50 kroků.
   k plné stavbě, nebo když už někdo čeká, zařadí se mezi čekající (volné
   místo dostane nejbližší, ne ten, kdo zrovna přišel).
 - (potvrzeno) Stavitel odsunutý od stavby své místo drží (jako rezervace u ložiska).
-- (k potvrzení) `CancelBuildCommand` určuje stavbu **typem a místem**, ne ID budovy – kvůli
+- (potvrzeno 12/2026) `CancelBuildCommand` určuje stavbu **typem a místem**, ne ID budovy – kvůli
   lockstepu funguje stejně, ať stavitel ještě jde (zrušení příkazu), nebo už
   stavbu zahájil (vrácení 50 %). Zahájením se ke stavbě navážou i ostatní
   stavitelé téhož příkazu, takže po zrušení/zničení nezaloží novou stavbu.
-- (k potvrzení) Stavitel bez dalšího ložiska: hlášky `NothingToGather` /
+- (potvrzeno 12/2026) Stavitel bez dalšího ložiska: hlášky `NothingToGather` /
   `NothingToGatherNoStorage` (bez skladu).
 
 **Pozdější ekonomické mechaniky** (do prototypu nepatří, viz TASKS.md E.1–E.4):
@@ -716,13 +716,13 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
 - Cíl bodu zmizí v mlze → jednotka jde na místo, kde ho tým viděl naposledy
   (uvidí-li ho cestou, zaútočí); po příchodu útok za pohybu skončí a stojí.
   Cíl zničen → jde na jeho místo a podle pravidel útoku za pohybu zůstane stát.
-- (k potvrzení) Bojová jednotka, která na cíl útočit **nesmí** (bojovník zblízka
+- (potvrzeno 12/2026) Bojová jednotka, která na cíl útočit **nesmí** (bojovník zblízka
   a letec), dostane útok za pohybu na místo cíle v okamžiku vzniku bez cíle
   bodu – „jen dojde k němu“ (nesleduje ho), cestou napadá jiné nepřátele.
 - (PROVIZORNÍ, podle zadání) Stavitel a jednotky bez útoku s bodem
   na nepřátelském objektu jen dojdou. Liší se od `AttackMoveCommand`, kde
   stavitel útočí (5.3) – bod shromáždění není přímý příkaz hráče k útoku.
-- (k potvrzení) Nepřátelská jednotka zabitá v mlze změní bod na bod na zemi
+- (potvrzeno 12/2026) Nepřátelská jednotka zabitá v mlze změní bod na bod na zemi
   hned, i když to tým neviděl. Nové jednotky se chovají stejně (jdou
   na poslední známé místo), liší se jen zobrazení bodu v HUD (malý únik
   informace z mlhy).

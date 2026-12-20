@@ -800,6 +800,97 @@ commit aefd115 (kód), 678 testů zelených.
 - K potvrzení (CLAUDE.md): bojovník zblízka a letec – útok za pohybu na místo
   cíle bez sledování; jednotka zabitá v mlze změní bod hned.
 
+**5.5 Následování spřátelené jednotky (`FollowCommand`)**
+Kontext: od úkolu 5.4 se bod shromáždění na vlastní nebo spojenecké
+jednotce chová jako bod na zemi v místě jednotky v okamžiku nastavení
+(PROVIZORNÍ, „následování zatím není“). Tento úkol následování zavádí
+a pravidlo v CLAUDE.md („Rozhodnutí úkolu 5.4“) nahrazuje.
+Zadání: *Implementuj příkaz `FollowCommand` (následuj):*
+
+*Příkaz*
+- *Jednotka (nebo vybraná skupina) následuje **spřátelenou jednotku** –
+  vlastní nebo spojeneckou. Cílem nemůže být nepřítel, budova, ložisko
+  ani jednotka sama sobě – takový příkaz se odmítne s hláškou.*
+- *Následující jednotka se snaží dostat k cíli a držet se u něj; platí
+  pro ni **všechna standardní pravidla pohybu** (hledání cesty podle
+  znalosti týmu, uhýbání spojencům 3.4, pravidlo B, 5.0, tvrdé blokování
+  nepřáteli, pojistky 4.9a…).*
+- *U cíle se zastaví ve vzdálenosti `follow.distance_tiles` (od okraje
+  k okraji, PROVIZORNÍ 2 dlaždice, v datech) a stojí. Znovu vyrazí, až
+  se cíl vzdálí na víc než `follow.resume_tiles` (PROVIZORNÍ 4, v datech)
+  – mezera mezi oběma hodnotami brání kmitání „stůj–jdi“.*
+- *Za pohybujícím se cílem se cesta přeplánuje nejdřív po
+  `follow.repath_interval_ticks` krocích (PROVIZORNÍ 10, jako u
+  pronásledování z 5.1) a jen když se cíl posunul aspoň o dlaždici.
+  Přeplánování nemění `MoveOrderId` (jde o stále stejný rozkaz).*
+- *Víc jednotek, které následují stejný cíl, se kolem něj rozmístí jako
+  skupina (cílová místa 3.2 kolem aktuální pozice cíle, jedna
+  `ArrivalGroupId` na skupinu jednoho příkazu). PROVIZORNÍ.*
+- *Pozemní jednotka následující letce (nebo loď) jde co nejblíž podle
+  pravidla nedosažitelného cíle (3.1).*
+- *Stojící následující jednotka (u cíle) je stojící jednotka: uhne
+  procházejícím spojencům (i samotnému cíli) a nevrací se na stanoviště –
+  jejím „stanovištěm“ je cíl (po uhnutí znovu dojde k cíli).*
+
+*Bez útoku*
+- *Jednotka s příkazem následování **neútočí na okolní nepřátele**
+  a upřednostňuje pohyb k cíli – automatický útok (5.1) ani výběr cíle
+  za pohybu (5.3) se na ni nevztahuje, ani když u cíle stojí. PROVIZORNÍ:
+  zablokovaná nepřáteli tlačí dál jako `MoveCommand` (4.5a), neútočí.*
+
+*Konec následování*
+- *Cíl zemře → jednotka dojde na **poslední známou pozici cíle** (místo
+  smrti; spřátelená jednotka je pro tým vždy viditelná) a tam se z ní
+  stane obyčejná stojící jednotka (stanoviště = místo, kde zastaví; od té
+  chvíle platí automatický útok z 5.1).*
+- *Následování ukončí i nový příkaz hráče (`MoveCommand`, `StopCommand`,
+  `AttackCommand`, `AttackMoveCommand`, těžba, stavba, nové `FollowCommand`).
+  Následování zruší těžbu i stavbu (stavitel smí následovat).*
+- *Řetěz a kruh: A následuje B, B následuje C je povolené; kruh (A → B → A)
+  nesmí uváznout ani kmitat – obě se zastaví u sebe.*
+
+*Bod shromáždění na spřátelené jednotce*
+- *`SetRallyPointCommand` na vlastní nebo spojeneckou jednotku nastaví bod
+  na objekt (`Building.RallyTargetId`, jako u nepřítele v 5.4). Každá nově
+  vyrobená jednotka (i stavitel) dostane po vzniku `FollowCommand` k této
+  jednotce – vlastní rozkaz a vlastní `MoveOrderId` (jako v 4.4).*
+- *Cílová jednotka zemře → bod shromáždění se změní na bod na zemi v místě
+  její smrti (jednotky, které ji už následovaly, jdou tam podle pravidla
+  výše; nové jednotky jdou na bod na zemi).*
+- *Bod na vlastní / spojenecké **budově** zůstává bodem na zemi (5.4).*
+
+*Stav: cíl následování, poslední známá pozice cíle, čas posledního
+přeplánování – vše v hashi i snapshotu (zvyš verzi formátu).
+HUD: pravé tlačítko na spřátelenou jednotku = následuj (navázat na 6.2),
+zobrazení bodu na jednotce (6.4).*
+
+*Testy:*
+- *základ: jednotka dojde k cíli a zastaví ve vzdálenosti
+  `follow.distance_tiles`; cíl odejde – po překročení `follow.resume_tiles`
+  vyrazí za ním a dojde ho; pod touto hranicí stojí (žádné kmitání),*
+- *pohyb: následování přes překážky a chodbu (hledání cesty), skupina
+  10 jednotek se rozmístí kolem cíle bez překryvu; cíl projde mezi svými
+  stojícími následovníky (uhnou),*
+- *spojenec: jednotka následuje spojeneckou jednotku stejně jako vlastní;
+  příkaz na nepřítele, budovu, ložisko a sama na sebe se odmítne,*
+- *bez útoku: následující bojovník a střelec projdou kolem nepřátel
+  v dohledu a nezaútočí (ani když stojí u cíle); zablokovaný nepřítelem
+  tlačí a neútočí; po skončení následování (smrt cíle) se z jednotky stane
+  stojící jednotka s automatickým útokem,*
+- *smrt cíle: následovníci dojdou na místo smrti a zastaví; cíl zemře,
+  když jsou následovníci daleko – dojdou na místo smrti, ne k jinému
+  objektu,*
+- *konec příkazem: `MoveCommand` / `StopCommand` / `AttackCommand`
+  následování ukončí; stavitel při následování přestane těžit,*
+- *řetěz a kruh: A → B → C se pohybuje za C; kruh A → B → A se ustálí,*
+- *rozdílné způsoby pohybu: pozemní jednotka následuje letce přes vodu –
+  dojde co nejblíž a pokračuje, jakmile je cíl znovu dosažitelný,*
+- *bod shromáždění: bod na vlastní i spojenecké jednotce – nově vyrobené
+  jednotky (i stavitel) ji následují, i když se pohybuje; cíl zemře → bod
+  se změní na bod na zemi v místě smrti; bod na vlastní budově beze změny,*
+- *determinismus 1 000+ kroků a uložení / načtení uprostřed následování
+  pohybujícího se cíle i těsně po smrti cíle (stejný hash v každém kroku).*
+
 ---
 
 ## Fáze 6 – Zobrazení v Godotu
