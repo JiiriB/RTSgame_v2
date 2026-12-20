@@ -891,25 +891,6 @@ zobrazení bodu na jednotce (6.4).*
 - *determinismus 1 000+ kroků a uložení / načtení uprostřed následování
   pohybujícího se cíle i těsně po smrti cíle (stejný hash v každém kroku).*
 
-Výsledek (12/2026): hotovo podle CLAUDE.md („Rozhodnutí úkolu 5.5“), 704 testů zelených.
-- Nový příkaz `FollowCommand`, komponenta `Follower` (`Entity.Follow`) a systém
-  `FollowSystem` (běží po pohybu a před soubojem). Pohyb jde přes
-  `MoveOrderPlanner.IssueFollow` se stálým číslem rozkazu – platí všechna
-  standardní pravidla pohybu.
-- Data `follow` v `movement.json` (2 / 4 / 10, PROVIZORNÍ), validace hystereze.
-- Bod shromáždění na vlastní / spojenecké jednotce = následování (nahrazuje
-  pravidlo z 5.4). Stav v hashi i snapshotu (verze 19).
-- Testy `FollowTests` (23) + 3 datové v `MovementRulesTests`: zastavení
-  a hystereze, zeď, skupina 10 bez překryvu a průchod cíle, spojenec a odmítnuté
-  cíle, bez útoku (za chůze, u cíle, zablokovaný), smrt cíle (u cíle i z dálky),
-  konec příkazem (5 druhů), stavitel přestane těžit, řetěz, kruh, letec nad
-  jezerem, bod shromáždění (vlastní, spojenecký + stavitel, smrt cíle),
-  determinismus 1 100 kroků, uložení za pohybu i těsně po smrti cíle.
-- Generátor náhodných příkazů (`RandomCommandGenerator`) jsem nerozšířil – změnil by
-  scénáře stávajících testů determinismu; následování hlídají vlastní testy.
-- K potvrzení (CLAUDE.md): kdo je při smrti cíle u něj (≤ `distance_tiles`),
-  nikam nejde a hned je stojící jednotkou s automatickým útokem.
-
 ---
 
 ## Fáze 6 – Zobrazení v Godotu
@@ -921,9 +902,64 @@ voda vlastním shaderem – mělká světlá, hluboká tmavá), jednotky jako
 barevné válce/kostky podle rasy a typu (MultiMesh), budovy jako kvádry,
 interpolace pozic mezi kroky. RTS kamera (posun, zoom).*
 
+*Kamera (rozhodnuto 12/2026):*
+- *šikmý pohled **55°**, **bez otáčení**; přiblížení / oddálení kolečkem
+  myši v mezích (min. a max. výška kamery v nastavení, PROVIZORNÍ),*
+- *posun klávesami WASD i šipkami, myší u okraje obrazovky (vypínatelné
+  v nastavení 6.7) a tažením prostředním tlačítkem; kamera nesmí
+  opustit mapu,*
+- *na začátku zápasu je kamera nad startem hráče,*
+- ***každý hráč má vlastní kameru** – kamera je čistě lokální prezentace,
+  není ve stavu simulace, v hashi, v uložené hře ani v replayi; v multiplayeru
+  ji ostatní hráči neovlivňují a nevidí.*
+
+*Ladicí panel (F3, rozhodnuto 12/2026): číslo kroku, hash stavu, délka
+kroku simulace v ms (průměr / maximum), FPS, počet jednotek; přepínače
+zobrazení cest, flow fieldu, cílových míst, prostorové mřížky a mlhy
+z pohledu libovolného týmu. Jen čte stav, v hotové hře půjde vypnout.*
+
+Výsledek (12/2026): hotovo podle CLAUDE.md („Prezentace (úkol 6.1)“), 736 testů zelených
+(708 simulace + 28 nového projektu `src/Game.Tests`).
+- Logika prezentace bez Godotu v `src/Game/Logic` (hodiny taktu, interpolace, kamera,
+  data textur, mlha, ukázkový zápas, `GameSession`), uzly Godotu v `src/Game/View`,
+  shadery `shaders/terrain_splat.gdshader` (indexová splatmapa) a `shaders/water.gdshader`.
+- Kamera 55° bez otáčení: kolečko (zoom v mezích), WASD / šipky, okraj obrazovky,
+  tažení prostředním tlačítkem, bod pohledu omezený na mapu, start nad startem hráče.
+- Ladicí panel F3: krok, hash (každý 10. krok), délka kroku (průměr / max za 10 s),
+  FPS, počet jednotek; čáry cest, flow fieldu, cílových míst a mřížky; mlha týmu 0–7
+  nebo bez mlhy.
+- Simulace: `World.NavigationDebug` (jen čtení), `visual` u typů ložisek.
+- Ukázkový zápas (PROVIZORNÍ do 6.6) – na čem ověřit zobrazení, než přijde ovládání.
+- Ověřeno snímky obrazovky (`--screenshot`) na mapě 256 × 256 i 512 × 512.
+- K potvrzení: co hráč dostane na startu zápasu (zatím jen ukázkový zápas – rozhodne 6.6),
+  objekty na neprozkoumaných místech se nekreslí (i počáteční ložiska, která tým zná).
+
 **6.2 Ovládání**
 Zadání: *Výběr jednotek (klik, obdélník, Shift pro přidání), pravé tlačítko
 = pohyb/útok/těžba podle cíle, příkaz stavby kasáren. Vše přes Commandy.*
+
+*Ovládání (rozhodnuto 12/2026):*
+- ***levé tlačítko vybírá:** klik = jedna jednotka / budova, **držení
+  a tažení** = výběr všech vlastních jednotek v obdélníku, Shift = přidat
+  k výběru / odebrat, dvojklik = všechny vlastní jednotky stejného typu
+  na obrazovce,*
+- ***pravé tlačítko zadává příkaz podle cíle:** zem = pohyb, nepřítel =
+  útok, ložisko = těžba (stavitel), rozestavěná vlastní budova = pokračovat
+  ve stavbě, **spřátelená jednotka = následuj** (5.5), u vybrané budovy
+  = bod shromáždění (4.4 / 5.4 / 5.5),*
+- *útok za pohybu (5.3): klávesa A + levé tlačítko, vlastní kurzor,*
+- *skupiny: Ctrl + 1–9 uloží výběr, číslo ho vybere, dvojí stisk čísla
+  přesune kameru na skupinu (lokální, ne ve stavu simulace),*
+- *zkratky jdou přemapovat (6.7).*
+
+*Zpoždění příkazů (rozhodnuto 12/2026): i v singleplayeru se příkaz
+z ovládání vykoná až v kroku „aktuální + N“ (stejná cesta jako později
+v multiplayeru, ať se nemusí předělávat). N je v nastavení (PROVIZORNÍ:
+singleplayer 1 krok = 100 ms, multiplayer 2 kroky). Prezentace dá hráči
+okamžitou odezvu (značka cíle, zvuk), i když se jednotka pohne o krok
+později.*
+
+*Fronta rozkazů přes Shift (víc příkazů za sebou) zatím není – úkol P.6.*
 
 **6.3 HUD – horní lišta surovin**
 Zadání: *Lišta se všemi 6 surovinami hráče (ikona + množství) a populací
@@ -1070,6 +1106,80 @@ a Načíst přidej do herního menu (6.8) a Načíst i do hlavního menu.*
 
 ---
 
+## Fáze 8 – AI protivník
+
+Podklad: CLAUDE.md („Mlha války a znalost týmu“ – AI se řídí stejnou
+znalostí jako hráč, nepodvádí). Úkoly jdou postupně, každý končí hrou AI
+proti AI bez okna (headless) a zelenými testy. Herní chování AI je
+PROVIZORNÍ – ladí se hraním.
+
+**8.1 Kostra AI hráče**
+Zadání: *Navrhni a implementuj architekturu AI hráče. Před začátkem mi
+předlož návrh s alternativami. Požadavky:*
+- *AI ovládá hru **jen přes Commandy**, stejně jako člověk – žádný přímý
+  zápis do stavu,*
+- *AI vidí **jen znalost svého týmu** (mlha války platí i pro ni),*
+- *determinismus: AI musí fungovat v multiplayeru (AI spoluhráč / soupeř
+  lidí) a v replayi – návrh: AI běží deterministicky na každém klientovi
+  jako součást simulace (náhoda jen `SimRandom`, žádný čas ani float),
+  takže se po síti nic neposílá; stav AI je v hashi i uložené hře,*
+- *výkon: AI „přemýšlí“ jen každých N kroků a hráče AI se střídají
+  (rozložení zátěže), rozpočet času AI v kroku změř a vypiš,*
+- *rozdělení na moduly (ekonomika, stavba, armáda, průzkum), které
+  si předávají úkoly – aby šly 8.2–8.6 psát odděleně,*
+- *ladicí výpis rozhodnutí AI (co a proč udělala) do ladicího panelu F3.*
+- *Nástroj `tools/Benchmark ai`: zápas AI proti AI bez okna, výsledek,
+  délka, statistiky (suroviny, jednotky, ztráty).*
+
+*Testy: AI s prázdnou logikou nic neudělá; AI nevidí nepřítele v mlze
+(nedostane od něj žádnou informaci); determinismus a uložení zápasu AI
+proti AI.*
+
+**8.2 AI – ekonomika**
+Zadání: *Stavitelé těží (rozdělení na suroviny podle potřeby), výroba
+stavitelů, návrat nečinných stavitelů k práci (hláška „nemá co těžit“),
+pořadí stavby (build order) **v datech** po rasách, hlídání limitu
+populace a fronty výroby. Rozšiřování na další ložiska (expanze),
+když dojdou suroviny u základny. Testy: AI za X minut nasbírá aspoň
+Y surovin; žádné nečinné stavitele déle než Z s; nevyčerpané suroviny
+nehromadí bez využití.*
+
+**8.3 AI – stavba budov a rozmístění**
+Zadání: *Výběr místa pro budovu: blízko základny, neblokuje cestu
+k ložiskům ani průchody (pravidlo C), nechá mezeru pro výstup jednotek.
+Reakce na „Stavba nebyla zahájena“ (zkusí jiné místo). Testy: AI nikdy
+nezazdí vlastní základnu ani ložisko; budovy jdou dostavět.*
+
+**8.4 AI – armáda a útok**
+Zadání: *Složení armády (poměr bojovníků a střelců podle soupeře,
+v datech), shromáždění armády, rozhodnutí kdy zaútočit (síla vlastní
+vs. odhadovaná síla soupeře podle znalosti), útok za pohybu (5.3),
+ústup při prohrávaném boji, obrana základny při napadení. Testy: AI
+porazí pasivního soupeře do X minut; při útoku na základnu ji brání;
+neposílá jednotky po jedné.*
+
+**8.5 AI – průzkum a taktika**
+Zadání: *Průzkum mapy (najít soupeře a ložiska), střelci za bojovníky,
+soustředění palby na slabé cíle, použití schopností (5.2 – např. magická
+střela na zraněné), následování (5.5) jako doprovod. Testy pro každé
+chování zvlášť ve vytvořené situaci.*
+
+**8.6 Obtížnosti AI**
+Zadání: *Úrovně snadná / normální / těžká v datech – bez podvádění, jen
+kvalitou rozhodování: rychlost reakce, počet příkazů za minutu (APM limit),
+efektivita build orderu, jak dobře řídí boj. Napojit na výběr v 6.6.
+Měření: turnaj AI proti AI bez okna (každá dvojice obtížností, N zápasů,
+různé seedy) – vyšší obtížnost má vyhrávat výrazně častěji; výsledky
+v tabulce. Turnaj slouží i k balancování jednotek.*
+
+**8.7 AI v týmu**
+Zadání: *AI jako spoluhráč i soupeř ve 2v2 a 4v4: společný útok se
+spojenci, pomoc spojenci napadenému na základně, sdílená znalost týmu.
+Rozhodnout se mnou, zda AI může převzít hráče, který opustil zápas
+(navazuje na M.1). Testy: 2v2 AI proti AI dohraje deterministicky.*
+
+---
+
 ## Pozdější fáze – Pohyb (po prototypu)
 
 **P.1 Formace**
@@ -1118,6 +1228,17 @@ stane aktuální pozice a jednotka se přestane vracet. Kontrolní test:
 volná chůze domů limit neubírá (jednotka, která jde domů dlouho, ale bez
 zablokování, stanoviště nezapomene). Ověř, že test selže, když se pojistka
 4.9 vypne. Determinismus.*
+
+---
+
+**P.6 Fronta rozkazů (Shift)**
+Zadání: *Pravé tlačítko se Shiftem přidá příkaz na konec fronty jednotky
+místo nahrazení (pohyb přes body, útok, útok za pohybu, těžba, stavba víc
+budov za sebou, následování). Fronta je součást stavu (hash, snapshot),
+každý příkaz z fronty dostane při spuštění vlastní `MoveOrderId`. Příkaz
+bez Shiftu frontu smaže. Zobrazení fronty v prezentaci (čáry mezi body).
+Navázat na pravidla pohybu (cílová místa jen u posledního bodu?) –
+podrobnosti probrat před začátkem. Testy, determinismus, uložení.*
 
 ---
 

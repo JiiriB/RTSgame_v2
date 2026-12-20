@@ -114,7 +114,12 @@ Celý stav simulace musí jít uložit do souboru a přesně obnovit
     Data/                 načítání a validace herních dat
 /src/Sim.Tests/           xUnit testy simulace (běží bez Godotu: `dotnet test`)
 /src/Game/                Godot C# skripty – prezentace, vstup, UI, kamera
+    Logic/                logika prezentace BEZ Godotu (hodiny taktu, interpolace,
+                          matematika kamery, data textur) – testovatelná
+    View/                 uzly Godotu (terén, jednotky, kamera, ladicí panel)
+/src/Game.Tests/          xUnit testy src/Game/Logic (připojené zdrojáky, bez Godotu)
 /scenes/                  Godot scény
+/shaders/                 shadery (terén – splatmap, voda)
 /data/
     resources.json        definice surovin
     races/elves/          units/*.json, buildings/*.json, race.json
@@ -997,6 +1002,46 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   velikosti a hledání cesty podle šířky (clearance) – pozdější úkoly.
   Do té doby se jednotky vůči terénu berou jako bod.
 
+### Prezentace (úkol 6.1, 12/2026)
+- **Hranice simulace ↔ prezentace:** `GameSession` (`src/Game/Logic`) drží simulaci,
+  provádí kroky podle reálného času a do simulace posílá jen Commandy. Vše ostatní
+  jen čte. Test `Presentation_OnlyReadsState_HashMatchesPureSimulation` (1 100 kroků)
+  hlídá, že čtení (mlha, znalost, ladicí pohled) nemění hash.
+- **Logika bez Godotu:** `src/Game/Logic` nesmí používat `Godot.*` – testovací projekt
+  `src/Game.Tests` její zdrojáky připojuje a bez Godotu by se nepřeložil. Float je
+  v prezentaci povolený (do simulace se nevrací).
+- **Souřadnice:** 1 dlaždice = 1 jednotka Godotu; simulační X = Godot X, simulační Y
+  = Godot Z. Kamera se dívá na sever (−Z), spodní řada mapy je hráči nejblíž.
+- **Takt:** pevný krok + akumulátor (`TickClock`), nejvýš 5 kroků za snímek (zbytek
+  času se zahodí). Interpolace mezi dvěma posledními kroky – obraz je o krok
+  (100 ms) pozadu; skok > 4 dlaždice se neinterpoluje (teleport).
+- **Terén:** jedna rovina přes celou mapu, **indexová splatmapa** (číslo povrchu
+  na dlaždici + pole textur `Texture2DArray`, bilineární prolínání 4 sousedů
+  v shaderu) – libovolný počet povrchů z dat bez změny shaderu. Chybí-li textura
+  z `surfaces.json`, vyrobí se zástupná (šum v barvě povrchu). Voda, skály
+  (šrafování) a mlha se kreslí podle **herní** vrstvy. PROVIZORNÍ: vazba typ
+  terénu → vzhled (`TerrainLooks`) je v kódu podle id terénu.
+- **Mlha v prezentaci:** kreslí se z pohledu týmu (`ViewerPerspective`):
+  nepřátelské jednotky jen na viditelných dlaždicích, budovy a ložiska podle
+  **znalosti týmu** (`StaticObjectCollector`) – průběh stavby jen u vlastních,
+  spojeneckých a viděných budov. Neprozkoumaná místa jsou černá a objekty na nich
+  se nekreslí; prozkoumaná ztmavená.
+- **Jednotky / budovy / ložiska:** MultiMesh po tvarech (`ShapeBatch`); tělo v barvě
+  typu z `visual`, kroužek / podstava v barvě hráče. Ložiska mají nově nepovinné
+  `visual` v `deposits.json`. Barvy hráčů (`PlayerPalette`) PROVIZORNÍ do 6.6.
+- **Kamera:** výchozí hodnoty v `CameraSettings` (min. výška 10, max. 70, start 28,
+  PROVIZORNÍ – načte je menu nastavení 6.7). Omezuje se bod pohledu (střed
+  obrazovky), ne kamera: okraj mapy jde dostat doprostřed obrazovky.
+- **Ladicí pohled simulace:** `World.NavigationDebug` vrací flow field jen z cache
+  a cílová místa počítá znovu mimo cache – ladicí panel nic nepočítá do simulace.
+- **Ukázkový zápas (`DemoScenario`) – PROVIZORNÍ do 6.6:** hráči střídavě elfové /
+  nemrtví, každý sám; hlavní budova se středem na startu, 5 stavitelů těží
+  3 nejbližší velká ložiska, 5 bojovníků + 5 střelců v kroku 50 vyrazí útokem
+  za pohybu na start dalšího hráče.
+- Naměřeno (ladicí panel, okno 1600 × 900, GTX 1660 Ti): mapa 256 × 256, 30 jednotek:
+  krok ~0,4 ms, ~57 FPS se všemi ladicími čarami; mapa 512 × 512, 120 jednotek:
+  krok ~1,5 ms.
+
 ---
 
 ## 5. Konvence
@@ -1012,8 +1057,10 @@ Každé pravidlo má vlastní roli a vlastní fázi:
 ## 6. Příkazy
 
 ```
-dotnet build                     # build simulace a testů
-dotnet test src/Sim.Tests        # všechny testy simulace
+dotnet build                     # build simulace, prezentace a testů
+dotnet test                      # všechny testy (simulace + logika prezentace)
+dotnet test src/Sim.Tests        # jen testy simulace
+dotnet test src/Game.Tests       # jen testy logiky prezentace (src/Game/Logic)
 ```
 
 **Godot engine** (4.8 stable, .NET/mono, Windows):
@@ -1040,6 +1087,17 @@ dotnet build RTS.csproj                          # přeložit herní C# (Godot h
 - Pozor: `--import` znovu otevře soubory, které byly otevřené v editoru, a při
   ukončení je může uložit s tabulátory místo mezer. Po importu zkontroluj
   `git status` a nechtěné změny vrať (`git checkout -- <soubor>`).
+  Týká se to i souborů, které jsi právě napsal (např. `src/Game/Main.cs`) –
+  tabulátory převeď zpět na mezery.
+
+Ověření VZHLEDU (s oknem, okno se samo zavře) – snímek obrazovky do PNG:
+```
+"$GODOT" --path . --resolution 1600x900 -- --ticks=75 --debug --zoom=30 --screenshot=/cesta/shot.png
+```
+Parametry za `--` (čte je `src/Game/Main.cs`): `--map=soubor.map`, `--ticks=N`
+(přetočit N kroků), `--zoom=výška kamery`, `--fog=tým` (−1 = bez mlhy),
+`--debug` (ladicí panel a všechny ladicí čáry), `--screenshot=cesta.png`,
+`--frames=N` (po kolika snímcích uložit, výchozí 90).
 
 ## 7. Definice hotového úkolu
 
