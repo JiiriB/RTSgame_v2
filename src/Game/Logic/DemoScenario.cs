@@ -10,7 +10,8 @@ namespace Rts.Game.Logic
     /// <summary>
     /// Ukázkový zápas pro úkol 6.1: každý hráč dostane hlavní budovu na svém startu,
     /// stavitele, kteří hned těží, a malou armádu, která po chvíli vyrazí útokem
-    /// za pohybu (5.3) na start soupeře. Je na čem ověřit kreslení, interpolaci,
+    /// za pohybu (5.3) na start soupeře – kromě armády místního hráče, kterou
+    /// ovládá hráč (6.2). Je na čem ověřit kreslení, interpolaci,
     /// mlhu i ladicí panel, než přijde ovládání (6.2).
     /// </summary>
     /// <remarks>
@@ -43,13 +44,24 @@ namespace Rts.Game.Logic
         /// <summary>Jak daleko od budovy se hledají volné dlaždice pro jednotky.</summary>
         private const int MaxPlacementRadius = 12;
 
+        /// <summary>Volba startovních surovin ukázkového zápasu (id z <c>match.json</c>).</summary>
+        public const string DemoStartingResources = "high";
+
         private readonly List<PlayerForces> forces = new List<PlayerForces>();
+
+        /// <summary>Hráč u počítače (jeho armáda nedostane rozkaz k útoku).</summary>
+        private int localPlayerId = -1;
 
         /// <summary>
         /// Nastavení ukázkového zápasu: hráči střídavě elfové / nemrtví, každý sám za sebe.
         /// </summary>
         /// <param name="data">Herní data.</param>
         /// <param name="playerCount">Počet hráčů (nejvýš počet startů mapy).</param>
+        /// <remarks>
+        /// Startovní suroviny jsou „vysoké“ (<see cref="DemoStartingResources"/>): s normálními
+        /// (dřevo 100) by kasárna (dřevo 150) šla postavit až po těžbě dřeva, a tu ukázkoví
+        /// stavitelé nedělají – stavbu z ovládání (6.2) by nešlo hned vyzkoušet.
+        /// </remarks>
         public static MatchSettings CreateSettings(GameData data, int playerCount)
         {
             var players = new List<PlayerSetup>();
@@ -59,14 +71,21 @@ namespace Rts.Game.Logic
                 players.Add(new PlayerSetup(player, race));
             }
 
-            return MatchSettings.WithDefaults(data, players);
+            return new MatchSettings(players, data.Match.DefaultResourceRichness, DemoStartingResources);
         }
 
         /// <summary>
         /// Rozehraje zápas: hlavní budova na startu každého hráče, stavitelé a vojáci kolem ní.
         /// Volá se jednou, na kroku 0 před prvním <c>Simulation.Step</c>.
         /// </summary>
-        public void Setup(World world, GameData data, int playerCount)
+        /// <param name="world">Svět na kroku 0.</param>
+        /// <param name="data">Herní data.</param>
+        /// <param name="playerCount">Počet hráčů.</param>
+        /// <param name="localPlayerId">
+        /// Hráč u počítače: jeho armáda sama neútočí – ovládá ji hráč (úkol 6.2).
+        /// Ostatní hráči útočí jako zástupce AI.
+        /// </param>
+        public void Setup(World world, GameData data, int playerCount, int localPlayerId)
         {
             if (world.CurrentTick != 0)
             {
@@ -74,6 +93,7 @@ namespace Rts.Game.Logic
             }
 
             forces.Clear();
+            this.localPlayerId = localPlayerId;
             for (int player = 0; player < playerCount; player++)
             {
                 RaceDef race = data.GetRace(world.GetRace(player));
@@ -130,7 +150,7 @@ namespace Rts.Game.Logic
                 {
                     PlayerForces player = forces[i];
                     PlayerForces enemy = forces[(i + 1) % forces.Count];
-                    if (player.Soldiers.Count > 0)
+                    if (player.Soldiers.Count > 0 && player.PlayerId != localPlayerId)
                     {
                         commands.Add(new AttackMoveCommand(player.PlayerId, tick, player.Soldiers, enemy.Start.Center));
                     }

@@ -13,7 +13,7 @@ namespace Rts.Game
     /// <summary>
     /// Kořenový uzel hlavní scény (<c>scenes/Main.tscn</c>): načte zápas
     /// (<see cref="GameSession"/>), postaví zobrazení (terén, jednotky, kamera,
-    /// ladicí panel) a každý snímek posune hodiny taktu a překreslí stav.
+    /// ovládání, ladicí panel) a každý snímek posune hodiny taktu a překreslí stav.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -49,6 +49,7 @@ namespace Rts.Game
         private RtsCamera rtsCamera = null!;
         private DebugOverlay overlay = null!;
         private DebugPanel debugPanel = null!;
+        private PlayerInput playerInput = null!;
 
         private string? screenshotPath;
         private int screenshotFrames = DefaultScreenshotFrames;
@@ -150,9 +151,10 @@ namespace Rts.Game
             {
                 // Mlha, budovy a ložiska se mění jen krokem simulace – ne každý snímek.
                 RefreshFogAndStatic();
+                playerInput.AfterTick();
             }
 
-            entities.UpdateUnits(session);
+            entities.UpdateUnits(session, playerInput.Selection);
             overlay.Redraw(session, rtsCamera.Focus);
 
             frame++;
@@ -183,6 +185,11 @@ namespace Rts.Game
             rtsCamera = new RtsCamera { Name = "Camera" };
             AddChild(rtsCamera);
             rtsCamera.Setup(cameraSettings, game.Map.Width, game.Map.Height, new Vector2(start.X + 0.5f, start.Y + 0.5f));
+
+            var feedback = new InputFeedback { Name = "InputFeedback" };
+            AddChild(feedback);
+            playerInput = new PlayerInput { Name = "PlayerInput", Session = game, Camera = rtsCamera, Entities = entities, Feedback = feedback };
+            AddChild(playerInput);
 
             debugPanel = new DebugPanel { Name = "DebugPanel", Session = game, Overlay = overlay, Entities = entities };
             debugPanel.FogTeamChanged += team =>

@@ -42,7 +42,7 @@ namespace Rts.Game.Logic
                 {
                     if (known.DepositType != null)
                     {
-                        target.Add(new StaticObjectInfo(known.Kind, known.Origin, known.Width, known.Height, known.DepositType.Visual, KnownObject.NoOwner, BuildingState.Complete, FullPercent, known.Amount <= 0));
+                        target.Add(new StaticObjectInfo(known.Id, known.Kind, known.Origin, known.Width, known.Height, known.DepositType.Visual, KnownObject.NoOwner, BuildingState.Complete, FullPercent, known.Amount <= 0));
                     }
 
                     continue;
@@ -65,8 +65,23 @@ namespace Rts.Game.Logic
                     progress = ProgressPercent(real);
                 }
 
-                target.Add(new StaticObjectInfo(known.Kind, known.Origin, known.Width, known.Height, known.BuildingType.Visual, known.OwnerId, state, progress, false));
+                target.Add(new StaticObjectInfo(known.Id, known.Kind, known.Origin, known.Width, known.Height, known.BuildingType.Visual, known.OwnerId, state, progress, false));
             }
+        }
+
+        /// <summary>
+        /// Je objekt na obrazovce vidět? Na neprozkoumaném místě (mlha 0) se nekreslí
+        /// – a proto na něj nejde ani kliknout (rozhodnuto 12/2026: ovládání nesmí
+        /// dovolit příkaz na objekt, který hráč nevidí). Kreslení i ovládání se ptají
+        /// TADY, aby se pravidlo nemohlo rozejít.
+        /// </summary>
+        /// <param name="info">Objekt.</param>
+        /// <param name="fog">Mlha (bajt na dlaždici, <see cref="TerrainImages.FillFog"/>); prázdné pole = bez mlhy.</param>
+        /// <param name="mapWidth">Šířka mapy.</param>
+        public static bool IsShown(StaticObjectInfo info, byte[] fog, int mapWidth)
+        {
+            TileCoord center = info.CenterTile;
+            return fog.Length == 0 || fog[(center.Y * mapWidth) + center.X] != TerrainImages.FogUnexplored;
         }
 
         /// <summary>Skutečný stav bez mlhy (pozorovatel, ladění).</summary>
@@ -74,12 +89,12 @@ namespace Rts.Game.Logic
         {
             foreach (ResourceDeposit deposit in world.Deposits)
             {
-                target.Add(new StaticObjectInfo(KnownObjectKind.Deposit, deposit.Origin, deposit.Width, deposit.Height, deposit.Type.Visual, KnownObject.NoOwner, BuildingState.Complete, FullPercent, deposit.IsDepleted));
+                target.Add(new StaticObjectInfo(deposit.Id, KnownObjectKind.Deposit, deposit.Origin, deposit.Width, deposit.Height, deposit.Type.Visual, KnownObject.NoOwner, BuildingState.Complete, FullPercent, deposit.IsDepleted));
             }
 
             foreach (Building building in world.Buildings)
             {
-                target.Add(new StaticObjectInfo(KnownObjectKind.Building, building.Origin, building.Width, building.Height, building.Type.Visual, building.OwnerId, building.State, ProgressPercent(building), false));
+                target.Add(new StaticObjectInfo(building.Id, KnownObjectKind.Building, building.Origin, building.Width, building.Height, building.Type.Visual, building.OwnerId, building.State, ProgressPercent(building), false));
             }
         }
 

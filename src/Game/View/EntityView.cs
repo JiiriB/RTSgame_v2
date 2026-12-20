@@ -77,12 +77,35 @@ namespace Rts.Game.View
         private readonly Dictionary<string, ShapeBatch> unitShapes = new Dictionary<string, ShapeBatch>();
         private readonly Dictionary<string, ShapeBatch> staticShapes = new Dictionary<string, ShapeBatch>();
         private readonly List<StaticObjectInfo> staticObjects = new List<StaticObjectInfo>();
+        private readonly List<StaticObjectInfo> shownStatic = new List<StaticObjectInfo>();
         private ShapeBatch rings = null!;
         private ShapeBatch plates = null!;
+        private ShapeBatch highlights = null!;
         private bool[] flying = System.Array.Empty<bool>();
+
+        /// <summary>Barva zvýraznění vybraných vlastních objektů.</summary>
+        private static readonly RgbColor OwnSelectionColor = new RgbColor(0.35f, 1f, 0.35f);
+
+        /// <summary>Barva zvýraznění vybraného cizího objektu (jen prohlížení).</summary>
+        private static readonly RgbColor ForeignSelectionColor = new RgbColor(1f, 0.85f, 0.2f);
+
+        /// <summary>Kroužek výběru: průměr jako násobek průměru jednotky (vykoukne zpod kroužku hráče).</summary>
+        private const float SelectionRingScale = 1.75f;
+
+        /// <summary>Tloušťka kroužku výběru (tenčí než kroužek hráče, aby ho nepřekryl).</summary>
+        private const float SelectionRingThickness = 0.03f;
+
+        /// <summary>Okraj zvýraznění vybrané budovy kolem jejích dlaždic.</summary>
+        private const float SelectionPlateMargin = 0.25f;
 
         /// <summary>Počet jednotek nakreslených v posledním snímku (ladicí panel).</summary>
         public int DrawnUnits { get; private set; }
+
+        /// <summary>
+        /// Budovy a ložiska, které jsou právě nakreslené (po posledním <see cref="RebuildStatic"/>).
+        /// Ovládání z nich vybírá – co se nekreslí, nejde ani kliknout.
+        /// </summary>
+        public IReadOnlyList<StaticObjectInfo> ShownStatic => shownStatic;
 
         /// <summary>Vytvoří dávky pro všechny zástupné tvary (Volá se jednou).</summary>
         public void Build(MovementRules movement)
@@ -98,6 +121,7 @@ namespace Rts.Game.View
 
             rings = AddBatch(CreateMesh("cylinder"), material);
             plates = AddBatch(CreateMesh("box"), material);
+            highlights = AddBatch(CreateMesh("cylinder"), material);
 
             // Letec = způsob pohybu bez hledání cesty (stejné pravidlo jako v souboji, úkol 5.1).
             flying = new bool[movement.MovementTypes.Count];
@@ -107,9 +131,10 @@ namespace Rts.Game.View
             }
         }
 
-        /// <summary>Nakreslí jednotky v interpolované poloze (každý snímek).</summary>
-        public void UpdateUnits(GameSession session)
+        /// <summary>Nakreslí jednotky v interpolované poloze a zvýraznění výběru (každý snímek).</summary>
+        public void UpdateUnits(GameSession session, Selection selection)
         {
+            highlights.Clear();
             foreach (ShapeBatch batch in unitShapes.Values)
             {
                 batch.Clear();
@@ -136,6 +161,13 @@ namespace Rts.Game.View
 
                 float ring = diameter * RingScale;
                 rings.Add(new Vector3(x, PlateThickness / 2f, z), new Vector3(ring, PlateThickness, ring), PlayerPalette.Get(entity.OwnerId));
+                if (selection.Contains(entity.Id))
+                {
+                    float selected = diameter * SelectionRingScale;
+                    RgbColor color = selection.Kind == SelectionKind.OwnUnits ? OwnSelectionColor : ForeignSelectionColor;
+                    highlights.Add(new Vector3(x, SelectionRingThickness / 2f, z), new Vector3(selected, SelectionRingThickness, selected), color);
+                }
+
                 drawn++;
             }
 
@@ -145,6 +177,8 @@ namespace Rts.Game.View
             }
 
             rings.Commit();
+            AddBuildingHighlight(selection);
+            highlights.Commit();
             DrawnUnits = drawn;
         }
 
@@ -160,16 +194,20 @@ namespace Rts.Game.View
             }
 
             plates.Clear();
+            shownStatic.Clear();
             StaticObjectCollector.Collect(session.World, session.Viewer, staticObjects);
             int mapWidth = session.Map.Width;
             foreach (StaticObjectInfo info in staticObjects)
             {
-                TileCoord center = new TileCoord(info.Origin.X + (info.Width / 2), info.Origin.Y + (info.Height / 2));
-                float light = fog.Length > 0 ? fog[(center.Y * mapWidth) + center.X] * ByteToUnit : 1f;
-                if (light <= 0f)
+                if (!StaticObjectCollector.IsShown(info, fog, mapWidth))
                 {
                     continue; // neprozkoumané místo: černá plocha bez objektů
                 }
+
+                shownStatic.Add(info);
+
+                TileCoord center = info.CenterTile;
+                float light = fog.Length > 0 ? fog[(center.Y * mapWidth) + center.X] * ByteToUnit : 1f;
 
                 if (info.Kind == KnownObjectKind.Building)
                 {
@@ -187,6 +225,28 @@ namespace Rts.Game.View
             }
 
             plates.Commit();
+        }
+
+        /// <summary>Vybraná budova: plochý ovál pod ní v barvě výběru.</summary>
+        private void AddBuildingHighlight(Selection selection)
+        {
+            if (!selection.Single.IsValid)
+            {
+                return;
+            }
+
+            foreach (StaticObjectInfo info in shownStatic)
+            {
+                if (info.Id == selection.Single)
+                {
+                    RgbColor color = selection.Kind == SelectionKind.OwnBuilding ? OwnSelectionColor : ForeignSelectionColor;
+                    highlights.Add(
+                        new Vector3(info.Origin.X + (info.Width / 2f), SelectionRingThickness / 2f, info.Origin.Y + (info.Height / 2f)),
+                        new Vector3(info.Width + (2 * SelectionPlateMargin), SelectionRingThickness, info.Height + (2 * SelectionPlateMargin)),
+                        color);
+                    return;
+                }
+            }
         }
 
         private void AddBuilding(StaticObjectInfo info, float light)

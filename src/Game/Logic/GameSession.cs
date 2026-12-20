@@ -40,7 +40,16 @@ namespace Rts.Game.Logic
         /// <param name="localPlayerId">Hráč u tohoto počítače.</param>
         /// <exception cref="GameDataException">Chyba v datech nebo mapě (zastaví start hry).</exception>
         public GameSession(string dataDirectory, string mapFile, ulong seed, int localPlayerId)
+            : this(dataDirectory, mapFile, seed, localPlayerId, new CommandSettings())
         {
+        }
+
+        /// <summary>
+        /// Načte zápas s daným nastavením příkazů (zpoždění – singleplayer / multiplayer).
+        /// </summary>
+        public GameSession(string dataDirectory, string mapFile, ulong seed, int localPlayerId, CommandSettings commandSettings)
+        {
+            Scheduler = new CommandScheduler(commandSettings);
             Data = GameDataLoader.Load(dataDirectory);
             string mapPath = Path.Combine(dataDirectory, "maps", mapFile);
             Map = MapLoader.Load(mapPath, Data);
@@ -48,7 +57,7 @@ namespace Rts.Game.Logic
 
             int players = Map.PlayerCount;
             Simulation = new Simulation(seed, Map, Data, DemoScenario.CreateSettings(Data, players));
-            scenario.Setup(World, Data, players);
+            scenario.Setup(World, Data, players, localPlayerId);
             Viewer = new ViewerPerspective(localPlayerId, World.TeamOf(localPlayerId));
 
             // Pozice „před prvním krokem“, aby šlo jednotky kreslit hned.
@@ -69,6 +78,9 @@ namespace Rts.Game.Logic
 
         /// <summary>Stav hry (jen ke čtení).</summary>
         public World World => Simulation.World;
+
+        /// <summary>Příkazy místního hráče čekající na svůj krok (zpoždění příkazů, úkol 6.2).</summary>
+        public CommandScheduler Scheduler { get; }
 
         /// <summary>Hodiny herního taktu.</summary>
         public TickClock Clock { get; } = new TickClock();
@@ -107,10 +119,28 @@ namespace Rts.Game.Logic
             return ticks;
         }
 
-        /// <summary>Provede jeden krok simulace (s příkazy ukázkového zápasu) a zachytí výsledek.</summary>
+        /// <summary>
+        /// Zařadí rozkaz z ovládání (jeho Commandy už mají krok <see cref="CommandTick"/>).
+        /// </summary>
+        public void Issue(IssuedOrder order)
+        {
+            foreach (Command command in order.Commands)
+            {
+                Scheduler.Schedule(command);
+            }
+        }
+
+        /// <summary>Krok, ve kterém se vykoná právě zadaný příkaz (aktuální + zpoždění).</summary>
+        public int CommandTick => Scheduler.NextTick(World.CurrentTick);
+
+        /// <summary>
+        /// Provede jeden krok simulace (příkazy ukázkového zápasu a hráče pro tento krok)
+        /// a zachytí výsledek.
+        /// </summary>
         public void RunTick()
         {
             List<Command> commands = scenario.CommandsFor(World);
+            commands.AddRange(Scheduler.TakeFor(World.CurrentTick));
 
             long started = Stopwatch.GetTimestamp();
             Simulation.Step(commands);

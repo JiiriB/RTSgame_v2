@@ -1,0 +1,543 @@
+using System.Collections.Generic;
+using Godot;
+using Rts.Game.Logic;
+using Rts.Sim.Core;
+using Rts.Sim.Data;
+using Rts.Sim.GameWorld;
+
+namespace Rts.Game.View
+{
+    /// <summary>
+    /// Ovládání myší a klávesnicí (úkol 6.2): výběr (klik, obdélník, Shift, dvojklik),
+    /// kontextový příkaz pravým tlačítkem, útok za pohybu (A + levé), stavba kasáren
+    /// (B + levé) a skupiny (Ctrl + 1–9, 1–9, dvojí stisk = kamera na skupinu).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Uzel stav simulace jen čte; jediné, co do ní posílá, jsou Commandy přes
+    /// <see cref="GameSession.Issue"/> (se zpožděním – <see cref="CommandScheduler"/>).
+    /// Rozhodování („co znamená tenhle klik“) je v testované logice
+    /// (<see cref="ObjectPicker"/>, <see cref="OrderResolver"/>, <see cref="Selection"/>);
+    /// tady je jen převod událostí Godotu a promítání na obrazovku.
+    /// </para>
+    /// <para>
+    /// Technika „režimy vstupu“ (input modes / stavový automat): levé tlačítko znamená
+    /// v běžném režimu „vyber“, v režimu útoku za pohybu „sem zaútoč“ a v režimu stavby
+    /// „tady stav“. Pravé tlačítko nebo Esc režim zruší.
+    /// </para>
+    /// </remarks>
+    public partial class PlayerInput : Node
+    {
+        /// <summary>O kolik pixelů se musí myš pohnout, aby se z kliknutí stal obdélník výběru.</summary>
+        private const float DragThresholdPixels = 6f;
+
+        /// <summary>Nejmenší „klikací“ poloměr jednotky na obrazovce (vzdálená jednotka jde trefit).</summary>
+        private const float MinUnitRadiusPixels = 8f;
+
+        /// <summary>Výška bodu, který se u jednotky promítá (střed těla, ne nohy).</summary>
+        private const float UnitPickHeight = 0.6f;
+
+        /// <summary>Jak dlouho zůstane v nápovědě důvod odmítnuté stavby (s).</summary>
+        private const double RejectionHintSeconds = 2.5;
+
+        private readonly List<ScreenUnit> screenUnits = new List<ScreenUnit>();
+        private readonly ControlGroups groups = new ControlGroups();
+
+        private InputMode mode = InputMode.Normal;
+        private BuildingDef? buildType;
+        private bool pressing;
+        private bool dragging;
+        private bool doubleClick;
+        private Vector2 pressPosition;
+
+        /// <summary>
+        /// Poslední poloha myši z událostí. Bere se z událostí, ne ze systémového kurzoru,
+        /// aby poloha vždy odpovídala zpracovávané události (a šly podstrčit umělé události).
+        /// </summary>
+        private Vector2 mousePosition;
+        private string rejection = string.Empty;
+        private double rejectionUntil;
+
+        /// <summary>Režimy levého tlačítka.</summary>
+        private enum InputMode
+        {
+            /// <summary>Výběr.</summary>
+            Normal,
+
+            /// <summary>Levé tlačítko = cíl útoku za pohybu.</summary>
+            AttackMove,
+
+            /// <summary>Levé tlačítko = místo stavby.</summary>
+            Build,
+        }
+
+        /// <summary>Relace (stav a fronta příkazů).</summary>
+        public GameSession Session { get; set; } = null!;
+
+        /// <summary>Kamera (paprsky myši, přesun na skupinu).</summary>
+        public RtsCamera Camera { get; set; } = null!;
+
+        /// <summary>Zobrazení objektů (co je nakreslené, to jde vybrat).</summary>
+        public EntityView Entities { get; set; } = null!;
+
+        /// <summary>Odezva (značky, obdélník, duch stavby, nápověda).</summary>
+        public InputFeedback Feedback { get; set; } = null!;
+
+        /// <summary>Výběr místního hráče.</summary>
+        public Selection Selection { get; } = new Selection();
+
+        private int Player => Session.Viewer.LocalPlayerId;
+
+        /// <summary>
+        /// Po kroku simulace: zapomene z výběru mrtvé a nevidané objekty.
+        /// </summary>
+        public void AfterTick()
+        {
+            World world = Session.World;
+            Selection.Prune(id =>
+            {
+                if (world.TryGetEntity(id, out Entity? unit))
+                {
+                    return Session.Viewer.IsUnitVisible(world, unit);
+                }
+
+                foreach (StaticObjectInfo info in Entities.ShownStatic)
+                {
+                    if (info.Id == id)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            });
+
+            if (Selection.Kind != SelectionKind.OwnUnits && mode != InputMode.Normal)
+            {
+                SetMode(InputMode.Normal);
+            }
+        }
+
+        /// <summary>Události myši a kláves, které nespotřebovalo UI (ladicí panel).</summary>
+        public override void _UnhandledInput(InputEvent @event)
+        {
+            if (Session == null)
+            {
+                return;
+            }
+
+            if (@event is InputEventMouse mouse)
+            {
+                mousePosition = mouse.Position;
+            }
+
+            if (@event is InputEventMouseMotion)
+            {
+                OnMouseMotion(mousePosition);
+                return;
+            }
+
+            if (@event.IsActionPressed(InputActions.Select))
+            {
+                OnSelectPressed(@event as InputEventMouseButton);
+            }
+            else if (@event.IsActionReleased(InputActions.Select))
+            {
+                OnSelectReleased();
+            }
+            else if (@event.IsActionPressed(InputActions.Command))
+            {
+                OnCommand();
+            }
+            else if (@event.IsActionPressed(InputActions.Cancel))
+            {
+                SetMode(InputMode.Normal);
+            }
+            else if (@event.IsActionPressed(InputActions.AttackMove))
+            {
+                if (Selection.Kind == SelectionKind.OwnUnits)
+                {
+                    SetMode(InputMode.AttackMove);
+                }
+            }
+            else if (@event.IsActionPressed(InputActions.BuildBarracks))
+            {
+                StartBuildMode();
+            }
+            else
+            {
+                HandleGroupKeys(@event);
+                return;
+            }
+
+            GetViewport().SetInputAsHandled();
+        }
+
+        /// <summary>Duch stavby sleduje myš, nápověda se obnovuje.</summary>
+        public override void _Process(double delta)
+        {
+            if (Session == null)
+            {
+                return;
+            }
+
+            UpdateBuildGhost();
+            UpdateHint();
+        }
+
+        private void OnMouseMotion(Vector2 position)
+        {
+            if (pressing && (dragging || position.DistanceTo(pressPosition) > DragThresholdPixels))
+            {
+                dragging = true;
+                Feedback.ShowBox(pressPosition, position);
+            }
+        }
+
+        private void OnSelectPressed(InputEventMouseButton? button)
+        {
+            Vector2 mouse = mousePosition;
+            switch (mode)
+            {
+                case InputMode.AttackMove:
+                    if (TryGroundPoint(mouse, out FixVec2 ground, out Vector3 marker))
+                    {
+                        IssuedOrder order = OrderResolver.AttackMove(Session.World, Player, Session.CommandTick, Selection, ground);
+                        Issue(order, marker);
+                    }
+
+                    SetMode(InputMode.Normal);
+                    return;
+
+                case InputMode.Build:
+                    PlaceBuilding(mouse);
+                    return;
+            }
+
+            pressing = true;
+            dragging = false;
+            doubleClick = button?.DoubleClick ?? false;
+            pressPosition = mouse;
+        }
+
+        private void OnSelectReleased()
+        {
+            if (!pressing)
+            {
+                return;
+            }
+
+            pressing = false;
+            Vector2 mouse = mousePosition;
+            bool add = Input.IsActionPressed(InputActions.SelectionAdd);
+            CollectScreenUnits();
+            if (dragging)
+            {
+                dragging = false;
+                Feedback.HideBox();
+                List<EntityId> inside = ObjectPicker.UnitsInRectangle(screenUnits, Player, pressPosition.X, pressPosition.Y, mouse.X, mouse.Y);
+                if (add)
+                {
+                    Selection.AddUnits(inside);
+                }
+                else
+                {
+                    Selection.SetUnits(inside);
+                }
+
+                return;
+            }
+
+            ClickSelect(mouse, add);
+        }
+
+        /// <summary>Klik levým: jednotka, budova, nebo nic.</summary>
+        private void ClickSelect(Vector2 mouse, bool add)
+        {
+            EntityId unitId = ObjectPicker.PickUnit(screenUnits, mouse.X, mouse.Y);
+            if (unitId.IsValid)
+            {
+                ScreenUnit picked = screenUnits.Find(u => u.Id == unitId);
+                if (picked.OwnerId != Player)
+                {
+                    Selection.SetSingle(unitId, SelectionKind.Foreign);
+                }
+                else if (doubleClick)
+                {
+                    // Dvojklik: všechny vlastní jednotky stejného typu na obrazovce.
+                    Selection.SetUnits(ObjectPicker.SameType(screenUnits, picked));
+                }
+                else if (add)
+                {
+                    Selection.ToggleUnit(unitId);
+                }
+                else
+                {
+                    Selection.SetUnits(new[] { unitId });
+                }
+
+                return;
+            }
+
+            if (TryPickStatic(mouse, out StaticObjectInfo info) && info.Kind == KnownObjectKind.Building)
+            {
+                Selection.SetSingle(info.Id, info.OwnerId == Player ? SelectionKind.OwnBuilding : SelectionKind.Foreign);
+                return;
+            }
+
+            if (!add)
+            {
+                Selection.Clear();
+            }
+        }
+
+        /// <summary>Pravé tlačítko: v režimu ho zruší, jinak kontextový příkaz.</summary>
+        private void OnCommand()
+        {
+            if (mode != InputMode.Normal)
+            {
+                SetMode(InputMode.Normal);
+                return;
+            }
+
+            Vector2 mouse = mousePosition;
+            if (!TryGroundPoint(mouse, out FixVec2 ground, out Vector3 marker))
+            {
+                return;
+            }
+
+            PickTarget target = PickAt(mouse);
+            IssuedOrder order = OrderResolver.Resolve(Session.World, Player, Session.CommandTick, Selection, target, ground);
+            Vector3 markerPosition = target.Kind == PickKind.None
+                ? marker
+                : new Vector3(PositionInterpolator.ToFloat(order.Marker.X), 0, PositionInterpolator.ToFloat(order.Marker.Y));
+            Issue(order, markerPosition);
+        }
+
+        private void StartBuildMode()
+        {
+            if (Selection.Kind != SelectionKind.OwnUnits)
+            {
+                return;
+            }
+
+            buildType = BuildTool.BarracksFor(Session.World, Session.Data, Selection.LiveUnits(Session.World));
+            if (buildType != null)
+            {
+                SetMode(InputMode.Build);
+            }
+        }
+
+        private void PlaceBuilding(Vector2 mouse)
+        {
+            if (buildType == null || !Camera.TryGroundUnderMouse(mouse, out Vector3 point))
+            {
+                return;
+            }
+
+            TileCoord origin = BuildTool.OriginUnderCursor(point.X, point.Z, buildType.Width, buildType.Height);
+            IssuedOrder order = OrderResolver.Build(Session.World, Player, Session.CommandTick, Selection, buildType, origin, out BuildProblem problem);
+            if (problem != BuildProblem.None)
+            {
+                // Místo nejde – příkaz se nepošle, hráč hned vidí důvod (krok 1 podle znalosti týmu).
+                rejection = "Stavbu nelze zadat: " + BuildProblemText.Describe(problem);
+                rejectionUntil = Time.GetTicksMsec() / 1000.0 + RejectionHintSeconds;
+                return;
+            }
+
+            Issue(order, new Vector3(PositionInterpolator.ToFloat(order.Marker.X), 0, PositionInterpolator.ToFloat(order.Marker.Y)));
+            SetMode(InputMode.Normal);
+        }
+
+        /// <summary>Ctrl + číslo uloží skupinu, číslo ji vybere, dvojí stisk přesune kameru.</summary>
+        private void HandleGroupKeys(InputEvent @event)
+        {
+            for (int group = 1; group <= ControlGroups.GroupCount; group++)
+            {
+                if (!@event.IsActionPressed(InputActions.Group(group)))
+                {
+                    continue;
+                }
+
+                GetViewport().SetInputAsHandled();
+                if (Input.IsActionPressed(InputActions.GroupAssign))
+                {
+                    if (Selection.Kind == SelectionKind.OwnUnits)
+                    {
+                        groups.Assign(group, Selection.Units);
+                    }
+
+                    return;
+                }
+
+                World world = Session.World;
+                IReadOnlyList<EntityId> units = groups.Recall(group, Time.GetTicksMsec() / 1000.0, id => world.TryGetEntity(id, out _), out bool doublePress);
+                if (units.Count == 0)
+                {
+                    return;
+                }
+
+                Selection.SetUnits(units);
+                if (doublePress)
+                {
+                    Camera.SetFocus(GroupCenter(units));
+                }
+
+                return;
+            }
+        }
+
+        /// <summary>Průměrná poloha jednotek skupiny (kam přesunout kameru).</summary>
+        private Vector2 GroupCenter(IReadOnlyList<EntityId> units)
+        {
+            Vector2 sum = Vector2.Zero;
+            int count = 0;
+            foreach (EntityId id in units)
+            {
+                if (Session.Interpolator.TryGet(id, Session.Clock.Alpha, out float x, out float z))
+                {
+                    sum += new Vector2(x, z);
+                    count++;
+                }
+            }
+
+            return count > 0 ? sum / count : Camera.Focus;
+        }
+
+        /// <summary>Objekt pod kurzorem: nejdřív jednotka (na obrazovce), pak budova / ložisko (dlaždice).</summary>
+        private PickTarget PickAt(Vector2 mouse)
+        {
+            CollectScreenUnits();
+            EntityId unitId = ObjectPicker.PickUnit(screenUnits, mouse.X, mouse.Y);
+            if (unitId.IsValid && Session.World.TryGetEntity(unitId, out Entity? unit))
+            {
+                return PickTarget.ForUnit(unit);
+            }
+
+            return TryPickStatic(mouse, out StaticObjectInfo info) ? PickTarget.ForStatic(info) : PickTarget.None;
+        }
+
+        private bool TryPickStatic(Vector2 mouse, out StaticObjectInfo info)
+        {
+            info = default;
+            return Camera.TryGroundUnderMouse(mouse, out Vector3 point)
+                && ObjectPicker.TryPickStatic(Entities.ShownStatic, Mathf.FloorToInt(point.X), Mathf.FloorToInt(point.Z), out info);
+        }
+
+        /// <summary>Bod na zemi pod kurzorem jako fixed-point (pro Command) i jako bod pro značku.</summary>
+        private bool TryGroundPoint(Vector2 mouse, out FixVec2 ground, out Vector3 marker)
+        {
+            ground = FixVec2.Zero;
+            if (!Camera.TryGroundUnderMouse(mouse, out marker))
+            {
+                return false;
+            }
+
+            ground = FixConvert.GroundPoint(marker.X, marker.Z, Session.Map);
+            marker = new Vector3(PositionInterpolator.ToFloat(ground.X), 0, PositionInterpolator.ToFloat(ground.Y));
+            return true;
+        }
+
+        /// <summary>
+        /// Promítne viditelné jednotky na obrazovku (jen ty v okně a před kamerou).
+        /// Volá se při kliknutí, ne každý snímek.
+        /// </summary>
+        private void CollectScreenUnits()
+        {
+            screenUnits.Clear();
+            Camera3D camera = Camera.Camera;
+            Rect2 screen = GetViewport().GetVisibleRect();
+            World world = Session.World;
+            float alpha = Session.Clock.Alpha;
+            foreach (Entity entity in world.Entities)
+            {
+                if (!Session.Viewer.IsUnitVisible(world, entity) || !Session.Interpolator.TryGet(entity.Id, alpha, out float x, out float z))
+                {
+                    continue;
+                }
+
+                var center = new Vector3(x, UnitPickHeight, z);
+                if (camera.IsPositionBehind(center))
+                {
+                    continue;
+                }
+
+                Vector2 point = camera.UnprojectPosition(center);
+                if (!screen.HasPoint(point))
+                {
+                    continue;
+                }
+
+                // Poloměr na obrazovce: promítnout bod o poloměr vedle středu.
+                float radius = PositionInterpolator.ToFloat(entity.CollisionRadius);
+                float pixels = camera.UnprojectPosition(center + new Vector3(radius, 0, 0)).DistanceTo(point);
+                screenUnits.Add(new ScreenUnit(
+                    entity.Id,
+                    entity.OwnerId,
+                    entity.UnitType?.Id ?? string.Empty,
+                    point.X,
+                    point.Y,
+                    Mathf.Max(pixels, MinUnitRadiusPixels),
+                    camera.GlobalPosition.DistanceTo(center)));
+            }
+        }
+
+        private void Issue(IssuedOrder order, Vector3 marker)
+        {
+            if (order.Commands.Count == 0)
+            {
+                return;
+            }
+
+            Session.Issue(order);
+            Feedback.AddMarker(marker, order.Kind);
+        }
+
+        private void SetMode(InputMode newMode)
+        {
+            mode = newMode;
+            if (mode != InputMode.Build)
+            {
+                Feedback.HideGhost();
+            }
+
+            // PROVIZORNÍ „vlastní kurzor“ útoku za pohybu: systémový křížek (grafika kurzoru přijde s HUD).
+            Input.SetDefaultCursorShape(mode == InputMode.AttackMove ? Input.CursorShape.Cross : Input.CursorShape.Arrow);
+        }
+
+        private void UpdateBuildGhost()
+        {
+            if (mode != InputMode.Build || buildType == null)
+            {
+                return;
+            }
+
+            if (!Camera.TryGroundUnderMouse(mousePosition, out Vector3 point))
+            {
+                Feedback.HideGhost();
+                return;
+            }
+
+            TileCoord origin = BuildTool.OriginUnderCursor(point.X, point.Z, buildType.Width, buildType.Height);
+            OrderResolver.Build(Session.World, Player, Session.CommandTick, Selection, buildType, origin, out BuildProblem problem);
+            Feedback.ShowGhost(origin.X, origin.Y, buildType.Width, buildType.Height, problem == BuildProblem.None);
+        }
+
+        private void UpdateHint()
+        {
+            string text = mode switch
+            {
+                InputMode.AttackMove => "Útok za pohybu: levé tlačítko = cíl, pravé tlačítko / Esc = zrušit",
+                InputMode.Build => "Stavba: " + buildType?.Name + " – levé tlačítko = postavit, pravé tlačítko / Esc = zrušit",
+                _ => string.Empty,
+            };
+
+            if (Time.GetTicksMsec() / 1000.0 < rejectionUntil)
+            {
+                text = text.Length > 0 ? text + "\n" + rejection : rejection;
+            }
+
+            Feedback.SetHint(text);
+        }
+    }
+}

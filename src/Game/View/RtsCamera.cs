@@ -5,8 +5,9 @@ namespace Rts.Game.View
 {
     /// <summary>
     /// RTS kamera (úkol 6.1): šikmý pohled 55° bez otáčení, zoom kolečkem v mezích,
-    /// posun klávesami (WASD, šipky), myší u okraje obrazovky a tažením prostředním
-    /// tlačítkem. Kamera nesmí opustit mapu.
+    /// posun šipkami, myší u okraje obrazovky a tažením prostředním tlačítkem.
+    /// Kamera nesmí opustit mapu. (WASD kameru neposouvá – rozhodnuto 12/2026,
+    /// klávesy jsou volné pro příkazy, A = útok za pohybu.)
     /// </summary>
     /// <remarks>
     /// <para>
@@ -93,7 +94,7 @@ namespace Rts.Game.View
             }
         }
 
-        /// <summary>Posun klávesami a u okraje, plynulý zoom.</summary>
+        /// <summary>Posun šipkami a u okraje, plynulý zoom.</summary>
         public override void _Process(double delta)
         {
             float dt = (float)delta;

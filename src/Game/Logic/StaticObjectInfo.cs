@@ -1,3 +1,4 @@
+using Rts.Sim.Core;
 using Rts.Sim.Data;
 using Rts.Sim.GameWorld;
 
@@ -10,8 +11,9 @@ namespace Rts.Game.Logic
     public readonly struct StaticObjectInfo
     {
         /// <summary>Vytvoří záznam.</summary>
-        public StaticObjectInfo(KnownObjectKind kind, TileCoord origin, int width, int height, VisualDef visual, int ownerId, BuildingState state, int progressPercent, bool depleted)
+        public StaticObjectInfo(EntityId id, KnownObjectKind kind, TileCoord origin, int width, int height, VisualDef visual, int ownerId, BuildingState state, int progressPercent, bool depleted)
         {
+            Id = id;
             Kind = kind;
             Origin = origin;
             Width = width;
@@ -22,6 +24,9 @@ namespace Rts.Game.Logic
             ProgressPercent = progressPercent;
             Depleted = depleted;
         }
+
+        /// <summary>Id budovy nebo ložiska (cíl příkazu z ovládání).</summary>
+        public EntityId Id { get; }
 
         /// <summary>Budova, nebo ložisko.</summary>
         public KnownObjectKind Kind { get; }
@@ -49,5 +54,12 @@ namespace Rts.Game.Logic
 
         /// <summary>Vyčerpané trvalé ložisko (3 × 3, zůstává a blokuje).</summary>
         public bool Depleted { get; }
+
+        /// <summary>Dlaždice uprostřed objektu (podle ní se objekt ztmaví v mlze).</summary>
+        public TileCoord CenterTile => new TileCoord(Origin.X + (Width / 2), Origin.Y + (Height / 2));
+
+        /// <summary>Leží dlaždice na ploše objektu?</summary>
+        public bool Covers(int x, int y)
+            => x >= Origin.X && y >= Origin.Y && x < Origin.X + Width && y < Origin.Y + Height;
     }
 }
