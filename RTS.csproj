@@ -1,4 +1,4 @@
-<Project Sdk="Godot.NET.Sdk/4.7.2">
+<Project Sdk="Godot.NET.Sdk/4.8.0">
   <!--
     Godot projekt = PREZENTACE (zobrazení, vstup, UI, kamera).
     Godot vyžaduje, aby .csproj ležel v kořeni vedle project.godot a jmenoval se
@@ -8,7 +8,7 @@
     Když projekt otevřeš v jiné verzi Godotu, editor ji sám přepíše.
   -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>Rts.Game</RootNamespace>
   </PropertyGroup>
