@@ -22,6 +22,7 @@
   <ItemGroup>
     <Compile Remove="src/Sim/**" />
     <Compile Remove="src/Sim.Tests/**" />
+    <Compile Remove="src/Game.Tests/**" />
     <Compile Remove="tools/**" />
   </ItemGroup>
 

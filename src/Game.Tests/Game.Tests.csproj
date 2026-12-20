@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Testy LOGIKY PREZENTACE (úkol 6.1). Běží bez Godotu: `dotnet test src/Game.Tests`.
+
+    Herní projekt RTS.csproj závisí na Godotu (Godot.NET.Sdk), takže ho testovací
+    projekt nemůže jen tak odkazovat – testy by potřebovaly běžící engine.
+    Proto se čistá logika prezentace (hodiny taktu, interpolace, matematika kamery,
+    obrazová data terénu…) píše do složky src/Game/Logic BEZ jediného `using Godot`
+    a tady se její zdrojáky připojí jako odkazy (linked files) a přeloží znovu.
+
+    Vedlejší efekt, který chceme: kdyby někdo do src/Game/Logic přidal závislost
+    na Godotu, tento projekt se nepřeloží – hranice „logika bez enginu“ se hlídá sama.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Rts.Game.Tests</AssemblyName>
+    <RootNamespace>Rts.Game.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Game\Logic\**\*.cs" Link="Logic\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Pomocníky (kořen repozitáře, skutečná data, testovací mapy) sdílíme s testy simulace. -->
+    <Compile Include="..\Sim.Tests\Support\RepoPaths.cs" Link="Support\RepoPaths.cs" />
+    <Compile Include="..\Sim.Tests\Support\TestMaps.cs" Link="Support\TestMaps.cs" />
+    <Compile Include="..\Sim.Tests\Support\MapTextBuilder.cs" Link="Support\MapTextBuilder.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sim\Sim.csproj" />
+  </ItemGroup>
+</Project>

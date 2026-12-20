@@ -103,6 +103,7 @@ dat, hráči ho nemusí mít stejný.
 | `allowed_terrain` | `[id]` | terény z `movement.json`, na kterých smí ležet každá dlaždice ložiska |
 | `max_workers` | celé | kolik stavitelů těží zároveň (1×1 → 1, 2×2 → 3, 3×3 → 5) |
 | `gather_multiplier` | zlomek | násobič `gather_rate` stavitele (dřevo `"4/5"`, dračí sklo `"1/2"`) |
+| `visual` | objekt | nepovinný vzhled jen pro prezentaci (úkol 6.1): `shape` (`box`/`capsule`/`cylinder`/`sphere`), `color` `#RRGGBB` – jako u jednotky |
 
 `start_fairness` – kontrola férovosti startů při načtení mapy (varování):
 `radius_tiles` (okruh kolem startu), `tolerance_percent` (povolený rozdíl).

@@ -330,6 +330,13 @@ namespace Rts.Sim.Systems.Movement
             return field;
         }
 
+        /// <summary>
+        /// Flow field skupiny, jen pokud už je v cache – nic nepočítá ani neukládá.
+        /// Pro ladicí zobrazení (<see cref="GameWorld.NavigationDebugView"/>).
+        /// </summary>
+        public bool TryGetCachedFlowField(int groupId, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out FlowField field)
+            => flowFields.TryGetValue(groupId, out field);
+
         /// <summary>Je flow field skupiny v cache?</summary>
         public bool HasFlowField(int groupId) => flowFields.ContainsKey(groupId);
 

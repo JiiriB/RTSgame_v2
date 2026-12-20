@@ -97,6 +97,13 @@ namespace Rts.Sim.Data
         /// </summary>
         public int NeighbourTileCount => (2 * (Width + Height)) + 4;
 
+        /// <summary>
+        /// Vzhled ložiska – údaj JEN pro prezentaci (zástupný tvar a barva, úkol 6.1).
+        /// Nepovinný: bez něj má ložisko prázdný <see cref="VisualDef"/> a prezentace
+        /// použije výchozí kvádr.
+        /// </summary>
+        public VisualDef Visual { get; init; } = new VisualDef();
+
         /// <summary>True, pokud ložisko smí ležet na terénu s id <paramref name="terrainId"/>.</summary>
         public bool AllowsTerrain(string terrainId)
         {
@@ -132,6 +139,7 @@ namespace Rts.Sim.Data
                 // Horní mez = počet sousedních dlaždic (víc stavitelů se k ložisku nevejde).
                 MaxWorkers = reader.ReadInt("max_workers", 1, (2 * (width + height)) + 4),
                 GatherMultiplier = reader.ReadFix("gather_multiplier", Fix.FromFraction(1, Fix.Scale), MaxGatherMultiplier),
+                Visual = ReadVisual(reader),
             };
 
             if (type.AllowedTerrain.Count == 0 && reader.Has("allowed_terrain"))
@@ -142,6 +150,13 @@ namespace Rts.Sim.Data
             size?.EnsureNoUnknownKeys();
             reader.EnsureNoUnknownKeys();
             return type;
+        }
+
+        /// <summary>Přečte nepovinný objekt <c>visual</c> (jako u jednotek a budov).</summary>
+        private static VisualDef ReadVisual(JsonObjectReader reader)
+        {
+            JsonObjectReader? visual = reader.ReadObject("visual");
+            return visual == null ? new VisualDef() : VisualDef.Parse(visual);
         }
     }
 }

@@ -1135,6 +1135,12 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         internal NavigationRuntime Navigation => navigation ??= new NavigationRuntime(Map);
 
+        /// <summary>
+        /// Ladicí pohled na odvozená data pohybu (flow fieldy, cílová místa,
+        /// prostorová mřížka) pro ladicí panel prezentace (úkol 6.1). Jen čte.
+        /// </summary>
+        public NavigationDebugView NavigationDebug => new NavigationDebugView(this);
+
         /// <summary>Najde skupinu pohybu podle čísla.</summary>
         /// <returns>True a skupinu, pokud existuje; jinak false.</returns>
         public bool TryGetMoveGroup(int id, [MaybeNullWhen(false)] out MoveGroup group)
