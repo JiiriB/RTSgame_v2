@@ -1106,6 +1106,33 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   úkol 6.7 nepřidá soubory překladů, zobrazí se čeština. `Message` = složený
   český text (beze změny proti dřívějšku).
 
+### HUD – panel výběru (úkol 6.4, 12/2026)
+- **Spodní panel uprostřed** (`SelectionPanelView`), obsah sestaví testovaná logika
+  `SelectionPanelBuilder` – panel stav jen čte, výroba a rušení jdou jako Commandy
+  (`ProduceUnitCommand`, `CancelProductionCommand` přes `GameSession.Issue`).
+- **Jedna jednotka** (vlastní i viditelná cizí): portrét, název, pruh životů
+  (a many, má-li ji), brnění a typ, poškození a typ, dosah, rychlost (dlaždice/s),
+  ikony schopností – tmavý překryv shora úměrný zbývajícímu cooldownu + sekundy,
+  tooltip s druhem, manou, cooldownem a popisem.
+- **Víc jednotek:** mřížka ikon (16 sloupců, nejvýš 48 ikon, zbytek „+N“) s pruhy
+  životů; klik vybere jen tuto jednotku.
+- **Budova:** životy (u rozestavěné vůči plným `max_hp`, aby bylo vidět „sílení“),
+  brnění, stav stavby; u **vlastní hotové** budovy tlačítka výroby (portrét, název,
+  cena s ikonami; tooltip s časem a populací; bez surovin poloprůhledné, ale
+  funkční – rozhodne simulace) a fronta do limitu (klik na položku = zrušit,
+  vrací 100 %), průběh první položky a důvod čekání (`ProductionHold`).
+- **Mlha války:** cizí jednotka mimo dohled se nepopíše; nepřátelská budova v mlze
+  jen názvem („naposledy viděno“), bez životů a průběhu
+  (`ViewerPerspective.KnowsBuildingLive`, sdílené s kreslením budov); fronta
+  a tlačítka jen u **vlastní** budovy (ani viditelná nepřátelská frontu neukáže).
+- **Zástupné portréty:** čtverec v barvě `visual.color`, rámeček v barvě hráče,
+  zkratka z nepovinného `visual.label` (1–3 znaky, validace dat), jinak iniciály
+  názvu. Z názvu zkratku odvodit nejde („Elfí střelec“ i „Elfí stavitel“ = „ES“).
+- **Obnova:** obsah se počítá každý snímek; prvky Godotu se přestaví jen při změně
+  `LayoutKey` (jiný výběr, jiná fronta), jinak se jen přepíšou čísla a pruhy.
+- **Tah výběru nad panelem:** během držení tlačítka čte `PlayerInput` pohyb
+  a puštění v `_Input` (před GUI) – jinak by tah skončený nad panelem „visel“.
+
 ---
 
 ## 5. Konvence
@@ -1161,7 +1188,9 @@ Ověření VZHLEDU (s oknem, okno se samo zavře) – snímek obrazovky do PNG:
 Parametry za `--` (čte je `src/Game/Main.cs`): `--map=soubor.map`, `--ticks=N`
 (přetočit N kroků), `--zoom=výška kamery`, `--fog=tým` (−1 = bez mlhy),
 `--debug` (ladicí panel a všechny ladicí čáry), `--screenshot=cesta.png`,
-`--frames=N` (po kolika snímcích uložit, výchozí 90).
+`--frames=N` (po kolika snímcích uložit, výchozí 90), `--select=unit|units|building`
+(po startu vybere vlastní bojovou jednotku / všechny vlastní jednotky / budovu –
+snímky HUD).
 
 ## 7. Definice hotového úkolu
 

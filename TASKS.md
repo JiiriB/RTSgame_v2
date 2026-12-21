@@ -1013,6 +1013,19 @@ rychlost a ikony schopností s cooldownem; tooltip s popisem schopnosti.
 U více vybraných jednotek mřížka ikon s pruhy životů, klik vybere jednu.
 U budovy fronta výroby s tlačítky a průběhem.*
 
+Výsledek (12/2026): hotovo podle CLAUDE.md („HUD – panel výběru (úkol 6.4)“),
+802 testů zelených (715 simulace + 87 prezentace).
+- Logika bez Godotu (testovaná): `SelectionPanelBuilder` (jednotka / mřížka /
+  budova, pravidla mlhy), `PanelFormat` (čísla, barvy pruhů, texty), `Portrait`
+  (zástupný portrét) a popisné typy (`UnitPanelInfo`, `BuildingPanelInfo`, …).
+- Uzly `SelectionPanelView` (spodní panel) a `HudStyle` (společný vzhled HUD).
+- Data: nepovinné `visual.label` (zkratka portrétu, 1–3 znaky) u všech jednotek
+  a budov.
+- Ovládání: tah výběru, který skončí nad panelem, se dokončí (`PlayerInput._Input`).
+- Ladění: `--select=unit|units|building` vybere objekt po startu (snímky HUD).
+- Ikony schopností s cooldownem jsou hotové a otestované v logice, ale ve hře je
+  zatím nic neukáže – skutečné jednotky ras schopnosti nemají (5.2).
+
 **6.5 HUD – minimapa**
 Zadání: *Minimapa v rohu: terén, ložiska, jednotky a budovy barvou hráče,
 mlha války z pohledu hráče, obdélník aktuálního pohledu kamery.
