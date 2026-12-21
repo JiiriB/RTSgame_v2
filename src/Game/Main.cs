@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using Godot;
 using Rts.Game.Logic;
 using Rts.Game.View;
 using Rts.Sim;
+using Rts.Sim.Core;
 using Rts.Sim.Data;
 using Rts.Sim.GameWorld;
 
@@ -26,7 +28,8 @@ namespace Rts.Game
 	/// Parametry z příkazové řádky (za <c>--</c>), pro ladění a snímky obrazovky:
 	/// <c>--map=soubor.map</c>, <c>--ticks=N</c> (přetočit N kroků), <c>--zoom=výška</c>, <c>--fog=T</c>
 	/// (tým, −1 = bez mlhy), <c>--debug</c> (panel a všechny ladicí čáry),
-	/// <c>--screenshot=cesta.png</c> (uložit snímek a skončit), <c>--frames=N</c>.
+	/// <c>--screenshot=cesta.png</c> (uložit snímek a skončit), <c>--frames=N</c>,
+	/// <c>--select=unit|units|building</c> (ladicí výběr pro snímek HUD).
 	/// </para>
 	/// </remarks>
 	public partial class Main : Node3D
@@ -53,6 +56,7 @@ namespace Rts.Game
 		private Hud hud = null!;
 
 		private string? screenshotPath;
+		private string? selectOnStart;
 		private int screenshotFrames = DefaultScreenshotFrames;
 		private int frame;
 
@@ -93,6 +97,10 @@ namespace Rts.Game
 				else if (arg.StartsWith("--screenshot=", StringComparison.Ordinal))
 				{
 					screenshotPath = value;
+				}
+				else if (arg.StartsWith("--select=", StringComparison.Ordinal))
+				{
+					selectOnStart = value;
 				}
 				else if (arg.StartsWith("--frames=", StringComparison.Ordinal))
 				{
@@ -138,6 +146,10 @@ namespace Rts.Game
 			}
 
 			RefreshFogAndStatic();
+			if (selectOnStart != null)
+			{
+				SelectOnStart(session, selectOnStart);
+			}
 		}
 
 		/// <summary>Posune takt, překreslí stav; případně uloží snímek obrazovky.</summary>
@@ -203,9 +215,59 @@ namespace Rts.Game
 
 			// HUD (úkol 6.3): lišta surovin a hlášky; klik na hlášku „Stavitel nemá co
 			// těžit“ vybere stavitele přes ovládání (výběr je lokální, ne stav simulace).
-			hud = new Hud { Name = "Hud", Session = game };
+			hud = new Hud { Name = "Hud", Session = game, Selection = playerInput.Selection };
 			hud.UnitsRequested += units => playerInput.SelectUnits(units);
 			AddChild(hud);
+		}
+
+		/// <summary>
+		/// Ladicí výběr po startu (<c>--select=</c>, pro snímky HUD 6.4): <c>unit</c> = první
+		/// vlastní bojová jednotka, <c>units</c> = všechny vlastní jednotky, <c>building</c> =
+		/// první vlastní budova. Výběr je lokální – simulaci nemění.
+		/// </summary>
+		private void SelectOnStart(GameSession game, string what)
+		{
+			int player = game.Viewer.LocalPlayerId;
+			var own = new List<EntityId>();
+			foreach (Entity entity in game.World.Entities)
+			{
+				if (entity.OwnerId == player)
+				{
+					own.Add(entity.Id);
+				}
+			}
+
+			switch (what)
+			{
+				case "unit":
+					foreach (Entity entity in game.World.Entities)
+					{
+						if (entity.OwnerId == player && entity.UnitType != null && entity.UnitType.Role != UnitRole.Builder)
+						{
+							playerInput.SelectUnits(new[] { entity.Id });
+							return;
+						}
+					}
+
+					break;
+				case "units":
+					playerInput.SelectUnits(own);
+					break;
+				case "building":
+					foreach (Building building in game.World.Buildings)
+					{
+						if (building.OwnerId == player)
+						{
+							playerInput.Selection.SetSingle(building.Id, SelectionKind.OwnBuilding);
+							return;
+						}
+					}
+
+					break;
+				default:
+					GD.PushWarning("Neznámá hodnota --select=" + what + " (unit / units / building).");
+					break;
+			}
 		}
 
 		/// <summary>Přepočítá mlhu a budovy / ložiska z pohledu aktuálního týmu.</summary>

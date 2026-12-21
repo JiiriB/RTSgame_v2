@@ -137,6 +137,15 @@ namespace Rts.Game.Logic
             }
         }
 
+        /// <summary>
+        /// Zařadí jeden Command z tlačítka HUD (výroba, zrušení položky fronty – úkol 6.4).
+        /// Command už musí mít krok <see cref="CommandTick"/>.
+        /// </summary>
+        public void Issue(Command command)
+        {
+            Scheduler.Schedule(command);
+        }
+
         /// <summary>Krok, ve kterém se vykoná právě zadaný příkaz (aktuální + zpoždění).</summary>
         public int CommandTick => Scheduler.NextTick(World.CurrentTick);
 

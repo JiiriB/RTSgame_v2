@@ -12,5 +12,5 @@
   "produces": ["undead_warrior", "undead_archer"],
   "accepts": [],
   "sight_range": 9,
-  "visual": { "shape": "box", "color": "#4F3B66" }
+  "visual": { "shape": "box", "color": "#4F3B66", "label": "Kas" }
 }

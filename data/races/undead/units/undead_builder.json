@@ -25,5 +25,5 @@
   "gather_rate": "1/5",
   "carry_capacity": 8,
   "can_build": ["undead_main_building", "undead_barracks"],
-  "visual": { "shape": "capsule", "color": "#B9A9C9" }
+  "visual": { "shape": "capsule", "color": "#B9A9C9", "label": "Sta" }
 }

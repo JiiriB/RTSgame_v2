@@ -25,5 +25,5 @@
   "gather_rate": "1/5",
   "carry_capacity": 10,
   "can_build": ["elves_main_building", "elves_barracks"],
-  "visual": { "shape": "capsule", "color": "#7FD18B" }
+  "visual": { "shape": "capsule", "color": "#7FD18B", "label": "Sta" }
 }

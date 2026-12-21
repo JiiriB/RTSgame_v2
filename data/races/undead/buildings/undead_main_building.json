@@ -12,5 +12,5 @@
   "produces": ["undead_builder"],
   "accepts": ["wealth", "wood", "stone", "steel", "dragonglass", "food"],
   "sight_range": 11,
-  "visual": { "shape": "box", "color": "#3E2D52" }
+  "visual": { "shape": "box", "color": "#3E2D52", "label": "HB" }
 }

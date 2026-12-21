@@ -47,5 +47,18 @@ namespace Rts.Game.Logic
             TileCoord tile = TileCoord.FromPosition(entity.Position);
             return world.Map.IsInside(tile) && world.Fog.GetVisibility(FogTeam, tile) == TileVisibility.Visible;
         }
+
+        /// <summary>
+        /// Zná pohled AKTUÁLNÍ stav budovy? Vlastní a spojenecké vždy, nepřátelskou
+        /// jen v dohledu – jinak platí „naposledy viděný stav“ ze znalosti týmu a
+        /// prezentace nesmí ukázat víc (průběh stavby, životy, frontu výroby).
+        /// Sdílí ho kreslení budov (<see cref="StaticObjectCollector"/>) i panel výběru (6.4).
+        /// </summary>
+        public bool KnowsBuildingLive(World world, Building building)
+        {
+            return ShowsEverything
+                || world.TeamOf(building.OwnerId) == FogTeam
+                || world.Fog.GetVisibility(FogTeam, building.ViewTile) == TileVisibility.Visible;
+        }
     }
 }

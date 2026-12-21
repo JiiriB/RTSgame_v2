@@ -289,6 +289,20 @@ namespace Rts.Sim.Tests.Data
             data.AssertError("races/undead/race.json", "chybí");
         }
 
+        /// <summary>
+        /// Zkratka portrétu (<c>visual.label</c>, úkol 6.4) má 1–3 znaky – delší se do
+        /// malé ikony v HUD nevejde, prázdná by portrét nechala bez textu.
+        /// </summary>
+        [Theory]
+        [InlineData("")]
+        [InlineData("Stře")]
+        public void InvalidVisualLabel_IsReported(string label)
+        {
+            using var data = new DataFixture();
+            data.Edit(ElfArcher, unit => unit["visual"]!["label"] = label);
+            data.AssertError(ElfArcher, "label", "1 až 3");
+        }
+
         /// <summary>Neplatná barva ve vizuálu se ohlásí už při startu.</summary>
         [Fact]
         public void InvalidVisualColor_IsReported()

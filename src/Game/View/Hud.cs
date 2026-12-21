@@ -9,8 +9,9 @@ using Rts.Sim.GameWorld;
 namespace Rts.Game.View
 {
     /// <summary>
-    /// HUD úkolu 6.3: horní lišta surovin (ikona + množství, populace „aktuální / limit“)
-    /// a hlášky pro hráče v levé části obrazovky. Stav simulace jen čte.
+    /// HUD: horní lišta surovin (ikona + množství, populace „aktuální / limit“) a hlášky
+    /// pro hráče v levé části obrazovky (úkol 6.3); spodní panel vybraných objektů
+    /// (úkol 6.4, <see cref="SelectionPanelView"/>). Stav simulace jen čte.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -35,23 +36,11 @@ namespace Rts.Game.View
         /// <summary>Nejmenší šířka čísla v liště (px) – aby lišta „neskákala“ při změně počtu číslic.</summary>
         private const int AmountMinWidth = 56;
 
-        /// <summary>Velikost písma lišty a hlášek.</summary>
-        private const int FontSize = 18;
-
-        /// <summary>Tloušťka obrysu písma (čitelnost nad pestrým terénem).</summary>
-        private const int FontOutline = 4;
-
-        /// <summary>Okraj HUD od hrany obrazovky (px).</summary>
-        private const int ScreenMargin = 8;
-
         /// <summary>Kde začíná sloupec hlášek – podíl výšky obrazovky (pod ladicím panelem vlevo nahoře).</summary>
         private const float MessagesTopAnchor = 0.35f;
 
         /// <summary>Šířka sloupce hlášek (px).</summary>
         private const int MessagesWidth = 460;
-
-        /// <summary>Barva zástupné ikony, když obrázek chybí.</summary>
-        private static readonly Color PlaceholderIconColor = new Color(0.5f, 0.5f, 0.5f);
 
         /// <summary>Barva textu klikací hlášky (odliší ji od ostatních).</summary>
         private static readonly Color ClickableMessageColor = new Color(1f, 0.9f, 0.55f);
@@ -62,11 +51,18 @@ namespace Rts.Game.View
         private MessageFeed feed = null!;
         private double clock;
         private int shownVersion = -1;
+        private SelectionPanelView selectionPanel = null!;
 
         /// <summary>Relace, ze které HUD čte.</summary>
         public GameSession Session { get; set; } = null!;
 
-        /// <summary>Volá se po kliknutí na hlášku, která vybírá jednotky (živé vlastní jednotky).</summary>
+        /// <summary>Výběr místního hráče (z ovládání) – podle něj se plní spodní panel.</summary>
+        public Selection Selection { get; set; } = null!;
+
+        /// <summary>
+        /// Volá se, když HUD chce vybrat jednotky: klik na hlášku (živí stavitelé)
+        /// nebo na ikonu v mřížce panelu výběru (jedna jednotka).
+        /// </summary>
         public event Action<IReadOnlyList<EntityId>>? UnitsRequested;
 
         private int Player => Session.Viewer.LocalPlayerId;
@@ -77,6 +73,9 @@ namespace Rts.Game.View
             feed = new MessageFeed(text => Tr(text));
             BuildResourceBar();
             BuildMessageColumn();
+            selectionPanel = new SelectionPanelView { Name = "SelectionPanel", Session = Session, Selection = Selection };
+            selectionPanel.UnitsRequested += units => UnitsRequested?.Invoke(units);
+            AddChild(selectionPanel);
             RefreshResources();
         }
 
@@ -95,7 +94,7 @@ namespace Rts.Game.View
             int population = Session.World.GetPopulation(Player);
             int limit = Session.World.PopulationLimit;
             populationLabel.Text = ResourceBar.PopulationText(population, limit);
-            populationLabel.AddThemeColorOverride("font_color", ToColor(ResourceBar.ColorOf(ResourceBar.Classify(population, limit))));
+            populationLabel.AddThemeColorOverride("font_color", HudStyle.ToColor(ResourceBar.ColorOf(ResourceBar.Classify(population, limit))));
         }
 
         /// <summary>Převezme nové hlášky, nechá staré zmizet a při změně přestaví řádky.</summary>
@@ -118,13 +117,17 @@ namespace Rts.Game.View
                 shownVersion = feed.Version;
                 RebuildMessages();
             }
+
+            // Panel výběru se obnovuje každý snímek: výběr se mění kliknutím kdykoli,
+            // ne jen krokem simulace. Prvky se přestaví jen při změně rozložení.
+            selectionPanel.Refresh();
         }
 
         /// <summary>Horní lišta: slot pro každou surovinu rasy hráče + populace.</summary>
         private void BuildResourceBar()
         {
             var panel = new PanelContainer { Name = "ResourceBar", MouseFilter = Control.MouseFilterEnum.Stop };
-            panel.AddThemeStyleboxOverride("panel", PanelStyle());
+            panel.AddThemeStyleboxOverride("panel", HudStyle.PanelStyle());
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 18);
             panel.AddChild(row);
@@ -146,7 +149,7 @@ namespace Rts.Game.View
             // Pozor: SetAnchorsPreset mění jen kotvy (odsazení přepočítá tak, aby prvek
             // zůstal, kde byl) – kotvy I odsazení nastaví až SetAnchorsAndOffsetsPreset.
             center.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
-            center.OffsetTop = ScreenMargin;
+            center.OffsetTop = HudStyle.ScreenMargin;
         }
 
         /// <summary>Jeden slot lišty: ikona + číslo, tooltip s názvem. Vrací popisek čísla.</summary>
@@ -154,15 +157,8 @@ namespace Rts.Game.View
         {
             var slot = new HBoxContainer { TooltipText = tooltip, MouseFilter = Control.MouseFilterEnum.Stop };
             slot.AddThemeConstantOverride("separation", 4);
-            slot.AddChild(new TextureRect
-            {
-                Texture = LoadIcon(iconPath),
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                CustomMinimumSize = new Vector2(IconSize, IconSize),
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-            });
-            Label amount = CreateLabel();
+            slot.AddChild(HudStyle.CreateIcon(HudStyle.LoadIcon(iconPath, IconSize), IconSize));
+            Label amount = HudStyle.CreateLabel();
             amount.CustomMinimumSize = new Vector2(AmountMinWidth, 0);
             amount.VerticalAlignment = VerticalAlignment.Center;
             slot.AddChild(amount);
@@ -181,9 +177,9 @@ namespace Rts.Game.View
             messageColumn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopLeft);
             messageColumn.AnchorTop = MessagesTopAnchor;
             messageColumn.AnchorBottom = MessagesTopAnchor;
-            messageColumn.OffsetLeft = ScreenMargin;
+            messageColumn.OffsetLeft = HudStyle.ScreenMargin;
             messageColumn.OffsetTop = 0;
-            messageColumn.OffsetRight = ScreenMargin + MessagesWidth;
+            messageColumn.OffsetRight = HudStyle.ScreenMargin + MessagesWidth;
             messageColumn.OffsetBottom = 0;
         }
 
@@ -206,8 +202,8 @@ namespace Rts.Game.View
         private static Control CreateMessage(FeedMessage message)
         {
             var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
-            panel.AddThemeStyleboxOverride("panel", PanelStyle());
-            Label label = CreateLabel();
+            panel.AddThemeStyleboxOverride("panel", HudStyle.PanelStyle());
+            Label label = HudStyle.CreateLabel();
             label.Text = message.DisplayText;
             panel.AddChild(label);
             return panel;
@@ -224,62 +220,16 @@ namespace Rts.Game.View
                 SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin,
                 FocusMode = Control.FocusModeEnum.None,
             };
-            button.AddThemeStyleboxOverride("normal", PanelStyle());
-            button.AddThemeStyleboxOverride("hover", PanelStyle(0.85f));
-            button.AddThemeStyleboxOverride("pressed", PanelStyle(0.95f));
-            button.AddThemeFontSizeOverride("font_size", FontSize);
+            button.AddThemeStyleboxOverride("normal", HudStyle.PanelStyle());
+            button.AddThemeStyleboxOverride("hover", HudStyle.PanelStyle(0.85f));
+            button.AddThemeStyleboxOverride("pressed", HudStyle.PanelStyle(0.95f));
+            button.AddThemeFontSizeOverride("font_size", HudStyle.FontSize);
             button.AddThemeColorOverride("font_color", ClickableMessageColor);
             button.AddThemeColorOverride("font_hover_color", ClickableMessageColor);
             button.AddThemeColorOverride("font_outline_color", Colors.Black);
-            button.AddThemeConstantOverride("outline_size", FontOutline);
+            button.AddThemeConstantOverride("outline_size", HudStyle.FontOutline);
             button.Pressed += () => UnitsRequested?.Invoke(message.LiveSubjects(Session.World, Player));
             return button;
         }
-
-        /// <summary>Popisek s písmem HUD (velikost, černý obrys).</summary>
-        private static Label CreateLabel()
-        {
-            var label = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
-            label.AddThemeFontSizeOverride("font_size", FontSize);
-            label.AddThemeColorOverride("font_outline_color", Colors.Black);
-            label.AddThemeConstantOverride("outline_size", FontOutline);
-            return label;
-        }
-
-        /// <summary>Poloprůhledné tmavé pozadí panelu (vyšší <paramref name="alpha"/> = výraznější).</summary>
-        private static StyleBoxFlat PanelStyle(float alpha = 0.65f)
-        {
-            var style = new StyleBoxFlat { BgColor = new Color(0.05f, 0.05f, 0.08f, alpha) };
-            style.SetCornerRadiusAll(6);
-            style.ContentMarginLeft = 10;
-            style.ContentMarginRight = 10;
-            style.ContentMarginTop = 4;
-            style.ContentMarginBottom = 4;
-            return style;
-        }
-
-        /// <summary>
-        /// Načte ikonu z projektu; chybí-li (překlep, neimportovaný obrázek), vrátí
-        /// šedý čtverec a ohlásí varování – hra kvůli ikoně nespadne.
-        /// </summary>
-        private static Texture2D LoadIcon(string? path)
-        {
-            if (path != null && ResourceLoader.Exists(path) && ResourceLoader.Load<Texture2D>(path) is Texture2D texture)
-            {
-                return texture;
-            }
-
-            if (path != null)
-            {
-                GD.PushWarning("HUD: ikona nenalezena, použije se zástupná: " + path);
-            }
-
-            Image image = Image.CreateEmpty(IconSize, IconSize, false, Image.Format.Rgba8);
-            image.Fill(PlaceholderIconColor);
-            return ImageTexture.CreateFromImage(image);
-        }
-
-        /// <summary>Převod barvy z logiky (bez Godotu) na barvu Godotu.</summary>
-        private static Color ToColor(RgbColor color) => new Color(color.R, color.G, color.B);
     }
 }

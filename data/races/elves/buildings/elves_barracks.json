@@ -12,5 +12,5 @@
   "produces": ["elves_warrior", "elves_archer"],
   "accepts": [],
   "sight_range": 9,
-  "visual": { "shape": "box", "color": "#2F7048" }
+  "visual": { "shape": "box", "color": "#2F7048", "label": "Kas" }
 }

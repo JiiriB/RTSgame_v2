@@ -22,5 +22,5 @@
   "collision_radius": "2/5",
   "sight_range": 10,
   "abilities": [],
-  "visual": { "shape": "cylinder", "color": "#3CB371" }
+  "visual": { "shape": "cylinder", "color": "#3CB371", "label": "Stř" }
 }

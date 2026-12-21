@@ -19,6 +19,9 @@ namespace Rts.Sim.Data
         /// <summary>Délka zápisu barvy „#RRGGBB“.</summary>
         private const int ColorTextLength = 7;
 
+        /// <summary>Nejdelší zkratka na zástupném portrétu (víc se do malé ikony nevejde).</summary>
+        public const int MaxLabelLength = 3;
+
         /// <summary>Zástupný tvar: <c>box</c>, <c>capsule</c>, <c>cylinder</c> nebo <c>sphere</c>.</summary>
         public string Shape { get; init; } = string.Empty;
 
@@ -31,6 +34,14 @@ namespace Rts.Sim.Data
         /// </summary>
         public string? Scene { get; init; }
 
+        /// <summary>
+        /// Volitelná zkratka na zástupném portrétu v HUD (úkol 6.4), nejvýš
+        /// <see cref="MaxLabelLength"/> znaky, např. „Stř“. Když chybí, prezentace
+        /// použije iniciály názvu. Z názvu se zkratka spolehlivě odvodit nedá
+        /// („Elfí střelec“ i „Elfí stavitel“ = „ES“), proto je v datech.
+        /// </summary>
+        public string? Label { get; init; }
+
         /// <summary>Přečte objekt <c>visual</c>.</summary>
         internal static VisualDef Parse(JsonObjectReader reader)
         {
@@ -39,7 +50,13 @@ namespace Rts.Sim.Data
                 Shape = reader.ReadString("shape"),
                 Color = reader.ReadString("color"),
                 Scene = reader.ReadOptionalString("scene"),
+                Label = reader.ReadOptionalString("label"),
             };
+
+            if (visual.Label != null && (visual.Label.Length == 0 || visual.Label.Length > MaxLabelLength))
+            {
+                reader.AddError("label", "zkratka portrétu musí mít 1 až " + MaxLabelLength + " znaky.");
+            }
 
             bool shapeKnown = false;
             foreach (string shape in AllowedShapes)

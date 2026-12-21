@@ -12,5 +12,5 @@
   "produces": ["elves_builder"],
   "accepts": ["wealth", "wood", "stone", "steel", "dragonglass", "food"],
   "sight_range": 12,
-  "visual": { "shape": "box", "color": "#1F5F3A" }
+  "visual": { "shape": "box", "color": "#1F5F3A", "label": "HB" }
 }

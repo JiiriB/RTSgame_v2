@@ -22,5 +22,5 @@
   "collision_radius": "1/2",
   "sight_range": 9,
   "abilities": [],
-  "visual": { "shape": "box", "color": "#2E8B57" }
+  "visual": { "shape": "box", "color": "#2E8B57", "label": "Boj" }
 }

@@ -118,7 +118,36 @@ namespace Rts.Game.View
             }
         }
 
-        /// <summary>Události myši a kláves, které nespotřebovalo UI (ladicí panel).</summary>
+        /// <summary>
+        /// Rozpracovaný výběr myší (tlačítko je držené): pohyb a puštění se čtou DŘÍV
+        /// než GUI. Tah začatý na mapě může skončit nad panelem HUD (úkol 6.4) – Godot
+        /// by pak pohyb i puštění předal ovládacímu prvku pod kurzorem a do
+        /// <see cref="_UnhandledInput"/> by nedošly: obdélník výběru by „visel“.
+        /// </summary>
+        public override void _Input(InputEvent @event)
+        {
+            if (Session == null || !pressing)
+            {
+                return;
+            }
+
+            if (@event is InputEventMouse mouse)
+            {
+                mousePosition = mouse.Position;
+            }
+
+            if (@event is InputEventMouseMotion)
+            {
+                OnMouseMotion(mousePosition);
+            }
+            else if (@event.IsActionReleased(InputActions.Select))
+            {
+                OnSelectReleased();
+                GetViewport().SetInputAsHandled();
+            }
+        }
+
+        /// <summary>Události myši a kláves, které nespotřebovalo UI (ladicí panel, HUD).</summary>
         public override void _UnhandledInput(InputEvent @event)
         {
             if (Session == null)

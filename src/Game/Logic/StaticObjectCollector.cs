@@ -57,9 +57,7 @@ namespace Rts.Game.Logic
                 // (vlastní, spojenecká, nebo nepřátelská v dohledu).
                 BuildingState state = BuildingState.Complete;
                 int progress = FullPercent;
-                if (world.TryGetBuilding(known.Id, out Building? real)
-                    && (world.TeamOf(real.OwnerId) == viewer.FogTeam
-                        || world.Fog.GetVisibility(viewer.FogTeam, real.ViewTile) == TileVisibility.Visible))
+                if (world.TryGetBuilding(known.Id, out Building? real) && viewer.KnowsBuildingLive(world, real))
                 {
                     state = real.State;
                     progress = ProgressPercent(real);
@@ -98,8 +96,8 @@ namespace Rts.Game.Logic
             }
         }
 
-        /// <summary>Průběh stavby v procentech (celočíselně, zaokrouhleno dolů).</summary>
-        private static int ProgressPercent(Building building)
+        /// <summary>Průběh stavby v procentech (celočíselně, zaokrouhleno dolů; hotová budova = 100).</summary>
+        public static int ProgressPercent(Building building)
         {
             if (building.IsComplete || building.RequiredWork <= 0)
             {
