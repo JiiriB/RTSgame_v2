@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using Rts.Sim.Core;
@@ -371,6 +372,35 @@ namespace Rts.Sim.Tests.Data
             using var data = new DataFixture();
             data.Delete(Match);
             data.AssertError(Match, "soubor chybí");
+        }
+
+        /// <summary>
+        /// Každá surovina má ikonu pro HUD (úkol 6.3) a soubor ikony v projektu
+        /// existuje – překlep v cestě by se jinak projevil až prázdným slotem ve hře.
+        /// </summary>
+        [Fact]
+        public void EveryResource_HasExistingIcon()
+        {
+            const string godotPrefix = "res://";
+            foreach (ResourceDef resource in Data.Resources)
+            {
+                Assert.NotNull(resource.Icon);
+                Assert.StartsWith(godotPrefix, resource.Icon, StringComparison.Ordinal);
+                string file = Path.Combine(RepoPaths.RepositoryRoot, resource.Icon!.Substring(godotPrefix.Length));
+                Assert.True(File.Exists(file), $"Ikona suroviny '{resource.Id}' neexistuje: {resource.Icon}");
+            }
+        }
+
+        /// <summary>
+        /// Cesta k ikoně mimo projekt Godot (bez <c>res://</c>) se při načtení
+        /// odmítne – po exportu hry by soubor na disku hráče neexistoval.
+        /// </summary>
+        [Fact]
+        public void ResourceIconOutsideGodotProject_IsReported()
+        {
+            using var data = new DataFixture();
+            data.Edit("resources.json", root => root["resources"]![0]!["icon"] = "C:/ikony/wealth.png");
+            data.AssertError("resources.json", "icon", "res://");
         }
 
         private static JsonObject FirstDepositType(JsonObject root) => root["deposit_types"]![0]!.AsObject();

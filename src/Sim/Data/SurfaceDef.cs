@@ -66,8 +66,11 @@ namespace Rts.Sim.Data
             };
         }
 
-        /// <summary>Ověří, že cesta k textuře míří do projektu Godot (<c>res://</c>).</summary>
-        private static string ReadTexturePath(JsonObjectReader reader, string key, string path)
+        /// <summary>
+        /// Ověří, že cesta k textuře míří do projektu Godot (<c>res://</c>).
+        /// Sdílí ji i <see cref="ResourceDef"/> (ikona suroviny).
+        /// </summary>
+        internal static string ReadTexturePath(JsonObjectReader reader, string key, string path)
         {
             if (path.Length > 0 && !path.StartsWith(GodotResourcePrefix, StringComparison.Ordinal))
             {

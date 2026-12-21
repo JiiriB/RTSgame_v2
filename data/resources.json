@@ -1,10 +1,10 @@
 {
   "resources": [
-    { "id": "wealth", "name": "Bohatství" },
-    { "id": "wood", "name": "Dřevo" },
-    { "id": "stone", "name": "Kámen" },
-    { "id": "steel", "name": "Ocel" },
-    { "id": "dragonglass", "name": "Dračí sklo" },
-    { "id": "food", "name": "Jídlo" }
+    { "id": "wealth", "name": "Bohatství", "icon": "res://2Ddata/wealth.png" },
+    { "id": "wood", "name": "Dřevo", "icon": "res://2Ddata/wood.png" },
+    { "id": "stone", "name": "Kámen", "icon": "res://2Ddata/stone.png" },
+    { "id": "steel", "name": "Ocel", "icon": "res://2Ddata/steel.png" },
+    { "id": "dragonglass", "name": "Dračí sklo", "icon": "res://2Ddata/dragonglass.png" },
+    { "id": "food", "name": "Jídlo", "icon": "res://2Ddata/food.png" }
   ]
 }
