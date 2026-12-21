@@ -69,7 +69,7 @@ namespace Rts.Sim.Commands
         {
             if (World.IsValidPlayer(PlayerId))
             {
-                world.Notify(PlayerId, NotificationKind.CommandRejected, BuildProblem.NoSite, "Stavbu nelze zrušit: " + BuildProblemText.Describe(BuildProblem.NoSite));
+                world.Notify(PlayerId, NotificationKind.CommandRejected, BuildProblem.NoSite, "Stavbu nelze zrušit: {0}", BuildProblemText.Describe(BuildProblem.NoSite));
             }
         }
     }

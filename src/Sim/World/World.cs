@@ -425,28 +425,32 @@ namespace Rts.Sim.GameWorld
         /// </summary>
         public IReadOnlyList<PlayerNotification> Notifications => notifications;
 
-        /// <summary>Přidá hlášku pro hráče (výstup kroku, ne stav).</summary>
-        internal void Notify(int playerId, NotificationKind kind, BuildProblem problem, string message)
+        /// <summary>
+        /// Přidá hlášku pro hráče (výstup kroku, ne stav). <paramref name="template"/>
+        /// je česká šablona (klíč překladu), <paramref name="arguments"/> hodnoty
+        /// za <c>{0}</c>, <c>{1}</c>… (viz <see cref="PlayerNotification"/>).
+        /// </summary>
+        internal void Notify(int playerId, NotificationKind kind, BuildProblem problem, string template, params string[] arguments)
         {
-            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, problem, message));
+            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, problem, template, arguments));
         }
 
         /// <summary>Přidá hlášku o výrobě (úkol 4.4) s důvodem <paramref name="problem"/>.</summary>
-        internal void Notify(int playerId, NotificationKind kind, ProductionProblem problem, string message)
+        internal void Notify(int playerId, NotificationKind kind, ProductionProblem problem, string template, params string[] arguments)
         {
-            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, problem, message));
+            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, problem, template, arguments));
         }
 
         /// <summary>Přidá hlášku bez důvodu (souboj a konec zápasu, úkol 5.1).</summary>
-        internal void Notify(int playerId, NotificationKind kind, string message)
+        internal void Notify(int playerId, NotificationKind kind, string template, params string[] arguments)
         {
-            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, BuildProblem.None, message));
+            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, BuildProblem.None, template, arguments));
         }
 
-        /// <summary>Přidá hlášku týkající se jednotky <paramref name="subject"/> (schopnosti, úkol 5.2).</summary>
-        internal void Notify(int playerId, NotificationKind kind, EntityId subject, string message)
+        /// <summary>Přidá hlášku týkající se jednotky <paramref name="subject"/> (schopnosti 5.2, stavitel bez práce 6.3).</summary>
+        internal void Notify(int playerId, NotificationKind kind, EntityId subject, string template, params string[] arguments)
         {
-            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, subject, message));
+            notifications.Add(new PlayerNotification(playerId, CurrentTick, kind, subject, template, arguments));
         }
 
         /// <summary>Vyprázdní hlášky – volá <see cref="Simulation.Step"/> na začátku kroku.</summary>

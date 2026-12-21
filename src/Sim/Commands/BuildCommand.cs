@@ -87,7 +87,7 @@ namespace Rts.Sim.Commands
             if (World.IsValidPlayer(PlayerId))
             {
                 BuildProblem problem = Check(world);
-                world.Notify(PlayerId, NotificationKind.CommandRejected, problem, "Stavbu nelze zadat: " + BuildProblemText.Describe(problem));
+                world.Notify(PlayerId, NotificationKind.CommandRejected, problem, "Stavbu nelze zadat: {0}", BuildProblemText.Describe(problem));
             }
         }
 

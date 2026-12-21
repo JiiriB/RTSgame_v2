@@ -556,7 +556,7 @@ namespace Rts.Sim.Systems
                 }
 
                 string name = entity.UnitType!.AbilityDefs[abilityIndex].Name;
-                world.Notify(entity.OwnerId, NotificationKind.AbilityCancelled, entity.Id, name + " nebyla seslána: cíl zmizel.");
+                world.Notify(entity.OwnerId, NotificationKind.AbilityCancelled, entity.Id, "{0} nebyla seslána: cíl zmizel.", name);
                 return;
             }
 
@@ -793,7 +793,7 @@ namespace Rts.Sim.Systems
             foreach (Building building in destroyed)
             {
                 world.DestroyBuilding(building.Id);
-                world.Notify(building.OwnerId, NotificationKind.BuildingDestroyed, "Budova byla zničena: " + building.Type.Name + ".");
+                world.Notify(building.OwnerId, NotificationKind.BuildingDestroyed, "Budova byla zničena: {0}.", building.Type.Name);
             }
         }
     }

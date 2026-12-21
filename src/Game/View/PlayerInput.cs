@@ -387,6 +387,22 @@ namespace Rts.Game.View
             }
         }
 
+        /// <summary>
+        /// Vybere vlastní jednotky zvenku – klik na hlášku v HUD (úkol 6.3, „Stavitel
+        /// nemá co těžit“). Rozpracovaný režim (útok za pohybu, stavba) se zruší,
+        /// protože patřil k předchozímu výběru. Prázdný seznam nic nezmění.
+        /// </summary>
+        public void SelectUnits(IReadOnlyList<EntityId> units)
+        {
+            if (units.Count == 0)
+            {
+                return;
+            }
+
+            Selection.SetUnits(units);
+            SetMode(InputMode.Normal);
+        }
+
         /// <summary>Průměrná poloha jednotek skupiny (kam přesunout kameru).</summary>
         private Vector2 GroupCenter(IReadOnlyList<EntityId> units)
         {

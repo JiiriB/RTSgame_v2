@@ -127,7 +127,7 @@ namespace Rts.Sim.Systems
                     if (building.BuildProgress >= building.RequiredWork)
                     {
                         building.State = BuildingState.Complete;
-                        world.Notify(building.OwnerId, NotificationKind.BuildCompleted, BuildProblem.None, "Stavba dokončena: " + building.Type.Name + ".");
+                        world.Notify(building.OwnerId, NotificationKind.BuildCompleted, BuildProblem.None, "Stavba dokončena: {0}.", building.Type.Name);
                     }
                 }
 
@@ -340,7 +340,7 @@ namespace Rts.Sim.Systems
             BuildProblem problem = BuildPlacement.CheckStart(world, entity.OwnerId, type, constructor.SiteOrigin);
             if (problem != BuildProblem.None)
             {
-                world.Notify(entity.OwnerId, NotificationKind.BuildNotStarted, problem, "Stavba nebyla zahájena: " + BuildProblemText.Describe(problem));
+                world.Notify(entity.OwnerId, NotificationKind.BuildNotStarted, problem, "Stavba nebyla zahájena: {0}", BuildProblemText.Describe(problem));
                 constructor.ClearTask();
                 return;
             }

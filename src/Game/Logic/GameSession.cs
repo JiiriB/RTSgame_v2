@@ -29,7 +29,14 @@ namespace Rts.Game.Logic
         /// <summary>Převod tiků <see cref="Stopwatch"/> na milisekundy.</summary>
         private static readonly double MillisecondsPerTick = 1000.0 / Stopwatch.Frequency;
 
+        /// <summary>
+        /// Nejvýš tolik hlášek čeká na převzetí HUD; starší se zahodí. Pojistka pro
+        /// relace bez HUD (testy, přetáčení), aby seznam nerostl donekonečna.
+        /// </summary>
+        public const int MaxPendingNotifications = 64;
+
         private readonly DemoScenario scenario = new DemoScenario();
+        private readonly List<PlayerNotification> pendingNotifications = new List<PlayerNotification>();
 
         /// <summary>
         /// Načte data, mapu a její grafickou vrstvu a rozehraje ukázkový zápas.
@@ -154,8 +161,42 @@ namespace Rts.Game.Logic
                 LastHashTick = World.CurrentTick;
             }
 
+            CollectLocalNotifications();
             Interpolator.Capture(World.Entities);
             StepCount++;
+        }
+
+        /// <summary>
+        /// Převezme hlášky místního hráče nasbírané od minulého volání (úkol 6.3, HUD).
+        /// </summary>
+        /// <remarks>
+        /// Hlášky v <see cref="World.Notifications"/> platí jen do dalšího kroku a ve
+        /// snímku může proběhnout víc kroků (<see cref="TickClock"/>) – proto se sbírají
+        /// po každém kroku, jinak by se ztratily. Je to jen čtení výstupu kroku.
+        /// </remarks>
+        public List<PlayerNotification> TakeLocalNotifications()
+        {
+            var taken = new List<PlayerNotification>(pendingNotifications);
+            pendingNotifications.Clear();
+            return taken;
+        }
+
+        /// <summary>Zkopíruje hlášky místního hráče z posledního kroku do fronty pro HUD.</summary>
+        private void CollectLocalNotifications()
+        {
+            foreach (PlayerNotification notification in World.Notifications)
+            {
+                if (notification.PlayerId == Viewer.LocalPlayerId)
+                {
+                    pendingNotifications.Add(notification);
+                }
+            }
+
+            int overflow = pendingNotifications.Count - MaxPendingNotifications;
+            if (overflow > 0)
+            {
+                pendingNotifications.RemoveRange(0, overflow);
+            }
         }
 
         /// <summary>Načte grafickou vrstvu mapy se seznamem povrchů z dat.</summary>

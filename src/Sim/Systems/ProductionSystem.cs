@@ -287,7 +287,7 @@ namespace Rts.Sim.Systems
             building.RemoveItemAt(0);
             Entity unit = world.CreateUnit(owner, unitType, exit.Value.Center);
             population[owner] += unitType.Population;
-            world.Notify(owner, NotificationKind.UnitProduced, ProductionProblem.None, "Jednotka vyrobena: " + unitType.Name + ".");
+            world.Notify(owner, NotificationKind.UnitProduced, ProductionProblem.None, "Jednotka vyrobena: {0}.", unitType.Name);
             ApplyRallyPoint(world, building, unit);
         }
 

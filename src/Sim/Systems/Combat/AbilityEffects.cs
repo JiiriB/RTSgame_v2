@@ -208,7 +208,7 @@ namespace Rts.Sim.Systems.Combat
             AbilityProblem problem = CheckReady(world, caster, index, beforeCombatPhase: false);
             if (problem != AbilityProblem.None)
             {
-                world.Notify(caster.OwnerId, NotificationKind.AbilityCancelled, caster.Id, ability.Name + " nebyla seslána: " + AbilityProblemText.Describe(problem));
+                world.Notify(caster.OwnerId, NotificationKind.AbilityCancelled, caster.Id, "{0} nebyla seslána: {1}", ability.Name, AbilityProblemText.Describe(problem));
                 return;
             }
 
@@ -225,7 +225,7 @@ namespace Rts.Sim.Systems.Combat
                 CombatSystem.DealDamage(target, damage);
             }
 
-            world.Notify(caster.OwnerId, NotificationKind.AbilityCast, caster.Id, ability.Name + " seslána.");
+            world.Notify(caster.OwnerId, NotificationKind.AbilityCast, caster.Id, "{0} seslána.", ability.Name);
         }
 
         /// <summary>

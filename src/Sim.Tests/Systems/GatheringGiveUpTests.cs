@@ -73,7 +73,8 @@ namespace Rts.Sim.Tests.Systems
 
         /// <summary>
         /// Stavitel bez nákladu, jehož ložisko zmizí (vidí to cestou), jde
-        /// rovnou ke skladu a čeká u něj; hláška přijde jednou.
+        /// rovnou ke skladu a čeká u něj; hláška přijde jednou a nese ID stavitele
+        /// (HUD ho po kliknutí na hlášku vybere, úkol 6.3).
         /// </summary>
         [Fact]
         public void NoCargo_GoesStraightToStorage()
@@ -90,6 +91,9 @@ namespace Rts.Sim.Tests.Systems
             world.RemoveDeposit(tree); // v dohledu stavitele – jeho tým to ví hned
             simulation.Run(1);
             Assert.Equal(1, Count(world, NotificationKind.NothingToGather));
+
+            // Úkol 6.3: hláška nese stavitele, aby ho šlo v HUD kliknutím vybrat.
+            Assert.Equal(builder.Id, world.Notifications.Single(n => n.Kind == NotificationKind.NothingToGather).Subject);
             Assert.Equal(GatherPhase.Idle, builder.Gatherer!.Phase);
             Assert.True(builder.HasMoveTarget);
 

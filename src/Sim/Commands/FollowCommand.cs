@@ -98,7 +98,7 @@ namespace Rts.Sim.Commands
                 return;
             }
 
-            world.Notify(PlayerId, NotificationKind.CommandRejected, TargetId, "Nelze následovat: " + Reason(world) + ".");
+            world.Notify(PlayerId, NotificationKind.CommandRejected, TargetId, "Nelze následovat: {0}.", Reason(world));
         }
 
         /// <summary>Má výběr správnou velikost a aspoň jednu vlastní jednotku?</summary>

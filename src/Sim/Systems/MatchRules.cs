@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using Rts.Sim.GameWorld;
 
 namespace Rts.Sim.Systems
@@ -64,7 +65,7 @@ namespace Rts.Sim.Systems
             {
                 world.MarkDefeated(player);
                 world.RemoveEntities(entity => entity.OwnerId == player);
-                NotifyParticipants(world, NotificationKind.PlayerDefeated, "Hráč " + player + " přišel o všechny budovy a prohrál.");
+                NotifyParticipants(world, NotificationKind.PlayerDefeated, "Hráč {0} přišel o všechny budovy a prohrál.", player.ToString(CultureInfo.InvariantCulture));
             }
 
             CheckMatchEnd(world);
@@ -142,13 +143,13 @@ namespace Rts.Sim.Systems
         }
 
         /// <summary>Pošle hlášku všem hráčům, kteří se zápasu účastní.</summary>
-        private static void NotifyParticipants(World world, NotificationKind kind, string message)
+        private static void NotifyParticipants(World world, NotificationKind kind, string template, params string[] arguments)
         {
             for (int player = 0; player < Map.MaxPlayers; player++)
             {
                 if (world.HadBuilding(player))
                 {
-                    world.Notify(player, kind, message);
+                    world.Notify(player, kind, template, arguments);
                 }
             }
         }

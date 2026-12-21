@@ -431,11 +431,11 @@ namespace Rts.Sim.Systems
             if (storage == null || tile == null)
             {
                 gatherer.ClearTask();
-                world.Notify(entity.OwnerId, NotificationKind.NothingToGatherNoStorage, BuildProblem.None, "Stavitel nemá co těžit a nemá kam odnést náklad.");
+                world.Notify(entity.OwnerId, NotificationKind.NothingToGatherNoStorage, entity.Id, "Stavitel nemá co těžit a nemá kam odnést náklad.");
                 return;
             }
 
-            world.Notify(entity.OwnerId, NotificationKind.NothingToGather, BuildProblem.None, "Stavitel nemá co těžit.");
+            world.Notify(entity.OwnerId, NotificationKind.NothingToGather, entity.Id, "Stavitel nemá co těžit.");
             bool atStorage = IsAdjacent(TileCoord.FromPosition(entity.Position), storage.Origin, storage.Width, storage.Height);
             if (gatherer.CarriedAmount == 0)
             {

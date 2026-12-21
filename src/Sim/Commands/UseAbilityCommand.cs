@@ -102,7 +102,7 @@ namespace Rts.Sim.Commands
             AbilityProblem problem = Check(world);
             if (problem != AbilityProblem.InvalidUnit)
             {
-                world.Notify(PlayerId, NotificationKind.CommandRejected, UnitId, "Schopnost nelze použít: " + AbilityProblemText.Describe(problem));
+                world.Notify(PlayerId, NotificationKind.CommandRejected, UnitId, "Schopnost nelze použít: {0}", AbilityProblemText.Describe(problem));
             }
         }
 

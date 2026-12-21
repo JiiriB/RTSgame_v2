@@ -13,7 +13,7 @@ namespace Rts.Game
 	/// <summary>
 	/// Kořenový uzel hlavní scény (<c>scenes/Main.tscn</c>): načte zápas
 	/// (<see cref="GameSession"/>), postaví zobrazení (terén, jednotky, kamera,
-	/// ovládání, ladicí panel) a každý snímek posune hodiny taktu a překreslí stav.
+	/// ovládání, ladicí panel, HUD) a každý snímek posune hodiny taktu a překreslí stav.
 	/// </summary>
 	/// <remarks>
 	/// <para>
@@ -50,6 +50,7 @@ namespace Rts.Game
 		private DebugOverlay overlay = null!;
 		private DebugPanel debugPanel = null!;
 		private PlayerInput playerInput = null!;
+		private Hud hud = null!;
 
 		private string? screenshotPath;
 		private int screenshotFrames = DefaultScreenshotFrames;
@@ -152,6 +153,7 @@ namespace Rts.Game
 				// Mlha, budovy a ložiska se mění jen krokem simulace – ne každý snímek.
 				RefreshFogAndStatic();
 				playerInput.AfterTick();
+				hud.RefreshResources();
 			}
 
 			entities.UpdateUnits(session, playerInput.Selection);
@@ -198,6 +200,12 @@ namespace Rts.Game
 				RefreshFogAndStatic();
 			};
 			AddChild(debugPanel);
+
+			// HUD (úkol 6.3): lišta surovin a hlášky; klik na hlášku „Stavitel nemá co
+			// těžit“ vybere stavitele přes ovládání (výběr je lokální, ne stav simulace).
+			hud = new Hud { Name = "Hud", Session = game };
+			hud.UnitsRequested += units => playerInput.SelectUnits(units);
+			AddChild(hud);
 		}
 
 		/// <summary>Přepočítá mlhu a budovy / ložiska z pohledu aktuálního týmu.</summary>

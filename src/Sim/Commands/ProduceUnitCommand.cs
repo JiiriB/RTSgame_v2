@@ -55,7 +55,7 @@ namespace Rts.Sim.Commands
             if (World.IsValidPlayer(PlayerId))
             {
                 ProductionProblem problem = Check(world);
-                world.Notify(PlayerId, NotificationKind.CommandRejected, problem, "Výrobu nelze zadat: " + ProductionProblemText.Describe(problem));
+                world.Notify(PlayerId, NotificationKind.CommandRejected, problem, "Výrobu nelze zadat: {0}", ProductionProblemText.Describe(problem));
             }
         }
     }
