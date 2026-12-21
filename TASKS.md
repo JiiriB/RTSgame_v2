@@ -991,6 +991,21 @@ příkazy s důvodem, „Stavba dokončena“, dokončená jednotka (`UnitProduc
 U hlášky o staviteli bez práce umožni kliknutím vybrat daného stavitele.
 Texty přes systém překladů (6.7).*
 
+*Upřesnění (12/2026): hlášky se zobrazují v levé části obrazovky. Text
+populace je bílý, když je aktuální populace menší než limit, žlutý, když
+se mu rovná, a červený, když je větší. Ikony surovin a populace jsou
+ve složce `2Ddata/` (ikona suroviny = pole `icon` v `resources.json`).*
+
+Výsledek (12/2026): hotovo podle CLAUDE.md („HUD – lišta surovin a hlášky
+(úkol 6.3)“), 780 testů zelených (713 simulace + 67 prezentace).
+- Logika bez Godotu (testovaná): `ResourceBar` (sloty podle rasy, stav a barva
+  populace), `MessageFeed` + `FeedMessage` (překlad, slučování, mizení, výběr
+  stavitelů); `GameSession.TakeLocalNotifications` sbírá hlášky po každém kroku.
+- Uzel `Hud` (lišta nahoře uprostřed, hlášky vlevo od 35 % výšky obrazovky).
+- Simulace: hláška nese šablonu a argumenty (`Template`, `Arguments`) kvůli
+  překladům; hláška `NothingToGather` nese stavitele (`Subject`). Hlášky nejsou
+  stav – hash ani snapshot se nemění.
+
 **6.4 HUD – panel vybrané jednotky**
 Zadání: *Spodní panel: u jedné vybrané jednotky portrét (zástupný),
 název, pruh životů, brnění a jeho typ, poškození a jeho typ, dosah,

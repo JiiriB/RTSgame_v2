@@ -1076,6 +1076,36 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   režim, Ctrl + 1–9 / 1–9 = skupiny (dvojí stisk do 0,4 s = kamera).
 - Výběr a skupiny jsou lokální – nejsou ve stavu, hashi ani uložené hře.
 
+### HUD – lišta surovin a hlášky (úkol 6.3, 12/2026)
+- **Lišta nahoře uprostřed:** sloty podle sady surovin **rasy** hráče
+  (`PlayerResources.ResourceIds`, ne pevný seznam) – ikona + množství, tooltip
+  s názvem; za nimi populace „aktuální / limit“ (`World.GetPopulation`,
+  `World.PopulationLimit`). Přepisuje se jen po kroku simulace.
+- **Barva populace (rozhodnuto 12/2026):** menší než limit = bílá, rovná = žlutá,
+  větší = červená (`ResourceBar.Classify` / `ColorOf`).
+- **Ikony:** obrázky v `2Ddata/` (128 px, v HUD zmenšené na 32 px). Ikona
+  suroviny = nepovinné pole `icon` v `resources.json` (`res://…`, validace
+  cesty; jen pro prezentaci, simulace ho nepoužívá). Chybí-li obrázek, HUD
+  ukáže šedý zástupný čtverec a ohlásí varování. Ikona populace je pevná cesta
+  v `Hud` (není to surovina z dat).
+- **Hlášky v levé části (rozhodnuto 12/2026):** jen hlášky místního hráče, nejnovější
+  dole, zmizí po 8 s od posledního výskytu, nejvýš 6 najednou (`MessageFeed`,
+  PROVIZORNÍ hodnoty). Stejná hláška (druh + text) se sloučí do jednoho řádku
+  s počtem „(×3)“. `AttackEvaded` a `AbilityCast` se jako text nezobrazují
+  (podklad pro efekty nad jednotkou).
+- **Stavitel bez práce:** hlášky `NothingToGather` / `NothingToGatherNoStorage`
+  nesou stavitele (`PlayerNotification.Subject`); klik na hlášku vybere živé
+  stavitele z (sloučené) hlášky (`PlayerInput.SelectUnits`), kamera se nehýbe.
+- **Sběr hlášek:** `World.Notifications` platí jen jeden krok a ve snímku jich
+  proběhne až 5 – `GameSession` je proto sbírá po každém kroku
+  (`TakeLocalNotifications`, pojistka nejvýš 64 čekajících).
+- **Překlady (styl gettext):** hláška ze simulace nese českou šablonu
+  (`Template`, např. „Stavba dokončena: {0}.“) a argumenty (`Arguments` –
+  názvy z dat, popisy důvodů, čísla). HUD přeloží šablonu i každý argument
+  zvlášť přes `Tr()` a pak je složí. Klíčem překladu je český text; dokud
+  úkol 6.7 nepřidá soubory překladů, zobrazí se čeština. `Message` = složený
+  český text (beze změny proti dřívějšku).
+
 ---
 
 ## 5. Konvence
