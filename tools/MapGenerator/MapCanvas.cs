@@ -65,6 +65,10 @@ namespace Rts.Tools.MapGenerator
         private readonly SortedDictionary<int, (int X, int Y)> starts = new SortedDictionary<int, (int X, int Y)>();
         private readonly HashSet<(int X, int Y)> depositTiles = new HashSet<(int X, int Y)>();
         private readonly MovementRules movement;
+        private readonly List<(double X, double Y, double Radius, double Height)> hills = new List<(double X, double Y, double Radius, double Height)>();
+
+        /// <summary>Na kolika dlaždicích od vody kopec doběhne k nule (břeh musí být v úrovni 0).</summary>
+        private const int ShoreFlatTiles = 8;
 
         /// <summary>Vytvoří plátno vyplněné souší.</summary>
         /// <param name="width">Šířka v dlaždicích.</param>
@@ -160,6 +164,79 @@ namespace Rts.Tools.MapGenerator
                     terrain[my * Width + mx] = terrain[y * Width + x];
                     surfaceOverride![my * Width + mx] = surfaceOverride[y * Width + x];
                 }
+            }
+        }
+
+        /// <summary>Přidá mírný kopec (jen vzhled): střed a poloměr v dlaždicích, výška v metrech.</summary>
+        public void AddHill(double x, double y, double radius, double height) => hills.Add((x, y, radius, height));
+
+        /// <summary>
+        /// Výška rohu [x, y] v cm. Kopec má tvar kosinového zvonu – u paty i na vrcholu
+        /// navazuje bez hrany; překrývající se kopce berou vyšší z nich. U vody se snižuje.
+        /// </summary>
+        private int CornerHeight(int x, int y)
+        {
+            double height = 0;
+            foreach ((double hx, double hy, double radius, double top) in hills)
+            {
+                double distance = Math.Sqrt(((x - hx) * (x - hx)) + ((y - hy) * (y - hy)));
+                if (distance < radius)
+                {
+                    height = Math.Max(height, top * 0.5 * (1 + Math.Cos(Math.PI * distance / radius)));
+                }
+            }
+
+            return height <= 0 ? 0 : (int)Math.Round(height * ShoreFactor(x, y) * MapHeightLayer.CentimetresPerMetre);
+        }
+
+        /// <summary>0 u vody, 1 od <see cref="ShoreFlatTiles"/> dlaždic dál, mezi tím plynule.</summary>
+        private double ShoreFactor(int x, int y)
+        {
+            double nearest = ShoreFlatTiles;
+            for (int ty = Math.Max(0, y - ShoreFlatTiles - 1); ty < Math.Min(Height, y + ShoreFlatTiles + 1); ty++)
+            {
+                for (int tx = Math.Max(0, x - ShoreFlatTiles - 1); tx < Math.Min(Width, x + ShoreFlatTiles + 1); tx++)
+                {
+                    char t = Get(tx, ty);
+                    if (t == Shallow || t == Deep)
+                    {
+                        // Vzdálenost rohu od nejbližšího bodu vodní dlaždice.
+                        double dx = Math.Max(0, Math.Max(tx - x, x - tx - 1));
+                        double dy = Math.Max(0, Math.Max(ty - y, y - ty - 1));
+                        nearest = Math.Min(nearest, Math.Sqrt((dx * dx) + (dy * dy)));
+                    }
+                }
+            }
+
+            double f = nearest / ShoreFlatTiles;
+            return f * f * (3 - (2 * f));
+        }
+
+        /// <summary>Zapíše výškovou mřížku; opakované hodnoty zkrátí na „hodnota*počet“.</summary>
+        private void AppendHeights(StringBuilder text)
+        {
+            for (int y = 0; y <= Height; y++)
+            {
+                int x = 0;
+                while (x <= Width)
+                {
+                    int value = CornerHeight(x, y);
+                    int count = 1;
+                    while (x + count <= Width && CornerHeight(x + count, y) == value)
+                    {
+                        count++;
+                    }
+
+                    text.Append(x > 0 ? " " : string.Empty).Append(value.ToString(CultureInfo.InvariantCulture));
+                    if (count > 1)
+                    {
+                        text.Append(MapHeightLoader.RepeatChar).Append(count.ToString(CultureInfo.InvariantCulture));
+                    }
+
+                    x += count;
+                }
+
+                text.Append('\n');
             }
         }
 
@@ -274,6 +351,7 @@ namespace Rts.Tools.MapGenerator
 
             text.Append('\n');
             text.Append("[map]\n");
+            text.Append(MapLoader.VersionKey + " = ").Append(MapLoader.FormatVersion.ToString(CultureInfo.InvariantCulture)).Append('\n');
             text.Append("name = ").Append(name).Append('\n');
             text.Append("width = ").Append(Width.ToString(CultureInfo.InvariantCulture)).Append('\n');
             text.Append("height = ").Append(Height.ToString(CultureInfo.InvariantCulture)).Append('\n');
@@ -295,6 +373,9 @@ namespace Rts.Tools.MapGenerator
 
             text.Append("\n[terrain]\n");
             AppendGrid(text, terrain);
+
+            text.Append("\n[visual.height]\n# výšky rohů dlaždic v cm (hodnota*počet = opakování)\n");
+            AppendHeights(text);
 
             text.Append("\n[visual.surface]\n");
             AppendGrid(text, DeriveSurface());

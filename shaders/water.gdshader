@@ -1,9 +1,10 @@
 // =====================================================================
-// Voda (úkol 6.1): rovina těsně nad terénem přes celou mapu. Kde je podle
-// HERNÍ vrstvy voda, kreslí se – mělká světlá a průhledná, hluboká tmavá;
-// jinde se pixel zahodí (discard).
+// Voda (úkoly 6.1 a 6.5a): jedna rovina hladiny těsně pod úrovní souše. Kde je
+// podle HERNÍ vrstvy voda, kreslí se – mělká světlá a průhledná, hluboká tmavá;
+// jinde se pixel zahodí (discard), takže ani údolí pod hladinou se nezaplaví.
+// Břehovou čáru udělá terén sám: kde vystoupí nad hladinu, vodu zakryje.
 //
-// Hloubka se bere z herní vrstvy, ne z grafické: hráč musí poznat, kudy
+// Dno se počítá z herní vrstvy, ne z grafické: hráč musí poznat, kudy
 // pozemní jednotka projde (mělká voda – pomalu) a kudy ne (hluboká).
 // =====================================================================
 shader_type spatial;
@@ -22,7 +23,10 @@ uniform vec2 map_size = vec2(256.0, 256.0);
 uniform vec4 shallow_color : source_color = vec4(0.40, 0.78, 0.86, 0.45);
 uniform vec4 deep_color : source_color = vec4(0.04, 0.13, 0.32, 0.92);
 
-// Síla a rychlost vlnek (jen změna jasu – výška terénu je zatím jen vizuální).
+// Výška terénu (R32F, bod na ½ dlaždice) – rozdíl od hladiny = hloubka.
+uniform sampler2D height_map : filter_linear, repeat_disable;
+
+// Síla a rychlost vlnek (jen změna jasu).
 uniform float wave_strength = 0.07;
 uniform float wave_speed = 1.2;
 
@@ -36,13 +40,17 @@ void fragment() {
 	vec2 map_uv = world_pos.xz / map_size;
 	float water = texture(terrain_look, map_uv).r;
 
-	// Břeh: mezi souší (0) a mělkou vodou (0,5) – pod hranicí nic nekreslit.
-	if (water < 0.2) {
+	// Filtrovaná hodnota sahá ½ dlaždice do souše; tam vodu zakryje terén.
+	if (water < 0.01) {
 		discard;
 	}
 
-	// 0 = mělká, 1 = hluboká (přechod mezi hodnotami 0,5 a 1).
-	float depth = smoothstep(0.55, 0.95, water);
+	// Střed texelu výškové textury [i] leží na i · ½ dlaždice.
+	vec2 height_uv = (world_pos.xz * 2.0 + 0.5) / vec2(textureSize(height_map, 0));
+	float metres = max(world_pos.y - texture(height_map, height_uv).r, 0.0);
+
+	// 0 = mělká (dno ~0,35 m pod hladinou), 1 = hluboká (~1,85 m).
+	float depth = smoothstep(0.5, 1.5, metres);
 	vec4 color = mix(shallow_color, deep_color, depth);
 
 	// Vlnky: dvě posunuté sinusovky (čas TIME je jen vizuální, simulace ho nezná).
@@ -50,7 +58,7 @@ void fragment() {
 
 	float visibility = texture(fog, map_uv).r;
 	ALBEDO = color.rgb * (1.0 + wave_strength * wave) * visibility;
-	ALPHA = color.a * smoothstep(0.2, 0.32, water);
+	ALPHA = color.a * smoothstep(0.0, 0.12, metres); // u břehu do ztracena
 	ROUGHNESS = 0.12;
 	SPECULAR = 0.6;
 }

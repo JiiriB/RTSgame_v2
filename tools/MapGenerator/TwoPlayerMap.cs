@@ -57,6 +57,17 @@ namespace Rts.Tools.MapGenerator
         private const int StartY = 48;
         private const int StartClearRadius = 12;
 
+        /// <summary>Kopce horní poloviny: střed, poloměr (dlaždice) a výška (m); dolní vzniknou zrcadlením.</summary>
+        private static readonly (int X, int Y, int Radius, double Height)[] Hills =
+        {
+            (68, 34, 15, 2.5),
+            (90, 48, 17, 3),
+            (22, 78, 16, 2.5),
+            (84, 118, 20, 3.5),
+            (208, 50, 24, 4),
+            (178, 92, 18, 3),
+        };
+
         /// <summary>Jak daleko od zadaného bodu se hledá vhodná vodní dlaždice pro perly a ryby.</summary>
         private const int SearchRadius = 12;
 
@@ -153,6 +164,13 @@ namespace Rts.Tools.MapGenerator
             // Ostrov: dračí sklo jen pro vodní / hybridní jednotky.
             AddPair(canvas, Single(data, "dragonglass_crystal", Center - 2, Center - 2));
             AddPair(canvas, Single(data, "dragonglass_crystal", Center - 2, Center + 1));
+
+            // Mírné kopce (jen vzhled): mimo základny, ale dost blízko, aby byly hned vidět.
+            foreach ((int x, int y, int radius, double height) in Hills)
+            {
+                canvas.AddHill(x, y, radius, height);
+                canvas.AddHill(Size - x, Size - y, radius, height);
+            }
 
             return canvas;
         }

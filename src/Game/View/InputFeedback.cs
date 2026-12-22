@@ -104,11 +104,11 @@ namespace Rts.Game.View
         /// <summary>Skryje obdélník výběru.</summary>
         public void HideBox() => box.Visible = false;
 
-        /// <summary>Ukáže ducha budovy na ploše [x, z, šířka, hloubka] – zelený, nebo červený.</summary>
-        public void ShowGhost(int x, int z, int width, int depth, bool valid)
+        /// <summary>Ukáže ducha budovy na ploše [x, z, šířka, hloubka] ve výšce <paramref name="ground"/> – zelený, nebo červený.</summary>
+        public void ShowGhost(int x, int z, int width, int depth, bool valid, float ground)
         {
             ghost.Visible = true;
-            ghost.Position = new Vector3(x + (width / 2f), GhostHeight / 2f, z + (depth / 2f));
+            ghost.Position = new Vector3(x + (width / 2f), ground + (GhostHeight / 2f), z + (depth / 2f));
             ghost.Scale = new Vector3(width, GhostHeight, depth);
             ghostMaterial.AlbedoColor = valid ? ValidGhost : InvalidGhost;
         }

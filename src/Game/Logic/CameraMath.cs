@@ -42,6 +42,14 @@ namespace Rts.Game.Logic
             => height / MathF.Tan(pitchDegrees * MathF.PI / 180f);
 
         /// <summary>
+        /// Skutečná výška kamery nad úrovní 0: zvolená výška + kopec v bodě pohledu,
+        /// nejméně však <paramref name="clearance"/> nad terénem přímo pod kamerou
+        /// (kamera nesmí zajet do kopce ani do skály).
+        /// </summary>
+        public static float CameraY(float height, float hillAtFocus, float terrainUnderCamera, float clearance)
+            => MathF.Max(height + hillAtFocus, terrainUnderCamera + clearance);
+
+        /// <summary>
         /// Nová cílová výška po otočení kolečkem: kladné kroky = přiblížit.
         /// Zoom je exponenciální (každý krok ×/÷ <see cref="CameraSettings.ZoomStepFactor"/>),
         /// takže působí stejně citlivě blízko i daleko. Výsledek je v mezích nastavení.
@@ -93,7 +101,9 @@ namespace Rts.Game.Logic
         }
 
         /// <summary>
-        /// Průsečík paprsku (z kamery přes myš) s rovinou země y = 0.
+        /// Průsečík paprsku (z kamery přes myš) s vodorovnou rovinou <paramref name="planeY"/>.
+        /// Pro klik na terén slouží <see cref="TerrainHeights.TryRaycast"/>; rovina zůstala
+        /// pro tažení kamery, kde by zvlněný terén způsobil trhání.
         /// </summary>
         /// <returns>False, když paprsek míří vodorovně nebo nahoru a zemi nikdy nepotká.</returns>
         public static bool IntersectGround(
@@ -104,7 +114,8 @@ namespace Rts.Game.Logic
             float directionY,
             float directionZ,
             out float x,
-            out float z)
+            out float z,
+            float planeY = 0f)
         {
             x = 0;
             z = 0;
@@ -113,8 +124,8 @@ namespace Rts.Game.Logic
                 return false;
             }
 
-            // Bod paprsku: origin + t·direction; na zemi platí originY + t·directionY = 0.
-            float t = -originY / directionY;
+            // Bod paprsku: origin + t·direction; na rovině platí originY + t·directionY = planeY.
+            float t = (planeY - originY) / directionY;
             x = originX + (directionX * t);
             z = originZ + (directionZ * t);
             return true;

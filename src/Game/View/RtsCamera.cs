@@ -25,6 +25,10 @@ namespace Rts.Game.View
     {
         private CameraSettings settings = new CameraSettings();
         private Camera3D camera = null!;
+        /// <summary>Nejmenší svislý odstup kamery od terénu pod ní (dlaždice).</summary>
+        private const float TerrainClearance = 4f;
+
+        private TerrainHeights heights = null!;
         private int mapWidth = 1;
         private int mapHeight = 1;
         private float height;
@@ -48,8 +52,9 @@ namespace Rts.Game.View
         /// Připraví kameru pro mapu a postaví ji nad bod <paramref name="start"/>
         /// (start místního hráče – „na začátku zápasu je kamera nad startem hráče“).
         /// </summary>
-        public void Setup(CameraSettings cameraSettings, int width, int heightTiles, Vector2 start)
+        public void Setup(CameraSettings cameraSettings, int width, int heightTiles, TerrainHeights terrainHeights, Vector2 start)
         {
+            heights = terrainHeights;
             settings = cameraSettings;
             mapWidth = width;
             mapHeight = heightTiles;
@@ -86,7 +91,7 @@ namespace Rts.Game.View
                 }
             }
             else if (@event is InputEventMouseMotion motion && dragging
-                && TryGroundUnderMouse(motion.Position, out Vector3 current))
+                && TryPlaneUnderMouse(motion.Position, dragAnchor.Y, out Vector3 current))
             {
                 // Posuň kameru tak, aby se uchopený bod vrátil pod myš.
                 Vector3 delta = dragAnchor - current;
@@ -120,7 +125,7 @@ namespace Rts.Game.View
             SetFocus(Focus + (direction * CameraMath.PanSpeed(height, settings) * dt));
         }
 
-        /// <summary>Průsečík paprsku z kamery přes bod obrazovky se zemí.</summary>
+        /// <summary>Průsečík paprsku z kamery přes bod obrazovky s terénem nebo hladinou (včetně výšky).</summary>
         public bool TryGroundUnderMouse(Vector2 screenPosition, out Vector3 point)
         {
             point = Vector3.Zero;
@@ -131,13 +136,26 @@ namespace Rts.Game.View
 
             Vector3 origin = camera.ProjectRayOrigin(screenPosition);
             Vector3 normal = camera.ProjectRayNormal(screenPosition);
-            if (!CameraMath.IntersectGround(origin.X, origin.Y, origin.Z, normal.X, normal.Y, normal.Z, out float x, out float z))
+            if (!heights.TryRaycast(origin.X, origin.Y, origin.Z, normal.X, normal.Y, normal.Z, out float x, out float y, out float z))
             {
                 return false;
             }
 
-            point = new Vector3(x, 0, z);
+            point = new Vector3(x, y, z);
             return true;
+        }
+
+        /// <summary>
+        /// Průsečík s vodorovnou rovinou ve výšce uchopeného bodu – pro tažení kamery.
+        /// S terénem by bod pod myší při přejezdu hrany útesu skočil a kamera by sebou škubla.
+        /// </summary>
+        private bool TryPlaneUnderMouse(Vector2 screenPosition, float planeY, out Vector3 point)
+        {
+            Vector3 origin = camera.ProjectRayOrigin(screenPosition);
+            Vector3 normal = camera.ProjectRayNormal(screenPosition);
+            bool hit = CameraMath.IntersectGround(origin.X, origin.Y, origin.Z, normal.X, normal.Y, normal.Z, out float x, out float z, planeY);
+            point = new Vector3(x, planeY, z);
+            return hit;
         }
 
         /// <summary>Poloha a natočení kamery z bodu pohledu, výšky a sklonu.</summary>
@@ -149,7 +167,9 @@ namespace Rts.Game.View
             }
 
             float back = CameraMath.BackOffset(height, settings.PitchDegrees);
-            camera.Position = new Vector3(Focus.X, height, Focus.Y + back);
+            float z = Focus.Y + back;
+            float y = CameraMath.CameraY(height, heights.HillAt(Focus.X, Focus.Y), heights.SurfaceAt(Focus.X, z), TerrainClearance);
+            camera.Position = new Vector3(Focus.X, y, z);
 
             // Sklon dolů kolem osy X; bez otáčení kolem svislé osy (díváme se na sever, −Z).
             camera.RotationDegrees = new Vector3(-settings.PitchDegrees, 0, 0);

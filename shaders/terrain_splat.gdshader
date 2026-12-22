@@ -19,7 +19,7 @@
 // dno pod vodou ztmavené (vodu samotnou kreslí water.gdshader), a mlhu války.
 // =====================================================================
 shader_type spatial;
-render_mode cull_back, diffuse_lambert, specular_disabled;
+render_mode cull_back, diffuse_lambert, specular_disabled, skip_vertex_transform;
 
 // Číslo povrchu na dlaždici (R8). Čte se přesně po pixelech (texelFetch) – čísla
 // se NESMÍ filtrovat (průměr povrchu 1 a 3 není povrch 2).
@@ -44,11 +44,40 @@ uniform float texture_tiles = 4.0;
 // Ostrost přechodu mezi povrchy: 1 = plynulý přes celou dlaždici, víc = užší pruh.
 uniform float blend_sharpness = 1.6;
 
+// Výška terénu (R32F, úkol 6.5a): bod na každou ½ dlaždice, jen vzhled.
+uniform sampler2D height_map : filter_nearest, repeat_disable;
+
+// Výška hladiny – kam až sahá mokrý břeh.
+uniform float water_level = -0.15;
+
 varying vec3 world_pos;
+
+float height_at(ivec2 point) {
+	return texelFetch(height_map, clamp(point, ivec2(0), textureSize(height_map, 0) - ivec2(1)), 0).r;
+}
 
 void vertex() {
 	// Souřadnice ve světě: 1 jednotka = 1 dlaždice, x = sloupec, z = řádek mapy.
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+
+	// Kus na kraji mapy může přesahovat: vrcholy za okrajem srovnat na okraj.
+	vec2 inside = min(world_pos.xz, map_size);
+	world_pos.xz = inside;
+
+	ivec2 point = ivec2(round(inside * 2.0));
+	world_pos.y = height_at(point);
+
+	// Normála z rozdílu výšek sousedů (vzdálených 2 × ½ dlaždice) – z ní vzniká stínování svahů.
+	NORMAL = normalize(vec3(
+		height_at(point - ivec2(1, 0)) - height_at(point + ivec2(1, 0)),
+		1.0,
+		height_at(point - ivec2(0, 1)) - height_at(point + ivec2(0, 1))));
+
+	// Převod do prostoru kamery až ze SVĚTOVÉ polohy (skip_vertex_transform): společný
+	// vrchol dvou kusů tak vyjde na bit stejně. Přes matici každého kusu by se lišil
+	// zaokrouhlením a mezi kusy by problikávaly tečky pozadí.
+	VERTEX = (VIEW_MATRIX * vec4(world_pos, 1.0)).xyz;
+	NORMAL = normalize((VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 // Číslo povrchu dlaždice (oříznuté na mapu).
@@ -84,7 +113,7 @@ void fragment() {
 	color = mix(color, color * mix(0.30, 0.45, hatch), look.g);
 
 	// Dno pod vodou: tmavší a do modra (voda nad ním je průhledná).
-	float under_water = smoothstep(0.15, 0.6, look.r);
+	float under_water = step(0.01, look.r) * smoothstep(0.0, 0.4, water_level - world_pos.y);
 	color = mix(color, color * vec3(0.55, 0.65, 0.75), under_water);
 
 	// Mlha války.

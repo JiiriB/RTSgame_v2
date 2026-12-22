@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Rts.Sim.Data;
 using Rts.Sim.GameWorld;
@@ -26,20 +27,23 @@ namespace Rts.Tools.MapGenerator
             GameData data = GameDataLoader.Load(dataDirectory);
             SurfaceCatalog surfaces = SurfaceCatalog.Load(dataDirectory);
 
+            int maxSlopePercent = TerrainLookData.Load(dataDirectory).MaxSlopePercent;
             int warnings = 0;
             warnings += Generate(
                 TwoPlayerMap.Build(data),
                 Path.Combine(mapsDirectory, "test_2p_256" + MapLoader.MapExtension),
                 "Brody (test, 2 hráči)",
                 data,
-                surfaces);
+                surfaces,
+                maxSlopePercent);
 
             warnings += Generate(
                 EightPlayerMap.Build(data),
                 Path.Combine(mapsDirectory, "test_8p_512" + MapLoader.MapExtension),
                 "Kruh (test, 8 hráčů)",
                 data,
-                surfaces);
+                surfaces,
+                maxSlopePercent);
 
             // Testovací mapy musí splňovat pravidla mapy (CLAUDE.md, pravidlo C) –
             // varování u nich je chyba generátoru.
@@ -48,7 +52,7 @@ namespace Rts.Tools.MapGenerator
 
         /// <summary>Zapíše mapu, načte ji zpět a vypíše souhrn i varování.</summary>
         /// <returns>Počet varování validace.</returns>
-        private static int Generate(MapCanvas canvas, string path, string name, GameData data, SurfaceCatalog surfaces)
+        private static int Generate(MapCanvas canvas, string path, string name, GameData data, SurfaceCatalog surfaces, int maxSlopePercent)
         {
             canvas.Write(path, name, new[]
             {
@@ -59,6 +63,8 @@ namespace Rts.Tools.MapGenerator
             // Kontrola: načíst zpět herní i grafickou vrstvu.
             Map map = MapLoader.Load(path, data);
             MapSurfaceLoader.Load(path, surfaces);
+            var warnings = new List<MapWarning>(map.Warnings);
+            warnings.AddRange(MapSlopeCheck.Check(map, MapHeightLoader.Load(path), maxSlopePercent));
 
             Console.WriteLine(Path.GetFileName(path) + ": " + map.Width + "×" + map.Height + ", hráčů " + map.PlayerCount
                 + ", ložisek " + map.Deposits.Count);
@@ -70,12 +76,12 @@ namespace Rts.Tools.MapGenerator
                 }
             }
 
-            foreach (MapWarning warning in map.Warnings)
+            foreach (MapWarning warning in warnings)
             {
                 Console.WriteLine("  VAROVÁNÍ: " + warning.Message);
             }
 
-            return map.Warnings.Count;
+            return warnings.Count;
         }
 
         private static string FindRoot()

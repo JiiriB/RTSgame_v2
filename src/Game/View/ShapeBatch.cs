@@ -66,7 +66,16 @@ namespace Rts.Game.View
         /// Přidá kvádr / válec / kouli… natažený na rozměr <paramref name="size"/>
         /// se středem v <paramref name="center"/>.
         /// </summary>
-        public void Add(Vector3 center, Vector3 size, RgbColor color)
+        /// <param name="center">Střed.</param>
+        /// <param name="size">Rozměr.</param>
+        /// <param name="color">Barva.</param>
+        /// <param name="slopeX">O kolik se plocha zvedá na jednotku ve směru X (kroužek na svahu).</param>
+        /// <param name="slopeZ">Totéž ve směru Z.</param>
+        /// <remarks>
+        /// Sklon je ZKOSENÍ (shear), ne otočení: y' = y + slopeX·x + slopeZ·z. Půdorys tvaru
+        /// se nezmění, takže kroužek dál přesně odpovídá koliznímu kruhu ve 2D.
+        /// </remarks>
+        public void Add(Vector3 center, Vector3 size, RgbColor color, float slopeX = 0, float slopeZ = 0)
         {
             if (count == capacity)
             {
@@ -80,9 +89,9 @@ namespace Rts.Game.View
             buffer[i + 1] = 0;
             buffer[i + 2] = 0;
             buffer[i + 3] = center.X;
-            buffer[i + 4] = 0;
+            buffer[i + 4] = slopeX * size.X;
             buffer[i + 5] = size.Y;
-            buffer[i + 6] = 0;
+            buffer[i + 6] = slopeZ * size.Z;
             buffer[i + 7] = center.Y;
             buffer[i + 8] = 0;
             buffer[i + 9] = 0;

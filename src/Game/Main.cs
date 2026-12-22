@@ -27,7 +27,7 @@ namespace Rts.Game
 	/// <para>
 	/// Parametry z příkazové řádky (za <c>--</c>), pro ladění a snímky obrazovky:
 	/// <c>--map=soubor.map</c>, <c>--ticks=N</c> (přetočit N kroků), <c>--zoom=výška</c>, <c>--fog=T</c>
-	/// (tým, −1 = bez mlhy), <c>--debug</c> (panel a všechny ladicí čáry),
+	/// (tým, −1 = bez mlhy), <c>--focus=x,z</c> (bod pohledu kamery), <c>--debug</c> (panel a všechny ladicí čáry),
 	/// <c>--screenshot=cesta.png</c> (uložit snímek a skončit), <c>--frames=N</c>,
 	/// <c>--select=unit|units|building</c> (ladicí výběr pro snímek HUD),
 	/// <c>--data=složka</c> (jiná herní data, např. s testovací schopností),
@@ -80,6 +80,7 @@ namespace Rts.Game
 			int? fogTeam = null;
 			bool debug = false;
 			float? zoom = null;
+			Vector2? focus = null;
 			foreach (string arg in OS.GetCmdlineUserArgs())
 			{
 				string value = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : string.Empty;
@@ -102,6 +103,11 @@ namespace Rts.Game
 				else if (arg.StartsWith("--data=", StringComparison.Ordinal))
 				{
 					dataDirectory = value;
+				}
+				else if (arg.StartsWith("--focus=", StringComparison.Ordinal))
+				{
+					string[] parts = value.Split(',');
+					focus = new Vector2(float.Parse(parts[0], CultureInfo.InvariantCulture), float.Parse(parts[1], CultureInfo.InvariantCulture));
 				}
 				else if (arg == "--hud-check")
 				{
@@ -137,6 +143,11 @@ namespace Rts.Game
 				return;
 			}
 
+			foreach (MapWarning warning in session.MapWarnings)
+			{
+				GD.PushWarning("Mapa " + mapFile + ": " + warning.Message);
+			}
+
 			for (int i = 0; i < fastForward; i++)
 			{
 				session.RunTick();
@@ -154,6 +165,11 @@ namespace Rts.Game
 			}
 
 			BuildScene(session, cameraSettings);
+			if (focus.HasValue)
+			{
+				rtsCamera.SetFocus(focus.Value);
+			}
+
 			if (debug)
 			{
 				debugPanel.ShowAll();
@@ -208,11 +224,11 @@ namespace Rts.Game
 
 			terrain = new TerrainView { Name = "Terrain" };
 			AddChild(terrain);
-			terrain.Build(game.Map, game.Surfaces);
+			terrain.Build(game.Map, game.Surfaces, game.Heights);
 
 			entities = new EntityView { Name = "Entities" };
 			AddChild(entities);
-			entities.Build(game.Data.Movement);
+			entities.Build(game.Heights);
 
 			// Bod shromáždění vybrané budovy (6.4).
 			rally = new RallyView { Name = "Rally" };
@@ -224,7 +240,7 @@ namespace Rts.Game
 			TileCoord start = game.Map.StartPositions[game.Viewer.LocalPlayerId];
 			rtsCamera = new RtsCamera { Name = "Camera" };
 			AddChild(rtsCamera);
-			rtsCamera.Setup(cameraSettings, game.Map.Width, game.Map.Height, new Vector2(start.X + 0.5f, start.Y + 0.5f));
+			rtsCamera.Setup(cameraSettings, game.Map.Width, game.Map.Height, game.Heights, new Vector2(start.X + 0.5f, start.Y + 0.5f));
 
 			feedback = new InputFeedback { Name = "InputFeedback" };
 			AddChild(feedback);

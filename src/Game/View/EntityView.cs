@@ -26,9 +26,6 @@ namespace Rts.Game.View
         /// <summary>Výška těla jednotky jako násobek jejího průměru.</summary>
         private const float UnitHeightPerDiameter = 1.7f;
 
-        /// <summary>Výška letu letců nad zemí (jen vizuálně, dostřel se měří ve 2D).</summary>
-        private const float FlyHeight = 3f;
-
         /// <summary>Průměr kroužku hráče jako násobek průměru jednotky.</summary>
         private const float RingScale = 1.35f;
 
@@ -81,7 +78,7 @@ namespace Rts.Game.View
         private ShapeBatch rings = null!;
         private ShapeBatch plates = null!;
         private ShapeBatch highlights = null!;
-        private bool[] flying = System.Array.Empty<bool>();
+        private TerrainHeights heights = null!;
 
         /// <summary>Barva zvýraznění vybraných vlastních objektů.</summary>
         private static readonly RgbColor OwnSelectionColor = new RgbColor(0.35f, 1f, 0.35f);
@@ -108,8 +105,9 @@ namespace Rts.Game.View
         public IReadOnlyList<StaticObjectInfo> ShownStatic => shownStatic;
 
         /// <summary>Vytvoří dávky pro všechny zástupné tvary (Volá se jednou).</summary>
-        public void Build(MovementRules movement)
+        public void Build(TerrainHeights terrainHeights)
         {
+            heights = terrainHeights;
             // Barvy z dat jsou v sRGB („#RRGGBB“ jak je vidí člověk), shader počítá lineárně –
             // VertexColorIsSrgb je převede. Bez toho by byly všechny barvy vybledlé.
             var material = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.8f };
@@ -122,13 +120,6 @@ namespace Rts.Game.View
             rings = AddBatch(CreateMesh("cylinder"), material);
             plates = AddBatch(CreateMesh("box"), material);
             highlights = AddBatch(CreateMesh("cylinder"), material);
-
-            // Letec = způsob pohybu bez hledání cesty (stejné pravidlo jako v souboji, úkol 5.1).
-            flying = new bool[movement.MovementTypes.Count];
-            for (int i = 0; i < flying.Length; i++)
-            {
-                flying[i] = !movement.MovementTypes[i].UsesPathfinding;
-            }
         }
 
         /// <summary>Nakreslí jednotky v interpolované poloze a zvýraznění výběru (každý snímek).</summary>
@@ -155,17 +146,21 @@ namespace Rts.Game.View
                 VisualDef? visual = entity.UnitType?.Visual;
                 float diameter = 2f * PositionInterpolator.ToFloat(entity.CollisionRadius);
                 float bodyHeight = diameter * UnitHeightPerDiameter;
-                float ground = entity.MovementIndex < flying.Length && flying[entity.MovementIndex] ? FlyHeight : 0f;
+                float ground = heights.UnitBase(entity.MovementIndex, x, z);
                 ShapeBatch body = Batch(unitShapes, visual?.Shape, "capsule");
                 body.Add(new Vector3(x, ground + (bodyHeight / 2f), z), new Vector3(diameter, bodyHeight, diameter), RgbColor.FromHex(visual?.Color, DefaultColor));
 
                 float ring = diameter * RingScale;
-                rings.Add(new Vector3(x, PlateThickness / 2f, z), new Vector3(ring, PlateThickness, ring), PlayerPalette.Get(entity.OwnerId));
+
+                // Kroužky leží na povrchu (u letce pod ním) a naklánějí se podle svahu.
+                float plateY = heights.ModeOf(entity.MovementIndex) == UnitGroundMode.Fly ? heights.SurfaceAt(x, z) : ground;
+                (float slopeX, float slopeZ) = heights.SlopeAt(x, z);
+                rings.Add(new Vector3(x, plateY + (PlateThickness / 2f), z), new Vector3(ring, PlateThickness, ring), PlayerPalette.Get(entity.OwnerId), slopeX, slopeZ);
                 if (selection.Contains(entity.Id))
                 {
                     float selected = diameter * SelectionRingScale;
                     RgbColor color = selection.Kind == SelectionKind.OwnUnits ? OwnSelectionColor : ForeignSelectionColor;
-                    highlights.Add(new Vector3(x, SelectionRingThickness / 2f, z), new Vector3(selected, SelectionRingThickness, selected), color);
+                    highlights.Add(new Vector3(x, plateY + (SelectionRingThickness / 2f), z), new Vector3(selected, SelectionRingThickness, selected), color, slopeX, slopeZ);
                 }
 
                 drawn++;
@@ -240,10 +235,15 @@ namespace Rts.Game.View
                 if (info.Id == selection.Single)
                 {
                     RgbColor color = selection.Kind == SelectionKind.OwnBuilding ? OwnSelectionColor : ForeignSelectionColor;
+                    float hx = info.Origin.X + (info.Width / 2f);
+                    float hz = info.Origin.Y + (info.Height / 2f);
+                    (float slopeX, float slopeZ) = heights.SlopeAt(hx, hz);
                     highlights.Add(
-                        new Vector3(info.Origin.X + (info.Width / 2f), SelectionRingThickness / 2f, info.Origin.Y + (info.Height / 2f)),
+                        new Vector3(hx, heights.Footprint(info.Origin.X, info.Origin.Y, info.Width, info.Height).Average + (SelectionRingThickness / 2f), hz),
                         new Vector3(info.Width + (2 * SelectionPlateMargin), SelectionRingThickness, info.Height + (2 * SelectionPlateMargin)),
-                        color);
+                        color,
+                        slopeX,
+                        slopeZ);
                     return;
                 }
             }
@@ -273,9 +273,14 @@ namespace Rts.Game.View
 
             float cx = info.Origin.X + (w / 2f);
             float cz = info.Origin.Y + (d / 2f);
-            plates.Add(new Vector3(cx, PlateThickness / 2f, cz), new Vector3(w, PlateThickness, d), PlayerPalette.Get(info.OwnerId).Scale(light));
+
+
+            // Stojí na průměrné výšce plochy; podstava i stěny sahají k nejnižšímu bodu svahu.
+            (float ground, float lowest) = heights.Footprint(info.Origin.X, info.Origin.Y, info.Width, info.Height);
+            float plate = ground - lowest + PlateThickness;
+            plates.Add(new Vector3(cx, lowest + (plate / 2f), cz), new Vector3(w, plate, d), PlayerPalette.Get(info.OwnerId).Scale(light));
             Batch(staticShapes, info.Visual.Shape, "box").Add(
-                new Vector3(cx, PlateThickness + (bodyHeight / 2f), cz),
+                new Vector3(cx, ground + PlateThickness + (bodyHeight / 2f), cz),
                 new Vector3(w - (2 * BuildingInset), bodyHeight, d - (2 * BuildingInset)),
                 color.Scale(light));
         }
@@ -306,7 +311,16 @@ namespace Rts.Game.View
             Vector3 size = small
                 ? new Vector3(footprint, bodyHeight, footprint)
                 : new Vector3(w - (2 * LargeDepositInset), bodyHeight, d - (2 * LargeDepositInset));
-            Batch(staticShapes, shape, "box").Add(new Vector3(cx, bodyHeight / 2f, cz), size, color.Scale(light));
+
+            // Co by celé zmizelo pod vodou (ryby v hluboké vodě), plave na hladině.
+            float ground = small ? heights.HeightAt(cx, cz) : heights.Footprint(info.Origin.X, info.Origin.Y, info.Width, info.Height).Average;
+            float surface = heights.SurfaceAt(cx, cz);
+            if (ground + bodyHeight <= surface)
+            {
+                ground = surface - (bodyHeight / 2f);
+            }
+
+            Batch(staticShapes, shape, "box").Add(new Vector3(cx, ground + (bodyHeight / 2f), cz), size, color.Scale(light));
         }
 
         private ShapeBatch AddBatch(Mesh mesh, Material material)

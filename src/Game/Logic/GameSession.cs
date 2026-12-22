@@ -62,6 +62,14 @@ namespace Rts.Game.Logic
             Map = MapLoader.Load(mapPath, Data);
             Surfaces = SurfaceLayer(dataDirectory, mapPath);
 
+            // Výška je jen vzhled: do simulace se nepředává (test HeightDoesNotChangeHash).
+            TerrainLookData looks = TerrainLookData.Load(dataDirectory);
+            MapHeightLayer hills = MapHeightLoader.Load(mapPath);
+            Heights = new TerrainHeights(Map, hills, looks);
+            var warnings = new List<MapWarning>(Map.Warnings);
+            warnings.AddRange(MapSlopeCheck.Check(Map, hills, looks.MaxSlopePercent));
+            MapWarnings = warnings;
+
             int players = Map.PlayerCount;
             Simulation = new Simulation(seed, Map, Data, DemoScenario.CreateSettings(Data, players));
             scenario.Setup(World, Data, players, localPlayerId);
@@ -79,6 +87,12 @@ namespace Rts.Game.Logic
 
         /// <summary>Grafická vrstva mapy (povrchy) – jen pro prezentaci.</summary>
         public MapSurfaceLayer Surfaces { get; }
+
+        /// <summary>Výška terénu – jen pro prezentaci.</summary>
+        public TerrainHeights Heights { get; }
+
+        /// <summary>Varování herní i grafické vrstvy mapy (hra běží, autor mapy je má opravit).</summary>
+        public IReadOnlyList<MapWarning> MapWarnings { get; }
 
         /// <summary>Simulace zápasu.</summary>
         public Simulation Simulation { get; }

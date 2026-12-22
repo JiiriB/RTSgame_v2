@@ -46,6 +46,7 @@ namespace Rts.Game.View
         private readonly ImmediateMesh mesh = new ImmediateMesh();
         private readonly List<(Vector3 Point, Color Color)> vertices = new List<(Vector3, Color)>();
         private StandardMaterial3D material = null!;
+        private TerrainHeights heights = null!;
 
         /// <summary>Kreslit cesty jednotek.</summary>
         public bool ShowPaths { get; set; }
@@ -85,6 +86,7 @@ namespace Rts.Game.View
             }
 
             vertices.Clear();
+            heights = session.Heights;
             World world = session.World;
             var center = new TileCoord((int)focus.X, (int)focus.Y);
 
@@ -129,7 +131,7 @@ namespace Rts.Game.View
                     continue;
                 }
 
-                var from = new Vector3(x, LineHeight, z);
+                Vector3 from = OnTerrain(x, z);
                 if (ShowPaths && entity.HasMoveTarget)
                 {
                     // Cesta A* (seznam dlaždic) od aktuálního bodu; jednotky na flow fieldu cestu
@@ -193,12 +195,18 @@ namespace Rts.Game.View
             int maxY = System.Math.Min(map.Height, center.Y + WindowRadiusTiles);
             for (int x = minX; x <= maxX; x += cell)
             {
-                AddLine(new Vector3(x, LineHeight, minY), new Vector3(x, LineHeight, maxY), GridColor);
+                for (int y = minY; y < maxY; y += cell)
+                {
+                    AddLine(OnTerrain(x, y), OnTerrain(x, System.Math.Min(y + cell, maxY)), GridColor);
+                }
             }
 
             for (int y = minY; y <= maxY; y += cell)
             {
-                AddLine(new Vector3(minX, LineHeight, y), new Vector3(maxX, LineHeight, y), GridColor);
+                for (int x = minX; x < maxX; x += cell)
+                {
+                    AddLine(OnTerrain(x, y), OnTerrain(System.Math.Min(x + cell, maxX), y), GridColor);
+                }
             }
         }
 
@@ -208,9 +216,11 @@ namespace Rts.Game.View
             vertices.Add((b, color));
         }
 
-        private static Vector3 TileCenter(TileCoord tile) => new Vector3(tile.X + 0.5f, LineHeight, tile.Y + 0.5f);
+        /// <summary>Bod těsně nad viditelným povrchem.</summary>
+        private Vector3 OnTerrain(float x, float z) => new Vector3(x, heights.SurfaceAt(x, z) + LineHeight, z);
 
-        private static Vector3 ToVector(FixVec2 point)
-            => new Vector3(PositionInterpolator.ToFloat(point.X), LineHeight, PositionInterpolator.ToFloat(point.Y));
+        private Vector3 TileCenter(TileCoord tile) => OnTerrain(tile.X + 0.5f, tile.Y + 0.5f);
+
+        private Vector3 ToVector(FixVec2 point) => OnTerrain(PositionInterpolator.ToFloat(point.X), PositionInterpolator.ToFloat(point.Y));
     }
 }

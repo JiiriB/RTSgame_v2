@@ -349,7 +349,7 @@ namespace Rts.Game.View
             option.EmitSignal(OptionButton.SignalName.ItemSelected, index);
         }
 
-        private Vector2 ToScreen(float x, float z) => Hud.Camera.Camera.UnprojectPosition(new Vector3(x, 0, z));
+        private Vector2 ToScreen(float x, float z) => Hud.Camera.Camera.UnprojectPosition(new Vector3(x, Hud.Session.Heights.SurfaceAt(x, z), z));
 
         /// <summary>Volné místo pro stavbu, které je vidět mezi částmi HUD.</summary>
         private TileCoord? FindSpot(GameSession session, BuildingDef type, Building home)

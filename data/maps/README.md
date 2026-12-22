@@ -23,6 +23,7 @@ rozbitá mapa skončí chybou.
 ```
 # komentář (jen mimo mřížky)
 [map]
+version = 2          # nepovinné; chybí = 1 (starší mapa bez výšky)
 name = Brody
 width = 256          # 128 až 1024, nemusí se rovnat height
 height = 256
@@ -42,6 +43,9 @@ gold_mine_small 90 44 450   ← nepovinná 4. hodnota přepíše zásobu typu
 [terrain]
 ................##~~WW~~...    ← height řádků po width znacích
 
+[visual.height]                ← nepovinné; výšky ROHŮ dlaždic v cm
+0*60 2 5 9 14 9 5 2 0*190      ← height + 1 řádků po width + 1 hodnotách
+
 [visual.surface]
 gggggggggggggggrrsssmmss...    ← stejné rozměry
 ```
@@ -56,6 +60,10 @@ gggggggggggggggrrsssmmss...    ← stejné rozměry
   Znaky povrchů jsou v `data/surfaces.json`:
   `g` tráva, `s` poušť, `d` hlína, `n` sníh, `r` kamení, `m` bahno.
   Další grafické sekce (např. `[visual.decorations]`) jde přidat bez změny simulace.
+- **Výška** (`[visual.height]`, jen vzhled): celá čísla v cm oddělená mezerou,
+  `hodnota*počet` = opakování. Voda a skály se sem NEKRESLÍ – dno a útesy dopočítá
+  prezentace podle `[terrain]` a `data/terrain_looks.json`. Svah průchozí dlaždice nad
+  `max_slope_percent` (u vody výška rohu nad 0) ohlásí varování.
 - **Ložiska:** typ (`data/deposits.json`) určuje surovinu, velikost
   v dlaždicích (strom, keř, krystal, malé doly 1×1; velké doly a lomy 3×3),
   výchozí zásobu (mapa ji smí přepsat 4. hodnotou), povolený terén

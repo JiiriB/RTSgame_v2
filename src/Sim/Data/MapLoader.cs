@@ -45,8 +45,17 @@ namespace Rts.Sim.Data
         /// </summary>
         public const int MaxReportedGridErrors = MapTextReader.MaxGridErrors;
 
+        /// <summary>
+        /// Verze formátu souboru mapy. 1 = bez klíče <c>version</c> (starší mapy, čtou se
+        /// beze změny); 2 = nepovinná výšková mřížka <c>[visual.height]</c> (úkol 6.5a).
+        /// </summary>
+        public const int FormatVersion = 2;
+
+        /// <summary>Nepovinný klíč verze formátu v sekci [map].</summary>
+        public const string VersionKey = "version";
+
         /// <summary>Klíče povolené v sekci [map].</summary>
-        private static readonly string[] HeaderKeys = { "name", "width", "height", "players" };
+        private static readonly string[] HeaderKeys = { VersionKey, "name", "width", "height", "players" };
 
         /// <summary>Sekce, které herní vrstva zná (ostatní mimo <c>visual.*</c> jsou chyba – překlep).</summary>
         private static readonly string[] GameSections = { HeaderSection, StartsSection, DepositsSection, TerrainSection };
@@ -164,6 +173,12 @@ namespace Rts.Sim.Data
                         errors.Add(MapTextReader.Location(source, line.Key), "[map]: neznámý klíč \"" + key + "\" (povoleno: " + string.Join(", ", HeaderKeys) + ").");
                     }
                 }
+            }
+
+            if (values.TryGetValue(VersionKey, out KeyValuePair<int, string> version)
+                && (!MapTextReader.TryParseInt(version.Value, out int formatVersion) || formatVersion < 1 || formatVersion > FormatVersion))
+            {
+                errors.Add(MapTextReader.Location(source, version.Key), "[map]: nepodporovaná verze formátu \"" + version.Value + "\" (hra umí 1 až " + FormatVersion + ").");
             }
 
             name = values.TryGetValue("name", out KeyValuePair<int, string> nameEntry) ? nameEntry.Value : string.Empty;

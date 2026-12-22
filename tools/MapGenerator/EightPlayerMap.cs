@@ -84,6 +84,14 @@ namespace Rts.Tools.MapGenerator
             ("iron_mine_small", -3, -3),
         };
 
+        /// <summary>Kopce každého hráče: úhel od směru startu (rad), poloměr, velikost (dlaždice) a výška (m).</summary>
+        private static readonly (double Angle, double Radius, double Size, double Height)[] Hills =
+        {
+            (0.13, 178, 15, 2.5),
+            (-0.18, 172, 18, 3.5),
+            (0.02, 152, 16, 3),
+        };
+
         /// <summary>Vygeneruje mapu na plátno.</summary>
         /// <param name="data">Herní data (typy ložisek).</param>
         public static MapCanvas Build(GameData data)
@@ -169,6 +177,12 @@ namespace Rts.Tools.MapGenerator
                 // Perly v příkopu (mělká voda).
                 AddNearest(canvas, data, "pearls", Polar(angle - 0.05, MoatMiddleRadius), (x, y) => canvas.Get(x, y) == MapCanvas.Shallow);
                 AddNearest(canvas, data, "pearls", Polar(angle + 0.05, MoatMiddleRadius), (x, y) => canvas.Get(x, y) == MapCanvas.Shallow);
+
+                // Mírné kopce (jen vzhled) vedle základny a na cestě ke středu.
+                foreach ((double hillAngle, double hillRadius, double size, double height) in Hills)
+                {
+                    canvas.AddHill(Center + (hillRadius * Math.Cos(angle + hillAngle)), Center + (hillRadius * Math.Sin(angle + hillAngle)), size, height);
+                }
 
                 // Ryby: hluboká voda na okraji jezera (soused mělčina) a rybníka (soused souš).
                 AddNearest(canvas, data, "fish", Polar(angle, LakeDeepRadius - 1), IsReachableDeepWater(canvas));

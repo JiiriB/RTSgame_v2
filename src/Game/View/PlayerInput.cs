@@ -353,7 +353,7 @@ namespace Rts.Game.View
             IssuedOrder order = OrderResolver.Resolve(Session.World, Player, Session.CommandTick, Selection, target, ground);
             Vector3 markerPosition = target.Kind == PickKind.None
                 ? marker
-                : new Vector3(PositionInterpolator.ToFloat(order.Marker.X), 0, PositionInterpolator.ToFloat(order.Marker.Y));
+                : OnSurface(order.Marker);
             Issue(order, markerPosition);
         }
 
@@ -375,7 +375,7 @@ namespace Rts.Game.View
             // DETERMINISMUS: float se na Fix převádí jen tady, u hráče, který klikl.
             FixVec2 ground = FixConvert.GroundPoint(point.X, point.Y, Session.Map);
             IssuedOrder order = OrderResolver.Resolve(Session.World, Player, Session.CommandTick, Selection, PickTarget.None, ground);
-            Issue(order, new Vector3(PositionInterpolator.ToFloat(ground.X), 0, PositionInterpolator.ToFloat(ground.Y)));
+            Issue(order, OnSurface(ground));
         }
 
         /// <summary>Čeká levé tlačítko na cíl útoku za pohybu?</summary>
@@ -390,7 +390,7 @@ namespace Rts.Game.View
         {
             // DETERMINISMUS: float se na Fix převádí jen tady, u hráče, který klikl.
             FixVec2 ground = FixConvert.GroundPoint(point.X, point.Y, Session.Map);
-            IssueAttackMove(ground, new Vector3(PositionInterpolator.ToFloat(ground.X), 0, PositionInterpolator.ToFloat(ground.Y)));
+            IssueAttackMove(ground, OnSurface(ground));
             SetMode(InputMode.Normal);
         }
 
@@ -486,7 +486,7 @@ namespace Rts.Game.View
                 return;
             }
 
-            Issue(order, new Vector3(PositionInterpolator.ToFloat(order.Marker.X), 0, PositionInterpolator.ToFloat(order.Marker.Y)));
+            Issue(order, OnSurface(order.Marker));
             SetMode(InputMode.Normal);
         }
 
@@ -513,7 +513,7 @@ namespace Rts.Game.View
                 return;
             }
 
-            Issue(order, new Vector3(PositionInterpolator.ToFloat(order.Marker.X), 0, PositionInterpolator.ToFloat(order.Marker.Y)));
+            Issue(order, OnSurface(order.Marker));
             SetMode(InputMode.Normal);
         }
 
@@ -618,7 +618,7 @@ namespace Rts.Game.View
             }
 
             ground = FixConvert.GroundPoint(marker.X, marker.Z, Session.Map);
-            marker = new Vector3(PositionInterpolator.ToFloat(ground.X), 0, PositionInterpolator.ToFloat(ground.Y));
+            marker = OnSurface(ground);
             return true;
         }
 
@@ -640,7 +640,7 @@ namespace Rts.Game.View
                     continue;
                 }
 
-                var center = new Vector3(x, UnitPickHeight, z);
+                var center = new Vector3(x, Session.Heights.UnitBase(entity.MovementIndex, x, z) + UnitPickHeight, z);
                 if (camera.IsPositionBehind(center))
                 {
                     continue;
@@ -664,6 +664,14 @@ namespace Rts.Game.View
                     Mathf.Max(pixels, MinUnitRadiusPixels),
                     camera.GlobalPosition.DistanceTo(center)));
             }
+        }
+
+        /// <summary>Bod mapy na viditelném povrchu (terén nebo hladina) – místo pro značku rozkazu.</summary>
+        private Vector3 OnSurface(FixVec2 point)
+        {
+            float x = PositionInterpolator.ToFloat(point.X);
+            float z = PositionInterpolator.ToFloat(point.Y);
+            return new Vector3(x, Session.Heights.SurfaceAt(x, z), z);
         }
 
         private void Issue(IssuedOrder order, Vector3 marker)
@@ -704,7 +712,7 @@ namespace Rts.Game.View
 
             TileCoord origin = BuildTool.OriginUnderCursor(point.X, point.Z, buildType.Width, buildType.Height);
             OrderResolver.Build(Session.World, Player, Session.CommandTick, Selection, buildType, origin, out BuildProblem problem);
-            Feedback.ShowGhost(origin.X, origin.Y, buildType.Width, buildType.Height, problem == BuildProblem.None);
+            Feedback.ShowGhost(origin.X, origin.Y, buildType.Width, buildType.Height, problem == BuildProblem.None, Session.Heights.Footprint(origin.X, origin.Y, buildType.Width, buildType.Height).Average);
         }
 
         private void UpdateHint()

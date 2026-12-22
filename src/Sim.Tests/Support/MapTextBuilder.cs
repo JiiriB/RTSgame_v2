@@ -36,6 +36,9 @@ namespace Rts.Sim.Tests.Support
         /// <summary>Znak povrchu pro dlaždici (x, y), nebo null = sekce [visual.surface] chybí.</summary>
         public Func<int, int, char>? Surface { get; set; } = (x, y) => 'g';
 
+        /// <summary>Výška ROHU (x, y) v cm, nebo null = sekce [visual.height] chybí (starší mapa).</summary>
+        public Func<int, int, int>? CornerHeight { get; set; }
+
         /// <summary>Řádky sekce [starts] („hráč x y“); počet = počet hráčů.</summary>
         public List<string> Starts { get; } = new List<string> { "0 1 1" };
 
@@ -66,6 +69,18 @@ namespace Rts.Sim.Tests.Support
 
             text.Append("\n[terrain]\n");
             AppendGrid(text, Terrain);
+
+            if (CornerHeight != null)
+            {
+                text.Append("\n[visual.height]\n");
+                for (int y = 0; y <= Height; y++)
+                {
+                    for (int x = 0; x <= Width; x++)
+                    {
+                        text.Append(CornerHeight(x, y)).Append(x < Width ? ' ' : '\n');
+                    }
+                }
+            }
 
             if (Surface != null)
             {

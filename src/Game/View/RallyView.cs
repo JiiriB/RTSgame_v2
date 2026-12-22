@@ -83,6 +83,7 @@ namespace Rts.Game.View
             }
 
             var from = new Vector3(building.Origin.X + (building.Width / 2f), 0, building.Origin.Y + (building.Height / 2f));
+            TerrainHeights heights = session.Heights;
             float length = from.DistanceTo(point);
             float spacing = Mathf.Max(DotSpacing, length / MaxDots);
             for (float at = spacing; at < length; at += spacing)
@@ -92,14 +93,16 @@ namespace Rts.Game.View
                     && dot.Z > building.Origin.Y && dot.Z < building.Origin.Y + building.Height;
                 if (!underBuilding)
                 {
-                    dots.Add(dot + new Vector3(0, GroundHeight, 0), new Vector3(DotSize, 0.03f, DotSize), color);
+                    dots.Add(dot + new Vector3(0, heights.SurfaceAt(dot.X, dot.Z) + GroundHeight, 0), new Vector3(DotSize, 0.03f, DotSize), color);
                 }
             }
 
+            point.Y = heights.SurfaceAt(point.X, point.Z);
             if (info.TargetRadius > 0)
             {
+                (float slopeX, float slopeZ) = heights.SlopeAt(point.X, point.Z);
                 float ring = 2f * info.TargetRadius * RingScale;
-                rings.Add(point + new Vector3(0, GroundHeight, 0), new Vector3(ring, RingThickness, ring), color);
+                rings.Add(point + new Vector3(0, GroundHeight, 0), new Vector3(ring, RingThickness, ring), color, slopeX, slopeZ);
             }
 
             // Vlajka stojí nad cílem (u budovy a ložiska vyčnívá nad jejich tvar).

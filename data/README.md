@@ -29,6 +29,7 @@ movement.json                  typy terénu, způsoby pohybu, násobitele rychlo
 deposits.json                  typy ložisek surovin, férovost startů
 match.json                     volby nastavení zápasu (bohatost, startovní suroviny, limit populace)
 surfaces.json                  povrchy terénu (JEN grafika, simulace je nečte)
+terrain_looks.json             výška terénu (JEN grafika, simulace ji nečte)
 maps/*.map                     mapy (formát viz maps/README.md)
 abilities/<id>.json            schopnosti (formát viz abilities/README.md)
 races/<rasa>/race.json         rasa
@@ -87,6 +88,18 @@ dat, hráči ho nemusí mít stejný.
 | `symbol` | znak v sekci `[visual.surface]` mapy |
 | `color` | zástupná barva `#RRGGBB` |
 | `textures` | `albedo` (povinná), `normal` (nepovinná), cesty `res://…` |
+
+## terrain_looks.json
+
+Jen pro prezentaci (úkol 6.5a), v metrech (1 dlaždice = 1 m), zlomky jako text.
+
+| Pole | Význam |
+|---|---|
+| `water_level` | výška hladiny (záporná = pod souší) |
+| `shallow_depth`, `deep_depth` | hloubka dna pod souší (kladná) |
+| `rock_height`, `rock_noise` | zvednutí neprůchozích dlaždic a náhodný přídavek 0 až tolik |
+| `fly_height` | výška letu letců |
+| `max_slope_percent` | nejstrmější svah bez varování (100 = 45°) |
 
 ## deposits.json
 
