@@ -31,9 +31,6 @@ namespace Rts.Game.View
         /// <summary>Výška ducha budovy.</summary>
         private const float GhostHeight = 1.2f;
 
-        /// <summary>Odsazení řádku nápovědy od spodního okraje (px).</summary>
-        private const float HintBottomMargin = 40f;
-
         private static readonly Color ValidGhost = new Color(0.2f, 1f, 0.3f, GhostAlpha);
         private static readonly Color InvalidGhost = new Color(1f, 0.2f, 0.2f, GhostAlpha);
         private static readonly Color BoxFill = new Color(0.3f, 1f, 0.3f, 0.12f);
@@ -79,6 +76,7 @@ namespace Rts.Game.View
             {
                 Visible = false,
                 HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Bottom,
                 MouseFilter = Control.MouseFilterEnum.Ignore,
             };
             hint.AddThemeColorOverride("font_outline_color", Colors.Black);
@@ -124,9 +122,11 @@ namespace Rts.Game.View
             hint.Visible = text.Length > 0;
             hint.Text = text;
             Vector2 size = GetViewport().GetVisibleRect().Size;
-            hint.Position = new Vector2(0, size.Y - HintBottomMargin);
-            hint.Size = new Vector2(size.X, hint.Size.Y);
+            HudStyle.Place(hint, HudLayout.For(size.X, size.Y).Hint); // nad panelem výběru, ne přes něj
         }
+
+        /// <summary>Skutečný obdélník nápovědy (kontrola HUD).</summary>
+        public Rect2 HintRect => hint.GetGlobalRect();
 
         /// <summary>Stárnutí a kreslení značek.</summary>
         public override void _Process(double delta)

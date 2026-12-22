@@ -30,8 +30,14 @@ namespace Rts.Game.View
     /// Vytvářet a mazat prvky Godotu každý snímek by bylo zbytečně drahé a tlačítko
     /// by se pod kurzorem neustále měnilo (klik by se ztrácel).
     /// </para>
+    /// <para>
+    /// Velikost a místo určuje <see cref="HudLayout"/> a jsou stejné pro každý druh
+    /// výběru. Kontejnery Godotu se samy zvětšují podle obsahu – proto je mezi panelem
+    /// a obsahem ořezávací prvek (<see cref="content"/>) bez vlastní nejmenší velikosti.
+    /// Že se obsah vejde bez oříznutí, hlídá <see cref="HudCheck"/>.
+    /// </para>
     /// </remarks>
-    public partial class SelectionPanelView : CenterContainer
+    public partial class SelectionPanelView : PanelContainer
     {
         /// <summary>Velikost velkého portrétu (px).</summary>
         private const int PortraitSize = 96;
@@ -46,7 +52,7 @@ namespace Rts.Game.View
         private const int CostIconSize = 16;
 
         /// <summary>Počet sloupců mřížky jednotek.</summary>
-        private const int GridColumns = 16;
+        private const int GridColumns = 19;
 
         /// <summary>Šířka pruhu životů / many v podrobnostech (px).</summary>
         private const int StatBarWidth = 220;
@@ -56,9 +62,6 @@ namespace Rts.Game.View
 
         /// <summary>Výška malého pruhu pod ikonou (px).</summary>
         private const int SmallBarHeight = 5;
-
-        /// <summary>Nejmenší šířka panelu (px) – aby se panel při změně výběru „necukal“.</summary>
-        private const int MinPanelWidth = 640;
 
         /// <summary>Průhlednost tlačítka výroby, na které hráč nemá suroviny.</summary>
         private const float UnaffordableAlpha = 0.45f;
@@ -79,7 +82,8 @@ namespace Rts.Game.View
         private static readonly Color WarningColor = new Color(1f, 0.55f, 0.35f);
 
         private readonly List<Action<SelectionPanelContent>> updaters = new List<Action<SelectionPanelContent>>();
-        private PanelContainer panel = null!;
+        private Control content = null!;
+        private Control? body;
         private string layoutKey = string.Empty;
 
         /// <summary>Relace, ze které panel čte a do které posílá Commandy.</summary>
@@ -93,64 +97,70 @@ namespace Rts.Game.View
 
         private int Player => Session.Viewer.LocalPlayerId;
 
-        /// <summary>Umístí panel dolů doprostřed obrazovky.</summary>
+        /// <summary>Kolik místa potřebuje aktuální obsah (kontrola HUD).</summary>
+        public Vector2 ContentSize => body?.GetCombinedMinimumSize() ?? Vector2.Zero;
+
+        /// <summary>Kolik místa na obsah panel má (kontrola HUD).</summary>
+        public Vector2 ContentRoom => content.Size;
+
+        /// <summary>Připraví pozadí a ořezávací prvek; místo na obrazovce nastaví <see cref="Hud"/>.</summary>
         public override void _Ready()
         {
-            MouseFilter = MouseFilterEnum.Ignore;
-            panel = new PanelContainer { MouseFilter = MouseFilterEnum.Stop, CustomMinimumSize = new Vector2(MinPanelWidth, 0) };
-            panel.AddThemeStyleboxOverride("panel", HudStyle.PanelStyle(0.8f));
-            AddChild(panel);
-
-            // Přes celou šířku dole; roste NAHORU (GrowVertical = Begin), aby vyšší
-            // obsah (mřížka) nevyjel pod okraj obrazovky.
-            SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide);
-            GrowVertical = GrowDirection.Begin;
-            OffsetBottom = -HudStyle.ScreenMargin;
+            MouseFilter = MouseFilterEnum.Stop;
+            AddThemeStyleboxOverride("panel", HudStyle.PanelStyle(0.8f));
+            content = new Control { ClipContents = true, MouseFilter = MouseFilterEnum.Ignore };
+            AddChild(content);
             Visible = false;
         }
 
         /// <summary>Obnoví panel podle aktuálního výběru (volá HUD každý snímek).</summary>
         public void Refresh()
         {
-            if (Session == null || Selection == null || panel == null)
+            if (Session == null || Selection == null || content == null)
             {
                 return;
             }
 
-            SelectionPanelContent content = SelectionPanelBuilder.Describe(Session.World, Session.Data, Session.Viewer, Selection);
-            Visible = content.Kind != SelectionPanelKind.None;
-            if (content.LayoutKey != layoutKey)
+            Show(SelectionPanelBuilder.Describe(Session.World, Session.Data, Session.Viewer, Selection));
+        }
+
+        /// <summary>Ukáže daný obsah (z výběru, nebo ukázku kontroly HUD).</summary>
+        public void Show(SelectionPanelContent shown)
+        {
+            Visible = shown.Kind != SelectionPanelKind.None;
+            if (shown.LayoutKey != layoutKey)
             {
-                layoutKey = content.LayoutKey;
-                Rebuild(content);
+                layoutKey = shown.LayoutKey;
+                Rebuild(shown);
             }
 
             foreach (Action<SelectionPanelContent> update in updaters)
             {
-                update(content);
+                update(shown);
             }
         }
 
         /// <summary>Postaví prvky panelu znovu pro nové rozložení.</summary>
-        private void Rebuild(SelectionPanelContent content)
+        private void Rebuild(SelectionPanelContent shown)
         {
             updaters.Clear();
-            foreach (Node child in panel.GetChildren())
+            if (body != null)
             {
-                panel.RemoveChild(child);
-                child.QueueFree();
+                content.RemoveChild(body);
+                body.QueueFree();
             }
 
-            Control? body = content.Kind switch
+            body = shown.Kind switch
             {
-                SelectionPanelKind.SingleUnit => BuildUnit(content.Unit!),
-                SelectionPanelKind.UnitGrid => BuildGrid(content),
-                SelectionPanelKind.Building => BuildBuilding(content.Building!),
+                SelectionPanelKind.SingleUnit => BuildUnit(shown.Unit!),
+                SelectionPanelKind.UnitGrid => BuildGrid(shown),
+                SelectionPanelKind.Building => BuildBuilding(shown.Building!),
                 _ => null,
             };
             if (body != null)
             {
-                panel.AddChild(body);
+                content.AddChild(body);
+                body.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             }
         }
 
@@ -262,11 +272,9 @@ namespace Rts.Game.View
         /// <summary>Mřížka ikon vybraných jednotek s pruhy životů; klik vybere jednu.</summary>
         private Control BuildGrid(SelectionPanelContent content)
         {
-            VBoxContainer column = Column(4);
             var grid = new GridContainer { Columns = GridColumns, MouseFilter = MouseFilterEnum.Ignore };
             grid.AddThemeConstantOverride("h_separation", 4);
             grid.AddThemeConstantOverride("v_separation", 4);
-            column.AddChild(grid);
 
             for (int i = 0; i < content.Grid.Count; i++)
             {
@@ -289,10 +297,11 @@ namespace Rts.Game.View
 
             if (content.GridOverflow > 0)
             {
-                column.AddChild(Text("+" + content.GridOverflow.ToString(CultureInfo.InvariantCulture) + " " + Tr("dalších"), HudStyle.SmallFontSize));
+                // Do volného místa mřížky za poslední ikonou – nezabere další řádek.
+                grid.AddChild(Text("+" + content.GridOverflow.ToString(CultureInfo.InvariantCulture), HudStyle.SmallFontSize));
             }
 
-            return column;
+            return grid;
         }
 
         // ------------------------------------------------------------------
@@ -343,12 +352,18 @@ namespace Rts.Game.View
 
         /// <summary>
         /// Výroba: tlačítka jednotek (s cenou) a fronta (sloty do limitu, klik zruší
-        /// položku), pod ní průběh první položky a důvod čekání.
+        /// položku), pod ní průběh první položky; důvod čekání je vedle nadpisu.
         /// </summary>
         private Control BuildProduction(BuildingPanelInfo building)
         {
             VBoxContainer column = Column(6);
-            column.AddChild(Text(Tr("Výroba"), HudStyle.SmallFontSize));
+            // Důvod čekání je vedle nadpisu: řádek existuje vždy, takže se panel nemění.
+            HBoxContainer title = Row(12);
+            title.AddChild(Text(Tr("Výroba"), HudStyle.SmallFontSize));
+            Label hold = Text(string.Empty, HudStyle.SmallFontSize);
+            hold.AddThemeColorOverride("font_color", WarningColor);
+            title.AddChild(hold);
+            column.AddChild(title);
 
             HBoxContainer options = Row(6);
             column.AddChild(options);
@@ -366,9 +381,6 @@ namespace Rts.Game.View
 
             ProgressBar progress = HudStyle.CreateBar(StatBarWidth, SmallBarHeight * 2, ProgressColor);
             column.AddChild(progress);
-            Label hold = Text(string.Empty, HudStyle.SmallFontSize);
-            hold.AddThemeColorOverride("font_color", WarningColor);
-            column.AddChild(hold);
             updaters.Add(c =>
             {
                 BuildingPanelInfo current = c.Building!;

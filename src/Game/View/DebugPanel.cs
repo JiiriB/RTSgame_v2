@@ -20,9 +20,10 @@ namespace Rts.Game.View
         /// <summary>Jak často se přepisuje text (s) – každý snímek by byl nečitelný a zbytečně drahý.</summary>
         private const double TextRefreshSeconds = 0.25;
 
-        /// <summary>Okraj panelu od rohu obrazovky v pixelech.</summary>
-        private const int ScreenMargin = 8;
+        /// <summary>Počet sloupců přepínačů (panel se musí vejít nad nápovědu, viz <see cref="HudLayout"/>).</summary>
+        private const int ToggleColumns = 2;
 
+        private PanelContainer panel = null!;
         private Label stats = null!;
         private OptionButton fogOption = null!;
         private CheckBox[] toggles = System.Array.Empty<CheckBox>();
@@ -40,19 +41,24 @@ namespace Rts.Game.View
         /// <summary>Kreslení jednotek (počet nakreslených).</summary>
         public EntityView Entities { get; set; } = null!;
 
+        /// <summary>Skutečný obdélník panelu (kontrola HUD).</summary>
+        public Rect2 PanelRect => panel.GetGlobalRect();
+
         /// <summary>Volá se, když uživatel přepne mlhu (číslo týmu nebo <see cref="ViewerPerspective.NoFog"/>).</summary>
         public event Action<int>? FogTeamChanged;
 
         /// <summary>Postaví ovládací prvky panelu.</summary>
         public override void _Ready()
         {
-            var panel = new PanelContainer { Position = new Vector2(ScreenMargin, ScreenMargin) };
+            panel = new PanelContainer();
             var box = new VBoxContainer();
             panel.AddChild(box);
             AddChild(panel);
 
             stats = new Label();
             box.AddChild(stats);
+            var toggleGrid = new GridContainer { Columns = ToggleColumns };
+            box.AddChild(toggleGrid);
             toggles = new[]
             {
                 CreateToggle("Cesty jednotek", on => Overlay.ShowPaths = on),
@@ -62,7 +68,7 @@ namespace Rts.Game.View
             };
             foreach (CheckBox toggle in toggles)
             {
-                box.AddChild(toggle);
+                toggleGrid.AddChild(toggle);
             }
 
             var fogRow = new HBoxContainer();
@@ -82,6 +88,19 @@ namespace Rts.Game.View
             box.AddChild(fogRow);
 
             Visible = false;
+            GetViewport().SizeChanged += PlacePanel;
+            PlacePanel();
+        }
+
+        /// <summary>Odhlásí se od okna.</summary>
+        public override void _ExitTree() => GetViewport().SizeChanged -= PlacePanel;
+
+        /// <summary>Vpravo nahoře pod lištou surovin; výška podle obsahu.</summary>
+        private void PlacePanel()
+        {
+            Vector2 size = GetViewport().GetVisibleRect().Size;
+            HudRect rect = HudLayout.For(size.X, size.Y).DebugPanel;
+            HudStyle.Place(panel, new HudRect(rect.X, rect.Y, rect.Width, 0));
         }
 
         /// <summary>Otevře panel a zapne všechny ladicí čáry (parametr <c>--debug</c>).</summary>

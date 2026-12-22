@@ -98,6 +98,9 @@ namespace Rts.Game.View
         public override void _Process(double delta)
         {
             float dt = (float)delta;
+
+            // Puštění nad HUD (minimapa, panel) spolkne ovládací prvek – tažení by „viselo“.
+            dragging &= Input.IsMouseButtonPressed(MouseButton.Middle);
             Vector2 direction = Input.GetVector(InputActions.CameraLeft, InputActions.CameraRight, InputActions.CameraUp, InputActions.CameraDown);
 
             if (settings.EdgeScrollEnabled && !dragging && DisplayServer.WindowIsFocused())

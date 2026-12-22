@@ -29,7 +29,8 @@ namespace Rts.Game
 	/// <c>--map=soubor.map</c>, <c>--ticks=N</c> (přetočit N kroků), <c>--zoom=výška</c>, <c>--fog=T</c>
 	/// (tým, −1 = bez mlhy), <c>--debug</c> (panel a všechny ladicí čáry),
 	/// <c>--screenshot=cesta.png</c> (uložit snímek a skončit), <c>--frames=N</c>,
-	/// <c>--select=unit|units|building</c> (ladicí výběr pro snímek HUD).
+	/// <c>--select=unit|units|building</c> (ladicí výběr pro snímek HUD),
+	/// <c>--hud-check</c> (změří části HUD při různých velikostech okna a skončí, <see cref="HudCheck"/>).
 	/// </para>
 	/// </remarks>
 	public partial class Main : Node3D
@@ -54,6 +55,7 @@ namespace Rts.Game
 		private DebugPanel debugPanel = null!;
 		private PlayerInput playerInput = null!;
 		private Hud hud = null!;
+		private InputFeedback feedback = null!;
 
 		private string? screenshotPath;
 		private string? selectOnStart;
@@ -70,6 +72,7 @@ namespace Rts.Game
 			int fastForward = 0;
 			int? fogTeam = null;
 			bool debug = false;
+			bool hudCheck = false;
 			float? zoom = null;
 			foreach (string arg in OS.GetCmdlineUserArgs())
 			{
@@ -89,6 +92,10 @@ namespace Rts.Game
 				else if (arg.StartsWith("--zoom=", StringComparison.Ordinal))
 				{
 					zoom = float.Parse(value, CultureInfo.InvariantCulture);
+				}
+				else if (arg == "--hud-check")
+				{
+					hudCheck = true;
 				}
 				else if (arg == "--debug")
 				{
@@ -150,6 +157,11 @@ namespace Rts.Game
 			{
 				SelectOnStart(session, selectOnStart);
 			}
+
+			if (hudCheck)
+			{
+				AddChild(new HudCheck { Name = "HudCheck", Hud = hud, Feedback = feedback, Debug = debugPanel });
+			}
 		}
 
 		/// <summary>Posune takt, překreslí stav; případně uloží snímek obrazovky.</summary>
@@ -182,6 +194,8 @@ namespace Rts.Game
 		/// <summary>Postaví uzly zobrazení (světlo, terén, objekty, ladění, kamera).</summary>
 		private void BuildScene(GameSession game, CameraSettings cameraSettings)
 		{
+			// Menší okno by HUD nepojalo (HudLayout) – nedovolíme ho.
+			GetWindow().MinSize = new Vector2I(HudLayout.MinScreenWidth, HudLayout.MinScreenHeight);
 			AddEnvironment();
 
 			terrain = new TerrainView { Name = "Terrain" };
@@ -200,7 +214,7 @@ namespace Rts.Game
 			AddChild(rtsCamera);
 			rtsCamera.Setup(cameraSettings, game.Map.Width, game.Map.Height, new Vector2(start.X + 0.5f, start.Y + 0.5f));
 
-			var feedback = new InputFeedback { Name = "InputFeedback" };
+			feedback = new InputFeedback { Name = "InputFeedback" };
 			AddChild(feedback);
 			playerInput = new PlayerInput { Name = "PlayerInput", Session = game, Camera = rtsCamera, Entities = entities, Feedback = feedback };
 			AddChild(playerInput);
@@ -215,7 +229,9 @@ namespace Rts.Game
 
 			// HUD (úkol 6.3): lišta surovin a hlášky; klik na hlášku „Stavitel nemá co
 			// těžit“ vybere stavitele přes ovládání (výběr je lokální, ne stav simulace).
-			hud = new Hud { Name = "Hud", Session = game, Selection = playerInput.Selection };
+			// Minimapa (6.5): klik levým hýbe kamerou, pravým zadá příkaz přes ovládání.
+			hud = new Hud { Name = "Hud", Session = game, Selection = playerInput.Selection, Camera = rtsCamera, Terrain = terrain, Entities = entities };
+			hud.MinimapCommand += point => playerInput.CommandAtMapPoint(point);
 			hud.UnitsRequested += units => playerInput.SelectUnits(units);
 			AddChild(hud);
 		}

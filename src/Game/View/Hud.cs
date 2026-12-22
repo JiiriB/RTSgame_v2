@@ -11,13 +11,18 @@ namespace Rts.Game.View
     /// <summary>
     /// HUD: horní lišta surovin (ikona + množství, populace „aktuální / limit“) a hlášky
     /// pro hráče v levé části obrazovky (úkol 6.3); spodní panel vybraných objektů
-    /// (úkol 6.4, <see cref="SelectionPanelView"/>). Stav simulace jen čte.
+    /// (úkol 6.4, <see cref="SelectionPanelView"/>); minimapa (úkol 6.5,
+    /// <see cref="MinimapView"/>). Stav simulace jen čte.
     /// </summary>
     /// <remarks>
     /// <para>
     /// Rozhodování je v testované logice bez Godotu: obsah lišty v <see cref="ResourceBar"/>,
     /// hlášky (překlad, slučování, mizení) v <see cref="MessageFeed"/>. Tento uzel
     /// jen staví ovládací prvky Godotu a přepisuje jim text.
+    /// </para>
+    /// <para>
+    /// Místo každé části určuje <see cref="HudLayout"/> (části se nepřekrývají);
+    /// při změně velikosti okna se rozmístí znovu.
     /// </para>
     /// <para>
     /// Texty jdou přes systém překladů Godotu (<see cref="GodotObject.Tr"/>) – klíčem je
@@ -36,11 +41,8 @@ namespace Rts.Game.View
         /// <summary>Nejmenší šířka čísla v liště (px) – aby lišta „neskákala“ při změně počtu číslic.</summary>
         private const int AmountMinWidth = 56;
 
-        /// <summary>Kde začíná sloupec hlášek – podíl výšky obrazovky (pod ladicím panelem vlevo nahoře).</summary>
-        private const float MessagesTopAnchor = 0.35f;
-
-        /// <summary>Šířka sloupce hlášek (px).</summary>
-        private const int MessagesWidth = 460;
+        /// <summary>Mezera mezi hláškami (px).</summary>
+        private const int MessageSeparation = 4;
 
         /// <summary>Barva textu klikací hlášky (odliší ji od ostatních).</summary>
         private static readonly Color ClickableMessageColor = new Color(1f, 0.9f, 0.55f);
@@ -52,12 +54,34 @@ namespace Rts.Game.View
         private double clock;
         private int shownVersion = -1;
         private SelectionPanelView selectionPanel = null!;
+        private MinimapView minimap = null!;
+        private Control resourceBarRow = null!;
+        private Control resourceBarPanel = null!;
+        private bool showingSample;
 
         /// <summary>Relace, ze které HUD čte.</summary>
         public GameSession Session { get; set; } = null!;
 
         /// <summary>Výběr místního hráče (z ovládání) – podle něj se plní spodní panel.</summary>
         public Selection Selection { get; set; } = null!;
+
+        /// <summary>Kamera (minimapa: obrys pohledu, přesun kliknutím).</summary>
+        public RtsCamera Camera { get; set; } = null!;
+
+        /// <summary>Terén (minimapa: mlha).</summary>
+        public TerrainView Terrain { get; set; } = null!;
+
+        /// <summary>Zobrazení objektů (minimapa: budovy a ložiska).</summary>
+        public EntityView Entities { get; set; } = null!;
+
+        /// <summary>Panel výběru (kontrola HUD).</summary>
+        public SelectionPanelView SelectionPanel => selectionPanel;
+
+        /// <summary>Minimapa (kontrola HUD).</summary>
+        public MinimapView Minimap => minimap;
+
+        /// <summary>Pravé tlačítko na minimapě: bod mapy (x, z) v dlaždicích.</summary>
+        public event Action<Vector2>? MinimapCommand;
 
         /// <summary>
         /// Volá se, když HUD chce vybrat jednotky: klik na hlášku (živí stavitelé)
@@ -76,7 +100,43 @@ namespace Rts.Game.View
             selectionPanel = new SelectionPanelView { Name = "SelectionPanel", Session = Session, Selection = Selection };
             selectionPanel.UnitsRequested += units => UnitsRequested?.Invoke(units);
             AddChild(selectionPanel);
+            minimap = new MinimapView { Name = "Minimap", Session = Session, Camera = Camera, Terrain = Terrain, Entities = Entities };
+            minimap.CommandRequested += point => MinimapCommand?.Invoke(point);
+            AddChild(minimap);
             RefreshResources();
+            GetViewport().SizeChanged += ApplyLayout;
+            ApplyLayout();
+        }
+
+        /// <summary>Odhlásí se od okna (to žije déle než HUD).</summary>
+        public override void _ExitTree() => GetViewport().SizeChanged -= ApplyLayout;
+
+        /// <summary>Rozmístí části HUD podle velikosti okna.</summary>
+        private void ApplyLayout()
+        {
+            Vector2 size = GetViewport().GetVisibleRect().Size;
+            HudLayout layout = HudLayout.For(size.X, size.Y);
+            HudStyle.Place(resourceBarRow, layout.ResourceBar);
+            HudStyle.Place(messageColumn, layout.Messages);
+            HudStyle.Place(selectionPanel, layout.SelectionPanel);
+            HudStyle.Place(minimap, layout.Minimap);
+            RebuildMessages(); // jiná výška sloupce = jiný počet hlášek
+        }
+
+        /// <summary>Místo panelu výběru zabere ukázkový obsah (kontrola HUD); simulace se netýká.</summary>
+        public void ShowSample(SelectionPanelContent sample)
+        {
+            showingSample = true;
+            selectionPanel.Show(sample);
+        }
+
+        /// <summary>Skutečné obdélníky částí HUD (kontrola HUD). Hlášky = celý jejich sloupec.</summary>
+        public IEnumerable<(string Name, Rect2 Rect)> Parts()
+        {
+            yield return ("lišta surovin", resourceBarPanel.GetGlobalRect());
+            yield return ("hlášky", messageColumn.GetGlobalRect());
+            yield return ("panel výběru", selectionPanel.GetGlobalRect());
+            yield return ("minimapa", minimap.GetGlobalRect());
         }
 
         /// <summary>
@@ -120,7 +180,10 @@ namespace Rts.Game.View
 
             // Panel výběru se obnovuje každý snímek: výběr se mění kliknutím kdykoli,
             // ne jen krokem simulace. Prvky se přestaví jen při změně rozložení.
-            selectionPanel.Refresh();
+            if (!showingSample)
+            {
+                selectionPanel.Refresh();
+            }
         }
 
         /// <summary>Horní lišta: slot pro každou surovinu rasy hráče + populace.</summary>
@@ -140,16 +203,13 @@ namespace Rts.Game.View
 
             populationLabel = AddSlot(row, PopulationIconPath, Tr("Populace"));
 
-            // Vystředění: CenterContainer přes celou šířku obrazovky drží lištu uprostřed
-            // při jakékoli šířce (i když se lišta změní). Kotvy přímo na panelu nestačí –
-            // panel v okamžiku nastavení ještě nezná svou velikost.
+            // Vystředění: CenterContainer přes celý pás lišty (HudLayout.ResourceBar) drží
+            // lištu uprostřed při jakékoli šířce (i když se lišta změní).
             var center = new CenterContainer { Name = "ResourceBarRow", MouseFilter = Control.MouseFilterEnum.Ignore };
             center.AddChild(panel);
             AddChild(center);
-            // Pozor: SetAnchorsPreset mění jen kotvy (odsazení přepočítá tak, aby prvek
-            // zůstal, kde byl) – kotvy I odsazení nastaví až SetAnchorsAndOffsetsPreset.
-            center.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
-            center.OffsetTop = HudStyle.ScreenMargin;
+            resourceBarRow = center;
+            resourceBarPanel = panel;
         }
 
         /// <summary>Jeden slot lišty: ikona + číslo, tooltip s názvem. Vrací popisek čísla.</summary>
@@ -170,20 +230,16 @@ namespace Rts.Game.View
         private void BuildMessageColumn()
         {
             messageColumn = new VBoxContainer { Name = "Messages", MouseFilter = Control.MouseFilterEnum.Ignore };
-            messageColumn.AddThemeConstantOverride("separation", 4);
+            // Řádky se smrští na šířku textu (ShrinkBegin); místo sloupce určuje HudLayout.
+            messageColumn.AddThemeConstantOverride("separation", MessageSeparation);
             AddChild(messageColumn);
-            // Levý okraj, svisle od MessagesTopAnchor výšky obrazovky. Řádky se smrští
-            // na šířku textu (ShrinkBegin), sloupec jen určuje levý okraj a začátek.
-            messageColumn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopLeft);
-            messageColumn.AnchorTop = MessagesTopAnchor;
-            messageColumn.AnchorBottom = MessagesTopAnchor;
-            messageColumn.OffsetLeft = HudStyle.ScreenMargin;
-            messageColumn.OffsetTop = 0;
-            messageColumn.OffsetRight = HudStyle.ScreenMargin + MessagesWidth;
-            messageColumn.OffsetBottom = 0;
         }
 
-        /// <summary>Přestaví řádky hlášek podle <see cref="MessageFeed.Messages"/>.</summary>
+        /// <summary>
+        /// Přestaví řádky hlášek podle <see cref="MessageFeed.Messages"/>. Sloupec má pevnou
+        /// výšku (končí nad panelem výběru): když se všechny hlášky nevejdou, vynechají
+        /// se nejstarší – nejnovější je pro hráče nejdůležitější.
+        /// </summary>
         private void RebuildMessages()
         {
             foreach (Node child in messageColumn.GetChildren())
@@ -192,19 +248,50 @@ namespace Rts.Game.View
                 child.QueueFree();
             }
 
-            foreach (FeedMessage message in feed.Messages)
+            float room = HudLayout.For(GetViewport().GetVisibleRect().Size.X, GetViewport().GetVisibleRect().Size.Y).Messages.Height;
+            int first = feed.Messages.Count;
+            while (first > 0)
             {
+                room -= MessageSize(feed.Messages[first - 1].DisplayText).Y + MessageSeparation;
+                if (room < 0)
+                {
+                    break;
+                }
+
+                first--;
+            }
+
+            for (int i = first; i < feed.Messages.Count; i++)
+            {
+                FeedMessage message = feed.Messages[i];
                 messageColumn.AddChild(message.SelectsUnits ? CreateClickableMessage(message) : CreateMessage(message));
             }
         }
 
-        /// <summary>Obyčejná hláška – jen text, myš propouští do hry.</summary>
-        private static Control CreateMessage(FeedMessage message)
+        /// <summary>
+        /// Velikost řádku hlášky: krátká podle textu, dlouhá na šířku sloupce a zalomená
+        /// do víc řádků (aby nepřečnívala přes ostatní části HUD).
+        /// </summary>
+        private Vector2 MessageSize(string text)
         {
-            var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
+            StyleBoxFlat style = HudStyle.PanelStyle();
+            Vector2 padding = style.GetMinimumSize();
+            Font font = messageColumn.GetThemeDefaultFont();
+            float single = font.GetStringSize(text, HorizontalAlignment.Left, -1, HudStyle.FontSize).X;
+            // +1: zaokrouhlení šířky textu nahoru, aby se krátká hláška nezalomila.
+            float width = Mathf.Min(Mathf.Ceil(single) + 1, HudLayout.MessagesWidth - padding.X);
+            float height = font.GetMultilineStringSize(text, HorizontalAlignment.Left, width, HudStyle.FontSize).Y;
+            return new Vector2(width, Mathf.Ceil(height)) + padding;
+        }
+
+        /// <summary>Obyčejná hláška – jen text, myš propouští do hry.</summary>
+        private Control CreateMessage(FeedMessage message)
+        {
+            var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin, CustomMinimumSize = MessageSize(message.DisplayText) };
             panel.AddThemeStyleboxOverride("panel", HudStyle.PanelStyle());
             Label label = HudStyle.CreateLabel();
             label.Text = message.DisplayText;
+            label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             panel.AddChild(label);
             return panel;
         }
@@ -217,6 +304,8 @@ namespace Rts.Game.View
                 Text = message.DisplayText,
                 Alignment = HorizontalAlignment.Left,
                 TooltipText = Tr("Kliknutím vybereš stavitele."),
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                CustomMinimumSize = MessageSize(message.DisplayText),
                 SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin,
                 FocusMode = Control.FocusModeEnum.None,
             };

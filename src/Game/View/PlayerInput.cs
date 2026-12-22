@@ -343,6 +343,27 @@ namespace Rts.Game.View
             Issue(order, markerPosition);
         }
 
+        /// <summary>
+        /// Pravé tlačítko na minimapě (úkol 6.5): příkaz do místa na zemi – jednotky jdou,
+        /// vybraná budova nastaví bod shromáždění. Objekty se z minimapy nevybírají
+        /// (značka je zvětšená, klik by neurčil, co přesně hráč myslel). V režimu útoku
+        /// za pohybu nebo stavby režim zruší – stejně jako na mapě.
+        /// </summary>
+        /// <param name="point">Bod mapy (x, z) v dlaždicích.</param>
+        public void CommandAtMapPoint(Vector2 point)
+        {
+            if (mode != InputMode.Normal)
+            {
+                SetMode(InputMode.Normal);
+                return;
+            }
+
+            // DETERMINISMUS: float se na Fix převádí jen tady, u hráče, který klikl.
+            FixVec2 ground = FixConvert.GroundPoint(point.X, point.Y, Session.Map);
+            IssuedOrder order = OrderResolver.Resolve(Session.World, Player, Session.CommandTick, Selection, PickTarget.None, ground);
+            Issue(order, new Vector3(PositionInterpolator.ToFloat(ground.X), 0, PositionInterpolator.ToFloat(ground.Y)));
+        }
+
         private void StartBuildMode()
         {
             if (Selection.Kind != SelectionKind.OwnUnits)

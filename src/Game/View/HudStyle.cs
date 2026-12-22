@@ -20,7 +20,7 @@ namespace Rts.Game.View
         public const int FontOutline = 4;
 
         /// <summary>Okraj HUD od hrany obrazovky (px).</summary>
-        public const int ScreenMargin = 8;
+        public const int ScreenMargin = (int)HudLayout.Margin;
 
         /// <summary>Tloušťka rámečku portrétu v barvě hráče (px).</summary>
         private const int PortraitBorder = 3;
@@ -92,7 +92,14 @@ namespace Rts.Game.View
             var style = new StyleBoxFlat { BgColor = ToColor(portrait.Body), BorderColor = ToColor(portrait.Frame) };
             style.SetBorderWidthAll(PortraitBorder);
             style.SetCornerRadiusAll(4);
-            var panel = new Panel { CustomMinimumSize = new Vector2(size, size), MouseFilter = Control.MouseFilterEnum.Ignore };
+            // ShrinkBegin: v řádku vyšším než portrét zůstane portrét čtverec (kontejner
+            // by ho jinak roztáhl na celou výšku panelu).
+            var panel = new Panel
+            {
+                CustomMinimumSize = new Vector2(size, size),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkBegin,
+            };
             panel.AddThemeStyleboxOverride("panel", style);
 
             Label initials = CreateLabel(System.Math.Max(10, size * 2 / 5));
@@ -134,6 +141,13 @@ namespace Rts.Game.View
             CustomMinimumSize = new Vector2(size, size),
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
+
+        /// <summary>Umístí prvek na místo z rozložení HUD (<see cref="HudLayout"/>).</summary>
+        public static void Place(Control control, HudRect rect)
+        {
+            control.Position = new Vector2(rect.X, rect.Y);
+            control.Size = new Vector2(rect.Width, rect.Height);
+        }
 
         /// <summary>Převod barvy z logiky (bez Godotu) na barvu Godotu.</summary>
         public static Color ToColor(RgbColor color) => new Color(color.R, color.G, color.B);
