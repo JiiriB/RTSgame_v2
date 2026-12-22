@@ -1419,6 +1419,27 @@ dopad na mlhu války), souboj (např. postih střelby do kopce), dopad na
 hledání cesty, oblasti dosažitelnosti, flow fieldy, HPA* (7.0), hash,
 uloženou hru a výkon. Teprve po schválení implementace s testy.*
 
+**T.5 Ladění vzhledu výšky terénu**
+Kontext: úkol 6.5a zavedl výšku terénu jen pro vzhled. Obrys skal je zblízka
+schodovitý (kopíruje dlaždice), úzké skalní zdi jsou nižší než velké skály
+(nemají místo na plný svah) a hodnoty v `terrain_looks.json` jsou PROVIZORNÍ.
+Zadání: *Vylad vzhled terénu bez vlivu na simulaci:*
+- *hladký obrys skal (jemnější maska než dlaždice – rozmazání / interpolace
+  hranice, šum na okraji), přičemž svah musí dál ležet jen v neprůchozích
+  dlaždicích,*
+- *minimální výška úzkých skalních zdí (aby i zeď široká 1–2 dlaždice působila
+  jako překážka),*
+- *textury strmých svahů bez roztažení (triplanární mapování nebo textura podle
+  sklonu), skála jiným povrchem než rovina,*
+- *plynulejší břehy a přechod souš – mělčina – hluboká voda (barva vody podle
+  skutečné hloubky dna),*
+- *předvolby vzhledu terénu v datech (např. „hory“, „pahorkatina“, „rovina“),
+  vybíratelné v mapě,*
+- *úroveň detailu terénu (LOD) pro oddálenou kameru na mapě 512 × 512 a výš,*
+- *ověření snímky obrazovky (před a po) a měření FPS na mapě 512 × 512.*
+
+*Test: hash zápasu se po úpravách nezmění (simulace výšku nezná).*
+
 ---
 
 ## Pozdější fáze – Ekonomika (po prototypu)

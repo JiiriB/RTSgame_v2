@@ -1072,11 +1072,11 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   z textury (R32F). Úhlopříčka trojúhelníků musí být stejná v `TerrainView` i `HeightAt`.
   Vrcholy se převádějí ze světové polohy (`skip_vertex_transform`), jinak mezi kusy
   problikávají tečky.
-- **Skály (rozhodnuto 12/2026):** pozvolné napojení na terén a hladký povrch, žádné hroty. Výška
-  roste podle vzdálenosti od kraje skály (`rock_slope_tiles`), šum je plynulý („value noise“)
+- **Skály (rozhodnuto 12/2026):** oblé, s pozvolným svahem a hladkým povrchem, žádné hroty. Výška
+  roste podle vzdálenosti od kraje skály („pole vzdáleností“, `rock_slope_tiles`), šum je plynulý („value noise“)
   a šrafování jen jemné. Celý svah leží ve skalních dlaždicích, průchozí zem je rovná.
 - **Objekty:** chodec stojí na dně (brodí se), **hybrid se brodí v mělké i hluboké vodě**
-  stejně hluboko (−0,5 m; rozhodnuto 12/2026 – jen vzhled, rychlost má ve vodě i na souši
+  stejně hluboko (ponořený 0,5 m, měřeno od úrovně souše; rozhodnuto 12/2026 – jen vzhled, rychlost má ve vodě i na souši
   stejnou), loď je na hladině, letec 3 m nad povrchem. Budova na průměru své plochy,
   podstava sahá k nejnižšímu bodu. Kroužky se na svahu zkosí. Co by zmizelo pod
   hladinou (ryby v hluboké vodě), plave.
