@@ -743,7 +743,7 @@ prototyp obsahuje jen jednu ukázkovou schopnost na rasu.
   hned, i když to tým neviděl. Nové jednotky se chovají stejně (jdou
   na poslední známé místo), liší se jen zobrazení bodu v HUD (malý únik
   informace z mlhy).
-- Zobrazení bodu na objektu v HUD: až s úkolem 6.4.
+- Zobrazení bodu na objektu: viz „HUD – panel výběru (úkol 6.4)“.
 
 **Rozhodnutí úkolu 5.5 (12/2026):**
 - `FollowCommand` (výběr jednotek + cíl): cílem je jen **živá vlastní nebo
@@ -1078,8 +1078,8 @@ Každé pravidlo má vlastní roli a vlastní fázi:
 - **Druhy výběru se nemíchají:** vlastní jednotky, NEBO jedna budova, NEBO
   jeden cizí objekt (jen prohlížení).
 - **Klávesy (InputMap, fyzické klávesy):** šipky = kamera (WASD ne – rozhodnuto
-  12/2026), A = útok za pohybu, B = stavba kasáren (PROVIZORNÍ – první budova
-  z `can_build`, která není hlavní; do HUD 6.4), Esc / pravé tlačítko = zrušit
+  12/2026), A = útok za pohybu, B = zkratka stavby kasáren (první budova
+  z `can_build`, která není hlavní; ostatní v nabídce panelu, 6.4), Q / W / E / R = schopnosti, Esc / pravé tlačítko = zrušit
   režim, Ctrl + 1–9 / 1–9 = skupiny (dvojí stisk do 0,4 s = kamera).
 - Výběr a skupiny jsou lokální – nejsou ve stavu, hashi ani uložené hře.
 
@@ -1137,6 +1137,24 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   názvu. Z názvu zkratku odvodit nejde („Elfí střelec“ i „Elfí stavitel“ = „ES“).
 - **Obnova:** obsah se počítá každý snímek; prvky Godotu se přestaví jen při změně
   `LayoutKey` (jiný výběr, jiná fronta), jinak se jen přepíšou čísla a pruhy.
+- **Shift + klik v mřížce** odebere jednotku z výběru; obyčejný klik vybere jen ji.
+- **Nabídka staveb:** vlastní stavitel ve výběru = tlačítka všech budov z `can_build`
+  s cenou (`BuildTool.Options`); klik zapne umisťování, klávesa B je jen zkratka pro
+  kasárna. S nabídkou má mřížka 12 sloupců a nejvýš 35 ikon, schopnosti 2 sloupce.
+- **Seslání schopnosti:** ikona nebo Q / W / E / R (`AbilityTool`, jen aktivní schopnosti
+  v pořadí z dat) → cílení (levé = nepřátelská jednotka, pravé / Esc = zrušit)
+  → `UseAbilityCommand`. Jen při jedné vybrané jednotce. Nepřipravená schopnost cílení
+  nezapne a nápověda ukáže důvod (`UseAbilityCommand.CheckCaster`); špatný cíl režim
+  nezruší. Jednotky ras zatím schopnosti nemají – zkouší se s `--data=`.
+- **Bod shromáždění** vybrané vlastní budovy (`RallyPointInfo`, `RallyView`): tečkovaná
+  čára, vlajka, prstenec kolem cíle a text v panelu. Barvy (PROVIZORNÍ): zem bílá, ložisko
+  žlutá, nepřátelský objekt červená, spřátelená jednotka tyrkysová. Cíl v mlze zůstává
+  na posledním známém místě.
+- **Ladicí příkazy (F3):** suroviny +1000, další hláška, limit populace, vytvoření jednotky
+  uprostřed obrazovky. Jsou to Commandy (`DebugCommand`) a platí jen v zápasu
+  s `MatchSettings.AllowDebugCommands` (výchozí ne; zapíná ho ukázkový zápas). Povolení
+  je ve stavu, hashi i snapshotu (verze 20), aby ho v multiplayeru nešlo zapnout
+  jen u jednoho klienta.
 - **Tah výběru nad panelem:** během držení tlačítka čte `PlayerInput` pohyb
   a puštění v `_Input` (před GUI) – jinak by tah skončený nad panelem „visel“.
 
@@ -1230,7 +1248,10 @@ Parametry za `--` (čte je `src/Game/Main.cs`): `--map=soubor.map`, `--ticks=N`
 `--frames=N` (po kolika snímcích uložit, výchozí 90), `--select=unit|units|building`
 (po startu vybere vlastní bojovou jednotku / všechny vlastní jednotky / budovu –
 snímky HUD),
-`--hud-check` (změří části HUD při různých velikostech okna a skončí; kód 1 = problém).
+`--data=složka` (jiná herní data, např. kopie s testovací schopností),
+`--hud-check` (změří části HUD při různých velikostech okna, vyzkouší ovládání panelu
+a ladicí tlačítka skutečnými kliky a skončí; kód 1 = problém; se `--screenshot=` uloží
+snímky jednotlivých stavů).
 
 ## 7. Definice hotového úkolu
 

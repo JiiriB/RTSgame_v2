@@ -1026,6 +1026,13 @@ Výsledek (12/2026): hotovo podle CLAUDE.md („HUD – panel výběru (úkol 6.
 - Ikony schopností s cooldownem jsou hotové a otestované v logice, ale ve hře je
   zatím nic neukáže – skutečné jednotky ras schopnosti nemají (5.2).
 
+Doplňky 6.4 (12/2026): hotovo podle CLAUDE.md („HUD – panel výběru (úkol 6.4)“),
+835 testů zelených, `--hud-check` v pořádku se skutečnými daty i s testovacími schopnostmi.
+- Shift + klik v mřížce, nabídka staveb, seslání schopnosti (ikona / Q–R), zobrazení
+  bodu shromáždění, ladicí příkazy v panelu F3 (Commandy, jen v povoleném zápasu).
+- Testy `DebugCommandTests` (simulace) a `PanelActionTests` (prezentace).
+- K potvrzení: barvy bodu shromáždění; schopnosti jen při jedné vybrané jednotce.
+
 **6.5 HUD – minimapa**
 Zadání: *Minimapa v rohu: terén, ložiska, jednotky a budovy barvou hráče,
 mlha války z pohledu hráče, obdélník aktuálního pohledu kamery.
