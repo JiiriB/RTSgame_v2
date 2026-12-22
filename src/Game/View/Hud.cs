@@ -95,6 +95,15 @@ namespace Rts.Game.View
         /// </summary>
         public event Action<IReadOnlyList<EntityId>>? UnitsRequested;
 
+        /// <summary>Shift + klik v mřížce: odebrat jednotku z výběru.</summary>
+        public event Action<EntityId>? UnitRemoveRequested;
+
+        /// <summary>Klik v nabídce staveb (id budovy).</summary>
+        public event Action<string>? BuildRequested;
+
+        /// <summary>Klik na ikonu schopnosti (číslo klávesy).</summary>
+        public event Action<int>? AbilityRequested;
+
         private int Player => Session.Viewer.LocalPlayerId;
 
         /// <summary>Postaví lištu a sloupec hlášek.</summary>
@@ -105,6 +114,9 @@ namespace Rts.Game.View
             BuildMessageColumn();
             selectionPanel = new SelectionPanelView { Name = "SelectionPanel", Session = Session, Selection = Selection };
             selectionPanel.UnitsRequested += units => UnitsRequested?.Invoke(units);
+            selectionPanel.UnitRemoveRequested += id => UnitRemoveRequested?.Invoke(id);
+            selectionPanel.BuildRequested += id => BuildRequested?.Invoke(id);
+            selectionPanel.AbilityRequested += slot => AbilityRequested?.Invoke(slot);
             AddChild(selectionPanel);
             minimap = new MinimapView { Name = "Minimap", Session = Session, Camera = Camera, Terrain = Terrain, Entities = Entities, IsAttackMoveMode = IsAttackMoveMode };
             minimap.AttackMoveRequested += point => MinimapAttackMove?.Invoke(point);
@@ -136,6 +148,9 @@ namespace Rts.Game.View
             showingSample = true;
             selectionPanel.Show(sample);
         }
+
+        /// <summary>Konec ukázek: panel zase ukazuje výběr (kontrola HUD).</summary>
+        public void EndSamples() => showingSample = false;
 
         /// <summary>Skutečné obdélníky částí HUD (kontrola HUD). Hlášky = celý jejich sloupec.</summary>
         public IEnumerable<(string Name, Rect2 Rect)> Parts()

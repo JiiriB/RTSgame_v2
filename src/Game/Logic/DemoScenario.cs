@@ -71,7 +71,8 @@ namespace Rts.Game.Logic
                 players.Add(new PlayerSetup(player, race));
             }
 
-            return new MatchSettings(players, data.Match.DefaultResourceRichness, DemoStartingResources);
+            // Ukázkový zápas je na zkoušení – ladicí příkazy panelu F3 jsou povolené.
+            return new MatchSettings(players, data.Match.DefaultResourceRichness, DemoStartingResources) { AllowDebugCommands = true };
         }
 
         /// <summary>

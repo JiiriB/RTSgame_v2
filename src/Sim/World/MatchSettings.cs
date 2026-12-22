@@ -43,6 +43,12 @@ namespace Rts.Sim.GameWorld
         public string StartingResources { get; }
 
         /// <summary>
+        /// Povolit ladicí příkazy (panel F3: suroviny, jednotka…)? Výchozí ne – ve skutečném
+        /// zápasu by to bylo podvádění. Zapíná je jen ladicí / ukázkový zápas.
+        /// </summary>
+        public bool AllowDebugCommands { get; init; }
+
+        /// <summary>
         /// Nastavení s výchozími volbami z dat (<c>default_*</c> v <c>match.json</c>)
         /// a hráči <paramref name="players"/>.
         /// </summary>

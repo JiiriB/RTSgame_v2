@@ -54,6 +54,15 @@ namespace Rts.Game.View
         /// <summary>Počet sloupců mřížky jednotek.</summary>
         private const int GridColumns = 19;
 
+        /// <summary>Počet sloupců mřížky, když je vedle ní nabídka staveb.</summary>
+        private const int GridColumnsWithBuildMenu = 12;
+
+        /// <summary>Počet sloupců ikon schopností, když je vedle nich nabídka staveb.</summary>
+        private const int AbilityColumnsWithBuildMenu = 2;
+
+        /// <summary>Kolik tlačítek staveb je pod sebou; další budovy jdou do dalšího sloupce.</summary>
+        private const int BuildMenuRows = 2;
+
         /// <summary>Šířka pruhu životů / many v podrobnostech (px).</summary>
         private const int StatBarWidth = 220;
 
@@ -94,6 +103,15 @@ namespace Rts.Game.View
 
         /// <summary>Klik na ikonu v mřížce – vybrat jen tuto jednotku.</summary>
         public event Action<IReadOnlyList<EntityId>>? UnitsRequested;
+
+        /// <summary>Shift + klik na ikonu v mřížce – odebrat jednotku z výběru.</summary>
+        public event Action<EntityId>? UnitRemoveRequested;
+
+        /// <summary>Klik v nabídce staveb: id budovy, kterou chce hráč stavět.</summary>
+        public event Action<string>? BuildRequested;
+
+        /// <summary>Klik na ikonu schopnosti: číslo klávesy (<see cref="AbilityTool.Hotkeys"/>).</summary>
+        public event Action<int>? AbilityRequested;
 
         private int Player => Session.Viewer.LocalPlayerId;
 
@@ -152,7 +170,7 @@ namespace Rts.Game.View
 
             body = shown.Kind switch
             {
-                SelectionPanelKind.SingleUnit => BuildUnit(shown.Unit!),
+                SelectionPanelKind.SingleUnit => BuildUnit(shown),
                 SelectionPanelKind.UnitGrid => BuildGrid(shown),
                 SelectionPanelKind.Building => BuildBuilding(shown.Building!),
                 _ => null,
@@ -168,10 +186,11 @@ namespace Rts.Game.View
         // Jedna jednotka
         // ------------------------------------------------------------------
 
-        /// <summary>Podrobnosti jedné jednotky: portrét | údaje | schopnosti.</summary>
-        private Control BuildUnit(UnitPanelInfo unit)
+        /// <summary>Podrobnosti jedné jednotky: portrét | údaje | schopnosti | nabídka staveb.</summary>
+        private Control BuildUnit(SelectionPanelContent shown)
         {
-            HBoxContainer row = Row(16);
+            UnitPanelInfo unit = shown.Unit!;
+            HBoxContainer row = Row(12);
             row.AddChild(HudStyle.CreatePortrait(unit.Portrait, PortraitSize));
 
             VBoxContainer details = Column(4);
@@ -198,14 +217,23 @@ namespace Rts.Game.View
             {
                 VBoxContainer abilities = Column(4);
                 abilities.AddChild(Text(Tr("Schopnosti"), HudStyle.SmallFontSize));
-                HBoxContainer icons = Row(6);
+
+                // Vedle nabídky staveb jen dva sloupce, jinak by se obsah nevešel na šířku.
+                var icons = new GridContainer { Columns = shown.BuildOptions.Count > 0 ? AbilityColumnsWithBuildMenu : unit.Abilities.Count, MouseFilter = MouseFilterEnum.Ignore };
+                icons.AddThemeConstantOverride("h_separation", 6);
+                icons.AddThemeConstantOverride("v_separation", 6);
                 abilities.AddChild(icons);
                 for (int i = 0; i < unit.Abilities.Count; i++)
                 {
-                    icons.AddChild(BuildAbilityIcon(unit.Abilities[i], i));
+                    icons.AddChild(BuildAbilityIcon(unit.Abilities[i], i, unit.IsOwn));
                 }
 
                 row.AddChild(abilities);
+            }
+
+            if (shown.BuildOptions.Count > 0)
+            {
+                row.AddChild(BuildBuildMenu(shown));
             }
 
             return row;
@@ -213,13 +241,16 @@ namespace Rts.Game.View
 
         /// <summary>
         /// Ikona schopnosti: zástupná ikona, tmavý překryv shora úměrný zbývajícímu
-        /// cooldownu a počet sekund; tooltip s popisem.
+        /// cooldownu a počet sekund; tooltip s popisem. Aktivní schopnost vlastní
+        /// jednotky má v rohu písmeno klávesy a klik na ni začne vybírat cíl.
         /// </summary>
-        private Control BuildAbilityIcon(AbilityInfo ability, int index)
+        private Control BuildAbilityIcon(AbilityInfo ability, int index, bool own)
         {
+            bool usable = own && ability.Slot != AbilityTool.NoSlot;
             Control icon = HudStyle.CreatePortrait(ability.Icon, AbilityIconSize);
             icon.MouseFilter = MouseFilterEnum.Stop;
-            icon.TooltipText = AbilityTooltip(ability);
+            icon.TooltipText = AbilityTooltip(ability) + (usable ? "\n\n" + Tr("Klávesa") + ": " + AbilityTool.Hotkeys[ability.Slot] : string.Empty);
+            icon.Name = "Ability" + index.ToString(CultureInfo.InvariantCulture);
 
             var overlay = new ColorRect { Color = CooldownOverlayColor, MouseFilter = MouseFilterEnum.Ignore };
             icon.AddChild(overlay);
@@ -229,6 +260,22 @@ namespace Rts.Game.View
             seconds.VerticalAlignment = VerticalAlignment.Center;
             icon.AddChild(seconds);
             seconds.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            if (usable)
+            {
+                Label key = Text(AbilityTool.Hotkeys[ability.Slot], HudStyle.SmallFontSize);
+                icon.AddChild(key);
+                key.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
+                key.Position = new Vector2(5, 0);
+                int slot = ability.Slot;
+                icon.GuiInput += input =>
+                {
+                    if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+                    {
+                        AbilityRequested?.Invoke(slot);
+                        icon.AcceptEvent();
+                    }
+                };
+            }
 
             updaters.Add(content =>
             {
@@ -269,10 +316,13 @@ namespace Rts.Game.View
         // Víc jednotek
         // ------------------------------------------------------------------
 
-        /// <summary>Mřížka ikon vybraných jednotek s pruhy životů; klik vybere jednu.</summary>
+        /// <summary>
+        /// Mřížka ikon vybraných jednotek s pruhy životů; klik vybere jednu, Shift + klik
+        /// ji odebere. Je-li mezi nimi stavitel, vpravo je nabídka staveb.
+        /// </summary>
         private Control BuildGrid(SelectionPanelContent content)
         {
-            var grid = new GridContainer { Columns = GridColumns, MouseFilter = MouseFilterEnum.Ignore };
+            var grid = new GridContainer { Columns = content.BuildOptions.Count > 0 ? GridColumnsWithBuildMenu : GridColumns, MouseFilter = MouseFilterEnum.Ignore };
             grid.AddThemeConstantOverride("h_separation", 4);
             grid.AddThemeConstantOverride("v_separation", 4);
 
@@ -280,9 +330,20 @@ namespace Rts.Game.View
             {
                 UnitGridEntry entry = content.Grid[i];
                 int index = i;
-                Button cell = IconButton(entry.Portrait, Tr(entry.Name) + "\n" + Tr("Kliknutím vybereš jen tuto jednotku."));
+                Button cell = IconButton(entry.Portrait, Tr(entry.Name) + "\n" + Tr("Kliknutím vybereš jen tuto jednotku.") + "\n" + Tr("Shift + klik ji odebere z výběru."));
                 EntityId id = entry.Id;
-                cell.Pressed += () => UnitsRequested?.Invoke(new[] { id });
+                cell.Name = "Unit" + index.ToString(CultureInfo.InvariantCulture);
+                cell.Pressed += () =>
+                {
+                    if (Input.IsActionPressed(InputActions.SelectionAdd))
+                    {
+                        UnitRemoveRequested?.Invoke(id);
+                    }
+                    else
+                    {
+                        UnitsRequested?.Invoke(new[] { id });
+                    }
+                };
 
                 VBoxContainer stack = (VBoxContainer)cell.GetChild(0);
                 ProgressBar bar = HudStyle.CreateBar(SmallPortraitSize, SmallBarHeight, HudStyle.ToColor(PanelFormat.HealthyColor));
@@ -301,7 +362,46 @@ namespace Rts.Game.View
                 grid.AddChild(Text("+" + content.GridOverflow.ToString(CultureInfo.InvariantCulture), HudStyle.SmallFontSize));
             }
 
-            return grid;
+            if (content.BuildOptions.Count == 0)
+            {
+                return grid;
+            }
+
+            HBoxContainer row = Row(12);
+            row.AddChild(grid);
+            row.AddChild(BuildBuildMenu(content));
+            return row;
+        }
+
+        // ------------------------------------------------------------------
+        // Nabídka staveb
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Nabídka staveb stavitele: tlačítko s cenou pro každou budovu; klik začne
+        /// umisťovat stavbu (stejný režim jako klávesa B).
+        /// </summary>
+        private Control BuildBuildMenu(SelectionPanelContent shown)
+        {
+            VBoxContainer column = Column(4);
+            column.AddChild(Text(Tr("Stavby"), HudStyle.SmallFontSize));
+            var menu = new GridContainer { Columns = (shown.BuildOptions.Count + BuildMenuRows - 1) / BuildMenuRows, MouseFilter = MouseFilterEnum.Ignore };
+            menu.AddThemeConstantOverride("h_separation", 6);
+            menu.AddThemeConstantOverride("v_separation", 4);
+            column.AddChild(menu);
+            for (int i = 0; i < shown.BuildOptions.Count; i++)
+            {
+                BuildOption option = shown.BuildOptions[i];
+                int index = i;
+                string name = Tr(option.Name) + (option.HasShortcut ? " (B)" : string.Empty);
+                string tooltip = CostTooltip(name, option.Cost) + "\n" + Tr("Čas stavby") + ": " + option.BuildSeconds.ToString(CultureInfo.InvariantCulture) + " s";
+                Button button = CostButton(option.Portrait, name, option.Cost, tooltip, c => c.BuildOptions[index].CanAfford);
+                button.Name = "Build" + index.ToString(CultureInfo.InvariantCulture);
+                button.Pressed += () => BuildRequested?.Invoke(option.BuildingId);
+                menu.AddChild(button);
+            }
+
+            return column;
         }
 
         // ------------------------------------------------------------------
@@ -326,6 +426,24 @@ namespace Rts.Game.View
 
             AddHealthRow(details, c => (c.Building!.Hp, c.Building.MaxHp));
             details.AddChild(Text(Tr("Brnění") + ": " + building.Armor.ToString(CultureInfo.InvariantCulture) + " (" + Tr(building.ArmorTypeName) + ")", HudStyle.SmallFontSize));
+            if (building.IsOwn)
+            {
+                // Bod shromáždění slovy (barvu vlajky na mapě nerozezná každý).
+                Label rally = Text(string.Empty, HudStyle.SmallFontSize);
+                rally.Name = "Rally";
+                details.AddChild(rally);
+                updaters.Add(c =>
+                {
+                    RallyPointInfo? info = c.Building!.Rally;
+                    rally.Visible = info != null;
+                    if (info != null)
+                    {
+                        rally.Text = PlayerNotification.Format(Tr(RallyPointInfo.TextOf(info.Kind)), new[] { Tr(info.TargetName) });
+                        rally.AddThemeColorOverride("font_color", HudStyle.ToColor(RallyPointInfo.ColorOf(info.Kind)));
+                    }
+                });
+            }
+
             if (building.State != BuildingState.Complete)
             {
                 Label state = Text(string.Empty, HudStyle.SmallFontSize);
@@ -400,18 +518,42 @@ namespace Rts.Game.View
         /// <summary>Tlačítko výroby: portrét, název a cena (ikony surovin); klik = ProduceUnitCommand.</summary>
         private Button BuildProduceButton(ProduceOption option, int index)
         {
-            var button = new Button { FocusMode = FocusModeEnum.None, TooltipText = ProduceTooltip(option) };
+            Button button = CostButton(option.Portrait, Tr(option.Name), option.Cost, ProduceTooltip(option), c => c.Building!.Options[index].CanAfford);
+            string unitId = option.UnitId;
+            button.Pressed += () =>
+            {
+                // Simulace rozhodne (suroviny, populace, plná fronta); odmítnutí přijde hláškou.
+                if (Selection.Kind == SelectionKind.OwnBuilding)
+                {
+                    Session.Issue(new ProduceUnitCommand(Player, Session.CommandTick, Selection.Single, unitId));
+                }
+            };
+            return button;
+        }
+
+        /// <summary>
+        /// Tlačítko „portrét, název, cena s ikonami surovin“ (výroba i stavby).
+        /// Bez surovin je poloprůhledné, ale funkční.
+        /// </summary>
+        /// <param name="portrait">Portrét.</param>
+        /// <param name="name">Přeložený název.</param>
+        /// <param name="price">Cena.</param>
+        /// <param name="tooltip">Text tooltipu.</param>
+        /// <param name="canAfford">Má hráč na cenu? Čte se při každé obnově panelu.</param>
+        private Button CostButton(Portrait portrait, string name, IReadOnlyList<ResourceAmount> price, string tooltip, Func<SelectionPanelContent, bool> canAfford)
+        {
+            var button = new Button { FocusMode = FocusModeEnum.None, TooltipText = tooltip };
             button.AddThemeStyleboxOverride("normal", HudStyle.PanelStyle(0.5f));
             button.AddThemeStyleboxOverride("hover", HudStyle.PanelStyle(0.9f));
             button.AddThemeStyleboxOverride("pressed", HudStyle.PanelStyle(1f));
 
             HBoxContainer content = Row(6);
             content.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            content.AddChild(HudStyle.CreatePortrait(option.Portrait, SmallPortraitSize));
+            content.AddChild(HudStyle.CreatePortrait(portrait, SmallPortraitSize));
             VBoxContainer text = Column(0);
-            text.AddChild(Text(Tr(option.Name), HudStyle.SmallFontSize));
+            text.AddChild(Text(name, HudStyle.SmallFontSize));
             HBoxContainer cost = Row(4);
-            foreach (ResourceAmount amount in option.Cost)
+            foreach (ResourceAmount amount in price)
             {
                 cost.AddChild(HudStyle.CreateIcon(HudStyle.LoadIcon(Session.Data.GetResource(amount.ResourceId).Icon, CostIconSize), CostIconSize));
                 cost.AddChild(Text(amount.Amount.ToString(CultureInfo.InvariantCulture), HudStyle.SmallFontSize));
@@ -425,20 +567,11 @@ namespace Rts.Game.View
             // při každé změně jeho nejmenší velikosti, ne hned teď (vyšla by skoro nulová).
             content.MinimumSizeChanged += () => button.CustomMinimumSize = content.GetCombinedMinimumSize() + ProduceButtonPadding;
 
-            string unitId = option.UnitId;
-            button.Pressed += () =>
-            {
-                // Simulace rozhodne (suroviny, populace, plná fronta); odmítnutí přijde hláškou.
-                if (Selection.Kind == SelectionKind.OwnBuilding)
-                {
-                    Session.Issue(new ProduceUnitCommand(Player, Session.CommandTick, Selection.Single, unitId));
-                }
-            };
             updaters.Add(c =>
             {
                 // Nedostatek surovin jen naznačíme (tlačítko zůstane funkční – hráč
                 // dostane od simulace hlášku s důvodem).
-                button.Modulate = new Color(1f, 1f, 1f, c.Building!.Options[index].CanAfford ? 1f : UnaffordableAlpha);
+                button.Modulate = new Color(1f, 1f, 1f, canAfford(c) ? 1f : UnaffordableAlpha);
             });
             return button;
         }
@@ -446,15 +579,22 @@ namespace Rts.Game.View
         /// <summary>Tooltip tlačítka výroby: název, cena s názvy surovin, čas a populace.</summary>
         private string ProduceTooltip(ProduceOption option)
         {
-            var text = new StringBuilder(Tr(option.Name));
-            foreach (ResourceAmount amount in option.Cost)
+            var text = new StringBuilder(CostTooltip(Tr(option.Name), option.Cost));
+            text.Append('\n').Append(Tr("Čas výroby")).Append(": ").Append(option.BuildSeconds.ToString(CultureInfo.InvariantCulture)).Append(" s");
+            text.Append('\n').Append(Tr("Populace")).Append(": ").Append(option.Population.ToString(CultureInfo.InvariantCulture));
+            return text.ToString();
+        }
+
+        /// <summary>Začátek tooltipu: název a cena s názvy surovin.</summary>
+        private string CostTooltip(string name, IReadOnlyList<ResourceAmount> price)
+        {
+            var text = new StringBuilder(name);
+            foreach (ResourceAmount amount in price)
             {
                 text.Append('\n').Append(Tr(Session.Data.GetResource(amount.ResourceId).Name)).Append(": ")
                     .Append(amount.Amount.ToString(CultureInfo.InvariantCulture));
             }
 
-            text.Append('\n').Append(Tr("Čas výroby")).Append(": ").Append(option.BuildSeconds.ToString(CultureInfo.InvariantCulture)).Append(" s");
-            text.Append('\n').Append(Tr("Populace")).Append(": ").Append(option.Population.ToString(CultureInfo.InvariantCulture));
             return text.ToString();
         }
 

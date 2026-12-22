@@ -101,6 +101,15 @@ namespace Rts.Game.Logic
             Kind = units.Count > 0 ? SelectionKind.OwnUnits : SelectionKind.None;
         }
 
+        /// <summary>Odebere jednotku z výběru (Shift + klik v mřížce panelu); nevybranou ignoruje.</summary>
+        public void RemoveUnit(EntityId id)
+        {
+            if (units.Remove(id) && units.Count == 0)
+            {
+                Clear();
+            }
+        }
+
         /// <summary>Vybere jednu budovu (vlastní nebo cizí) nebo cizí jednotku.</summary>
         public void SetSingle(EntityId id, SelectionKind kind)
         {

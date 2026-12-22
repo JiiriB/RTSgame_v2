@@ -26,6 +26,9 @@ namespace Rts.Game.Logic
         /// <summary>Kolik vybraných jednotek se do mřížky nevešlo (ukáže se „+N“).</summary>
         public int GridOverflow { get; init; }
 
+        /// <summary>Nabídka staveb – neprázdná, když je ve výběru vlastní stavitel.</summary>
+        public IReadOnlyList<BuildOption> BuildOptions { get; init; } = new List<BuildOption>();
+
         /// <summary>
         /// Klíč rozložení: mění se, jen když je potřeba ovládací prvky přestavět
         /// (jiný výběr, jiná fronta, jiné schopnosti). Při stejném klíči zobrazení

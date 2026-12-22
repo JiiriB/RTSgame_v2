@@ -25,6 +25,9 @@ namespace Rts.Game.Logic
         /// <summary>Je budova místního hráče? (Jen pak fronta a tlačítka.)</summary>
         public bool IsOwn { get; init; }
 
+        /// <summary>Bod shromáždění (jen vlastní budova, která ho má), jinak null.</summary>
+        public RallyPointInfo? Rally { get; init; }
+
         /// <summary>
         /// Zná tým aktuální stav budovy? Nepřátelská budova v mlze = jen naposledy
         /// viděný stav ze znalosti týmu: panel ukáže název, ne životy ani průběh.

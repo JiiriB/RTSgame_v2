@@ -2,6 +2,8 @@ using System;
 using System.Globalization;
 using Godot;
 using Rts.Game.Logic;
+using Rts.Sim.Commands;
+using Rts.Sim.Data;
 using Rts.Sim.GameWorld;
 
 namespace Rts.Game.View
@@ -9,7 +11,8 @@ namespace Rts.Game.View
     /// <summary>
     /// Ladicí panel (F3, úkol 6.1): číslo kroku, hash stavu, délka kroku simulace
     /// (průměr / maximum), FPS, počet jednotek; přepínače ladicích čar a mlhy
-    /// z pohledu libovolného týmu. Jen čte stav.
+    /// z pohledu libovolného týmu. Stav čte; ladicí příkazy (suroviny, jednotka, hláška,
+    /// limit populace – doplněk 6.4) posílá jako Commandy.
     /// </summary>
     /// <remarks>
     /// V hotové hře půjde vypnout (<see cref="Enabled"/>) – mlha „z pohledu jiného
@@ -23,6 +26,13 @@ namespace Rts.Game.View
         /// <summary>Počet sloupců přepínačů (panel se musí vejít nad nápovědu, viz <see cref="HudLayout"/>).</summary>
         private const int ToggleColumns = 2;
 
+        /// <summary>Kolik od každé suroviny přidá tlačítko.</summary>
+        private const int ResourceGrant = 1000;
+
+        /// <summary>Nabízené limity populace (nízké = jde hned vidět žlutou a červenou).</summary>
+        private static readonly int[] PopulationLimits = { 10, 30, 50, 200, 1000 };
+
+        private int nextNotification;
         private PanelContainer panel = null!;
         private Label stats = null!;
         private OptionButton fogOption = null!;
@@ -40,6 +50,9 @@ namespace Rts.Game.View
 
         /// <summary>Kreslení jednotek (počet nakreslených).</summary>
         public EntityView Entities { get; set; } = null!;
+
+        /// <summary>Kamera – nová jednotka vznikne v místě pohledu.</summary>
+        public RtsCamera Camera { get; set; } = null!;
 
         /// <summary>Skutečný obdélník panelu (kontrola HUD).</summary>
         public Rect2 PanelRect => panel.GetGlobalRect();
@@ -75,7 +88,7 @@ namespace Rts.Game.View
             fogRow.AddChild(new Label { Text = "Mlha:" });
             // Položka i = tým i − 1 (položka 0 = bez mlhy). Id položek nepoužíváme:
             // Godot bere id −1 jako „přiřaď automaticky“, takže NoFog by jako id nefungovalo.
-            fogOption = new OptionButton();
+            fogOption = new OptionButton { FocusMode = Control.FocusModeEnum.None };
             fogOption.AddItem("bez mlhy");
             for (int team = 0; team < FogOfWar.TeamCount; team++)
             {
@@ -86,6 +99,10 @@ namespace Rts.Game.View
             fogOption.ItemSelected += index => FogTeamChanged?.Invoke((int)index + ViewerPerspective.NoFog);
             fogRow.AddChild(fogOption);
             box.AddChild(fogRow);
+            if (Session.World.DebugCommandsAllowed)
+            {
+                AddCommandRows(box);
+            }
 
             Visible = false;
             GetViewport().SizeChanged += PlacePanel;
@@ -101,6 +118,76 @@ namespace Rts.Game.View
             Vector2 size = GetViewport().GetVisibleRect().Size;
             HudRect rect = HudLayout.For(size.X, size.Y).DebugPanel;
             HudStyle.Place(panel, new HudRect(rect.X, rect.Y, rect.Width, 0));
+        }
+
+        /// <summary>
+        /// Ladicí příkazy. Vše jde přes <see cref="GameSession.Issue(Command)"/> – stejnou
+        /// cestou a se stejným zpožděním jako rozkazy hráče.
+        /// </summary>
+        /// <remarks>
+        /// Prvky nemají focus klávesnice: políčko s kurzorem by hráči spolklo klávesy
+        /// ovládání (A, B, čísla skupin) – proto výběr z nabídky místo psaní čísel.
+        /// </remarks>
+        private void AddCommandRows(VBoxContainer box)
+        {
+            var first = new HBoxContainer();
+            box.AddChild(first);
+            first.AddChild(CreateButton("DebugResources", "Suroviny +" + ResourceGrant.ToString(CultureInfo.InvariantCulture), AddResources));
+            first.AddChild(CreateButton("DebugNotify", "Další hláška", SendNotification));
+
+            var limit = new OptionButton { Name = "DebugLimit", FocusMode = Control.FocusModeEnum.None, TooltipText = "Limit populace (pro všechny hráče)" };
+            foreach (int value in PopulationLimits)
+            {
+                limit.AddItem("Limit " + value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            limit.Select(Array.IndexOf(PopulationLimits, Session.World.PopulationLimit));
+            limit.ItemSelected += index => Session.Issue(new DebugSetPopulationLimitCommand(Player, Session.CommandTick, PopulationLimits[(int)index]));
+            first.AddChild(limit);
+
+            var second = new HBoxContainer();
+            box.AddChild(second);
+            var unit = new OptionButton { Name = "DebugUnit", FocusMode = Control.FocusModeEnum.None };
+            foreach (UnitDef type in Session.Data.Units)
+            {
+                unit.AddItem(type.Name);
+            }
+
+            var owner = new OptionButton { Name = "DebugOwner", FocusMode = Control.FocusModeEnum.None };
+            for (int player = 0; player < Session.Map.PlayerCount; player++)
+            {
+                owner.AddItem("hráč " + player.ToString(CultureInfo.InvariantCulture));
+            }
+
+            owner.Select(Player);
+            second.AddChild(unit);
+            second.AddChild(owner);
+            Button create = CreateButton("DebugCreate", "Vytvořit", () => CreateUnit(Session.Data.Units[unit.Selected].Id, owner.Selected));
+            create.TooltipText = "Jednotka vznikne uprostřed obrazovky.";
+            second.AddChild(create);
+        }
+
+        private int Player => Session.Viewer.LocalPlayerId;
+
+        private void AddResources() => Session.Issue(new DebugAddResourcesCommand(Player, Session.CommandTick, ResourceGrant));
+
+        /// <summary>Každý stisk pošle hlášku dalšího druhu (jen druhy, které HUD ukazuje jako text).</summary>
+        private void SendNotification()
+        {
+            NotificationKind[] kinds = Array.FindAll(Enum.GetValues<NotificationKind>(), MessageFeed.IsShown);
+            Session.Issue(new DebugNotifyCommand(Player, Session.CommandTick, kinds[nextNotification % kinds.Length]));
+            nextNotification++;
+        }
+
+        /// <summary>DETERMINISMUS: float se na Fix převádí jen tady; do příkazu jde hotové celé číslo.</summary>
+        private void CreateUnit(string unitId, int ownerId)
+            => Session.Issue(new DebugCreateUnitCommand(Player, Session.CommandTick, unitId, ownerId, FixConvert.GroundPoint(Camera.Focus.X, Camera.Focus.Y, Session.Map)));
+
+        private static Button CreateButton(string name, string text, Action onPressed)
+        {
+            var button = new Button { Name = name, Text = text, FocusMode = Control.FocusModeEnum.None };
+            button.Pressed += onPressed;
+            return button;
         }
 
         /// <summary>Otevře panel a zapne všechny ladicí čáry (parametr <c>--debug</c>).</summary>
@@ -151,7 +238,7 @@ namespace Rts.Game.View
 
         private static CheckBox CreateToggle(string text, Action<bool> onToggled)
         {
-            var toggle = new CheckBox { Text = text };
+            var toggle = new CheckBox { Text = text, FocusMode = Control.FocusModeEnum.None };
             toggle.Toggled += on => onToggled(on);
             return toggle;
         }

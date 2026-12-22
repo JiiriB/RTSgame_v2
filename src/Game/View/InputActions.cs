@@ -57,11 +57,20 @@ namespace Rts.Game.View
         /// <summary>Režim útoku za pohybu (A, pak levé tlačítko).</summary>
         public const string AttackMove = "attack_move";
 
-        /// <summary>Režim stavby kasáren (B, pak levé tlačítko). PROVIZORNÍ do nabídky staveb v HUD (6.4).</summary>
+        /// <summary>Zkratka stavby kasáren (B, pak levé tlačítko); všechny stavby nabízí panel stavitele (6.4).</summary>
         public const string BuildBarracks = "build_barracks";
 
         /// <summary>Zrušit režim (útok za pohybu, stavba) (Esc).</summary>
         public const string Cancel = "cancel";
+
+        /// <summary>Předpona akcí schopností: „ability_0“ až „ability_3“.</summary>
+        private const string AbilityPrefix = "ability_";
+
+        /// <summary>Klávesy schopností – pořadí odpovídá popiskům <see cref="Logic.AbilityTool.Hotkeys"/>.</summary>
+        private static readonly Key[] AbilityKeys = { Key.Q, Key.W, Key.E, Key.R };
+
+        /// <summary>Název akce schopnosti na klávese <paramref name="slot"/> (0 = Q).</summary>
+        public static string Ability(int slot) => AbilityPrefix + slot.ToString(CultureInfo.InvariantCulture);
 
         /// <summary>Předpona akcí skupin: „group_1“ až „group_9“.</summary>
         private const string GroupPrefix = "group_";
@@ -84,6 +93,11 @@ namespace Rts.Game.View
             AddKeys(AttackMove, Key.A);
             AddKeys(BuildBarracks, Key.B);
             AddKeys(Cancel, Key.Escape);
+            for (int slot = 0; slot < AbilityKeys.Length; slot++)
+            {
+                AddKeys(Ability(slot), AbilityKeys[slot]);
+            }
+
             for (int group = 1; group <= Logic.ControlGroups.GroupCount; group++)
             {
                 AddKeys(Group(group), Key.Key0 + group);

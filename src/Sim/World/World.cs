@@ -78,8 +78,9 @@ namespace Rts.Sim.GameWorld
         /// shromáždění u útoku za pohybu (jednotka) – úkol 5.4.
         /// Verze 19: následování spřátelené jednotky – cíl, poslední známá pozice,
         /// přeplánování, rozkaz a cílová místa (úkol 5.5).
+        /// Verze 20: povolení ladicích příkazů (doplněk úkolu 6.4).
         /// </summary>
-        private const int SnapshotVersion = 19;
+        private const int SnapshotVersion = 20;
 
         /// <summary>Hodnota <see cref="WinningTeam"/>, dokud zápas běží nebo když nevyhrál nikdo (remíza).</summary>
         public const int NoTeam = -1;
@@ -209,7 +210,7 @@ namespace Rts.Sim.GameWorld
         /// Limit populace hráče (úkol 4.4). Nastavení zápasu z dat – ve stavu je,
         /// protože snapshot se načítá bez herních dat a výroba podle něj rozhoduje.
         /// </summary>
-        public int PopulationLimit { get; private set; } = DefaultPopulationLimit;
+        public int PopulationLimit { get; internal set; } = DefaultPopulationLimit;
 
         /// <summary>
         /// Kolik stavitelů smí stavět na jedné budově současně (úkol 4.5,
@@ -223,6 +224,13 @@ namespace Rts.Sim.GameWorld
         /// (úkol 4.5, <see cref="MatchOptions.ProductionQueueLimit"/>).
         /// </summary>
         public int ProductionQueueLimit { get; private set; } = DefaultProductionQueueLimit;
+
+        /// <summary>
+        /// Smí se v zápasu použít ladicí příkazy (<see cref="Commands.DebugCommand"/>)?
+        /// Volba zápasu (<see cref="MatchSettings.AllowDebugCommands"/>). DETERMINISMUS:
+        /// rozhoduje o platnosti příkazů, proto patří do stavu, hashe i snapshotu.
+        /// </summary>
+        public bool DebugCommandsAllowed { get; private set; }
 
         /// <summary>Nejdelší id rasy, které snapshot přijme (pojistka proti poškozenému souboru).</summary>
         private const int MaxSnapshotRaceIdLength = 64;
@@ -320,6 +328,7 @@ namespace Rts.Sim.GameWorld
                 throw new ArgumentException("Hráčů je " + settings.Players.Count + ", mapa má jen " + map.PlayerCount + " startů.", nameof(settings));
             }
 
+            DebugCommandsAllowed = settings.AllowDebugCommands;
             PopulationLimit = data.Match.PopulationLimit;
             MaxBuildersPerSite = data.Match.MaxBuildersPerSite;
             ProductionQueueLimit = data.Match.ProductionQueueLimit;
@@ -1284,6 +1293,7 @@ namespace Rts.Sim.GameWorld
             hasher.Add(PopulationLimit);
             hasher.Add(MaxBuildersPerSite);
             hasher.Add(ProductionQueueLimit);
+            hasher.Add(DebugCommandsAllowed);
 
             foreach (int team in teams)
             {
@@ -1364,6 +1374,7 @@ namespace Rts.Sim.GameWorld
             writer.Write(PopulationLimit);
             writer.Write(MaxBuildersPerSite);
             writer.Write(ProductionQueueLimit);
+            writer.Write(DebugCommandsAllowed);
 
             foreach (int team in teams)
             {
@@ -1459,6 +1470,7 @@ namespace Rts.Sim.GameWorld
             int populationLimit = reader.ReadInt32();
             int maxBuilders = reader.ReadInt32();
             int queueLimit = reader.ReadInt32();
+            bool debugCommands = reader.ReadBoolean();
 
             if (tick < 0 || nextId < 1 || nextOrderId < 1 || populationLimit < 1 || populationLimit > DataLimits.MaxPopulationLimit
                 || maxBuilders < 1 || maxBuilders > DataLimits.MaxBuildersPerSite
@@ -1473,6 +1485,7 @@ namespace Rts.Sim.GameWorld
                 nextEntityId = nextId,
                 nextMoveOrderId = nextOrderId,
                 PopulationLimit = populationLimit,
+                DebugCommandsAllowed = debugCommands,
                 MaxBuildersPerSite = maxBuilders,
                 ProductionQueueLimit = queueLimit,
             };

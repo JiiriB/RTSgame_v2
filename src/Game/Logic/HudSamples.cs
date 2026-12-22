@@ -36,7 +36,14 @@ namespace Rts.Game.Logic
 
             foreach (int count in new[] { 2, SelectionPanelBuilder.MaxGridEntries, populationLimit })
             {
-                samples.Add(("mřížka " + count, Grid(data.Units, player, count)));
+                samples.Add(("mřížka " + count, Grid(data.Units, player, count, SelectionPanelBuilder.MaxGridEntries, new List<BuildOption>())));
+                foreach (UnitDef builder in data.Units)
+                {
+                    if (builder.CanBuild.Count > 0)
+                    {
+                        samples.Add(("mřížka se stavbami " + builder.Id + " " + count, Grid(data.Units, player, count, SelectionPanelBuilder.MaxGridEntriesWithBuildMenu, BuildMenu(data, builder, player))));
+                    }
+                }
             }
 
             foreach (BuildingDef building in data.Buildings)
@@ -53,6 +60,18 @@ namespace Rts.Game.Logic
             return samples;
         }
 
+        /// <summary>Nabídka staveb stavitele; první budova s klávesovou zkratkou (delší text).</summary>
+        private static List<BuildOption> BuildMenu(GameData data, UnitDef type, int player)
+        {
+            var options = new List<BuildOption>();
+            foreach (string id in type.CanBuild)
+            {
+                options.Add(BuildTool.Describe(data.GetBuilding(id), player, canAfford: true, hasShortcut: options.Count == 0));
+            }
+
+            return options;
+        }
+
         private static SelectionPanelContent Unit(GameData data, UnitDef type, int player)
         {
             var abilities = new List<AbilityInfo>();
@@ -65,6 +84,7 @@ namespace Rts.Game.Logic
                     CooldownTicks = SampleCooldown,
                     CooldownLeftTicks = SampleCooldownLeft,
                     Icon = new Portrait(Portrait.ActiveAbilityColor, PlayerPalette.Neutral, "Uk"),
+                    Slot = i,
                 });
             }
 
@@ -72,8 +92,10 @@ namespace Rts.Game.Logic
             {
                 Kind = SelectionPanelKind.SingleUnit,
                 LayoutKey = "sample-unit:" + type.Id,
+                BuildOptions = BuildMenu(data, type, player),
                 Unit = new UnitPanelInfo
                 {
+                    IsOwn = true,
                     OwnerId = player,
                     Name = type.Name,
                     Portrait = Portrait.ForUnit(type, player),
@@ -92,10 +114,10 @@ namespace Rts.Game.Logic
             };
         }
 
-        private static SelectionPanelContent Grid(IReadOnlyList<UnitDef> types, int player, int count)
+        private static SelectionPanelContent Grid(IReadOnlyList<UnitDef> types, int player, int count, int limit, List<BuildOption> build)
         {
             var grid = new List<UnitGridEntry>();
-            for (int i = 0; i < Math.Min(count, SelectionPanelBuilder.MaxGridEntries); i++)
+            for (int i = 0; i < Math.Min(count, limit); i++)
             {
                 UnitDef type = types[i % types.Count];
                 grid.Add(new UnitGridEntry(EntityId.None, type.Name, Portrait.ForUnit(type, player), 1f));
@@ -104,7 +126,8 @@ namespace Rts.Game.Logic
             return new SelectionPanelContent
             {
                 Kind = SelectionPanelKind.UnitGrid,
-                LayoutKey = "sample-grid:" + count,
+                LayoutKey = "sample-grid:" + count + ":" + (build.Count > 0 ? build[0].BuildingId : string.Empty),
+                BuildOptions = build,
                 Grid = grid,
                 GridOverflow = count - grid.Count,
             };
@@ -150,8 +173,20 @@ namespace Rts.Game.Logic
                     QueueLimit = queueLimit,
                     Hold = hold,
                     Options = options,
+                    Rally = new RallyPointInfo { Kind = RallyKind.Friendly, TargetName = LongestUnitName(data) },
                 },
             };
+        }
+
+        private static string LongestUnitName(GameData data)
+        {
+            string longest = string.Empty;
+            foreach (UnitDef unit in data.Units)
+            {
+                longest = unit.Name.Length > longest.Length ? unit.Name : longest;
+            }
+
+            return longest;
         }
 
         /// <summary>Nejdelší název typu útoku / brnění – nejhorší případ šířky textu.</summary>

@@ -158,6 +158,7 @@ namespace Rts.Game.View
             OrderKind.Build => new RgbColor(0.3f, 0.6f, 1f),
             OrderKind.Follow => new RgbColor(0.2f, 0.95f, 0.95f),
             OrderKind.Rally => new RgbColor(1f, 1f, 1f),
+            OrderKind.Ability => new RgbColor(0.75f, 0.4f, 1f),
             _ => new RgbColor(0.3f, 1f, 0.3f),
         };
     }

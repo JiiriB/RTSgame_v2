@@ -29,5 +29,8 @@ namespace Rts.Game.Logic
 
         /// <summary>Bod shromáždění budovy.</summary>
         Rally,
+
+        /// <summary>Seslání schopnosti na cíl (6.4).</summary>
+        Ability,
     }
 }

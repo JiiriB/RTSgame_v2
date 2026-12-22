@@ -32,6 +32,9 @@ namespace Rts.Game.Logic
         /// <summary>Zástupná ikona.</summary>
         public Portrait Icon { get; init; }
 
+        /// <summary>Klávesa schopnosti (<see cref="AbilityTool.Hotkeys"/>), nebo <see cref="AbilityTool.NoSlot"/>.</summary>
+        public int Slot { get; init; } = AbilityTool.NoSlot;
+
         /// <summary>Je schopnost právě na cooldownu?</summary>
         public bool IsCoolingDown => CooldownLeftTicks > 0;
 

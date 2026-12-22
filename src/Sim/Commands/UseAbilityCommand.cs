@@ -63,29 +63,45 @@ namespace Rts.Sim.Commands
         /// </summary>
         public AbilityProblem Check(World world)
         {
-            if (!World.IsValidPlayer(PlayerId) || !world.TryGetEntity(UnitId, out Entity? unit)
-                || unit.OwnerId != PlayerId || unit.Combatant == null || unit.UnitType == null)
+            AbilityProblem problem = FindAbility(world, PlayerId, UnitId, AbilityId, out Entity? unit, out int index);
+            if (problem != AbilityProblem.None)
             {
+                return problem;
+            }
+
+            return IsValidTarget(world, unit!)
+                ? AbilityEffects.CheckReady(world, unit!, index, beforeCombatPhase: true)
+                : AbilityProblem.InvalidTarget;
+        }
+
+        /// <summary>
+        /// Jde schopnost seslat, bez ohledu na cíl? Ptá se prezentace, než hráče nechá
+        /// vybírat cíl (úkol 6.4) – stejná pravidla jako <see cref="Check"/>. Nic nemění.
+        /// </summary>
+        public static AbilityProblem CheckCaster(World world, int playerId, EntityId unitId, string abilityId)
+        {
+            AbilityProblem problem = FindAbility(world, playerId, unitId, abilityId, out Entity? unit, out int index);
+            return problem != AbilityProblem.None ? problem : AbilityEffects.CheckReady(world, unit!, index, beforeCombatPhase: true);
+        }
+
+        /// <summary>Najde sesílatele a jeho aktivní schopnost, nebo vrátí důvod, proč to nejde.</summary>
+        private static AbilityProblem FindAbility(World world, int playerId, EntityId unitId, string abilityId, out Entity? unit, out int index)
+        {
+            index = -1;
+            if (!World.IsValidPlayer(playerId) || !world.TryGetEntity(unitId, out unit)
+                || unit.OwnerId != playerId || unit.Combatant == null || unit.UnitType == null)
+            {
+                unit = null;
                 return AbilityProblem.InvalidUnit;
             }
 
-            int index = unit.UnitType.IndexOfAbility(AbilityId);
+            index = unit.UnitType.IndexOfAbility(abilityId);
             if (index < 0)
             {
                 return AbilityProblem.UnknownAbility;
             }
 
-            if (unit.UnitType.AbilityDefs[index].Type != AbilityType.Active)
-            {
-                return AbilityProblem.NotActive;
-            }
-
-            if (!IsValidTarget(world, unit))
-            {
-                return AbilityProblem.InvalidTarget;
-            }
-
-            return AbilityEffects.CheckReady(world, unit, index, beforeCombatPhase: true);
+            return unit.UnitType.AbilityDefs[index].Type == AbilityType.Active ? AbilityProblem.None : AbilityProblem.NotActive;
         }
 
         /// <inheritdoc/>

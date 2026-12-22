@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Godot;
 using Rts.Game.Logic;
+using Rts.Sim.Commands;
 using Rts.Sim.Core;
 using Rts.Sim.Data;
 using Rts.Sim.GameWorld;
@@ -9,8 +10,8 @@ namespace Rts.Game.View
 {
     /// <summary>
     /// Ovládání myší a klávesnicí (úkol 6.2): výběr (klik, obdélník, Shift, dvojklik),
-    /// kontextový příkaz pravým tlačítkem, útok za pohybu (A + levé), stavba kasáren
-    /// (B + levé) a skupiny (Ctrl + 1–9, 1–9, dvojí stisk = kamera na skupinu).
+    /// kontextový příkaz pravým tlačítkem, útok za pohybu (A + levé), stavba (nabídka
+    /// v panelu nebo B + levé), schopnosti (ikona nebo Q–R + levé) a skupiny (Ctrl + 1–9, 1–9, dvojí stisk = kamera na skupinu).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -23,7 +24,7 @@ namespace Rts.Game.View
     /// <para>
     /// Technika „režimy vstupu“ (input modes / stavový automat): levé tlačítko znamená
     /// v běžném režimu „vyber“, v režimu útoku za pohybu „sem zaútoč“ a v režimu stavby
-    /// „tady stav“. Pravé tlačítko nebo Esc režim zruší.
+    /// „tady stav“, v režimu schopnosti „na tohohle sešli“. Pravé tlačítko nebo Esc režim zruší.
     /// </para>
     /// </remarks>
     public partial class PlayerInput : Node
@@ -45,6 +46,8 @@ namespace Rts.Game.View
 
         private InputMode mode = InputMode.Normal;
         private BuildingDef? buildType;
+        private AbilityDef? ability;
+        private EntityId abilityCaster;
         private bool pressing;
         private bool dragging;
         private bool doubleClick;
@@ -69,6 +72,9 @@ namespace Rts.Game.View
 
             /// <summary>Levé tlačítko = místo stavby.</summary>
             Build,
+
+            /// <summary>Levé tlačítko = cíl schopnosti.</summary>
+            Ability,
         }
 
         /// <summary>Relace (stav a fronta příkazů).</summary>
@@ -193,7 +199,7 @@ namespace Rts.Game.View
             {
                 StartBuildMode();
             }
-            else
+            else if (!HandleAbilityKeys(@event))
             {
                 HandleGroupKeys(@event);
                 return;
@@ -208,6 +214,11 @@ namespace Rts.Game.View
             if (Session == null)
             {
                 return;
+            }
+
+            if (mode == InputMode.Ability && AbilityTool.CasterOf(Session.World, Player, Selection)?.Id != abilityCaster)
+            {
+                SetMode(InputMode.Normal); // výběr se změnil (skupina, minimapa, smrt sesílatele)
             }
 
             UpdateBuildGhost();
@@ -239,6 +250,10 @@ namespace Rts.Game.View
 
                 case InputMode.Build:
                     PlaceBuilding(mouse);
+                    return;
+
+                case InputMode.Ability:
+                    CastAbility(mouse);
                     return;
             }
 
@@ -389,11 +404,97 @@ namespace Rts.Game.View
                 return;
             }
 
-            buildType = BuildTool.BarracksFor(Session.World, Session.Data, Selection.LiveUnits(Session.World));
-            if (buildType != null)
+            BuildingDef? barracks = BuildTool.BarracksFor(Session.World, Session.Data, Selection.LiveUnits(Session.World));
+            if (barracks != null)
             {
+                StartBuild(barracks.Id);
+            }
+        }
+
+        /// <summary>
+        /// Začne umisťovat budovu – klik v nabídce staveb panelu (úkol 6.4) i klávesa B.
+        /// Zda ji vybraní stavitelé umí a zda je na ni dost surovin, ověří až příkaz.
+        /// </summary>
+        public void StartBuild(string buildingId)
+        {
+            if (Selection.Kind == SelectionKind.OwnUnits)
+            {
+                buildType = Session.Data.GetBuilding(buildingId);
                 SetMode(InputMode.Build);
             }
+        }
+
+        /// <summary>Shift + klik v mřížce panelu: odebere jednotku z výběru.</summary>
+        public void RemoveUnit(EntityId id) => Selection.RemoveUnit(id);
+
+        /// <summary>
+        /// Začne vybírat cíl schopnosti (ikona v panelu nebo Q–R, úkol 6.4). Nepřipravená
+        /// schopnost (cooldown, mana, suroviny) režim nezapne a hráč hned vidí důvod.
+        /// </summary>
+        /// <param name="slot">Číslo klávesy (<see cref="AbilityTool.Hotkeys"/>).</param>
+        /// <returns>False, když vybraná jednotka na té klávese nic nemá.</returns>
+        public bool StartAbility(int slot)
+        {
+            Entity? caster = AbilityTool.CasterOf(Session.World, Player, Selection);
+            AbilityDef? chosen = caster == null ? null : AbilityTool.InSlot(caster.UnitType!, slot);
+            if (chosen == null)
+            {
+                return false;
+            }
+
+            AbilityProblem problem = UseAbilityCommand.CheckCaster(Session.World, Player, caster!.Id, chosen.Id);
+            if (problem != AbilityProblem.None)
+            {
+                SetMode(InputMode.Normal);
+                Reject("Schopnost nelze použít: " + AbilityProblemText.Describe(problem));
+                return true;
+            }
+
+            ability = chosen;
+            abilityCaster = caster.Id;
+            SetMode(InputMode.Ability);
+            return true;
+        }
+
+        /// <summary>Je zapnuté vybírání cíle schopnosti? (Kontrola HUD.)</summary>
+        public bool IsAbilityMode => mode == InputMode.Ability;
+
+        /// <summary>Právě umisťovaná budova, nebo null (kontrola HUD).</summary>
+        public BuildingDef? PlacedBuilding => mode == InputMode.Build ? buildType : null;
+
+        private bool HandleAbilityKeys(InputEvent @event)
+        {
+            for (int slot = 0; slot < AbilityTool.Hotkeys.Count; slot++)
+            {
+                if (@event.IsActionPressed(InputActions.Ability(slot)))
+                {
+                    return StartAbility(slot);
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Levé tlačítko v režimu schopnosti; při špatném cíli režim zůstane, ať jde zkusit jiný.</summary>
+        private void CastAbility(Vector2 mouse)
+        {
+            PickTarget target = PickAt(mouse);
+            IssuedOrder order = OrderResolver.Ability(Session.World, Player, Session.CommandTick, Selection, ability!.Id, target, out AbilityProblem problem);
+            if (problem != AbilityProblem.None)
+            {
+                Reject("Schopnost nelze použít: " + AbilityProblemText.Describe(problem));
+                return;
+            }
+
+            Issue(order, new Vector3(PositionInterpolator.ToFloat(order.Marker.X), 0, PositionInterpolator.ToFloat(order.Marker.Y)));
+            SetMode(InputMode.Normal);
+        }
+
+        /// <summary>Ukáže na chvíli v nápovědě, proč klik nic neudělal.</summary>
+        private void Reject(string reason)
+        {
+            rejection = reason;
+            rejectionUntil = Time.GetTicksMsec() / 1000.0 + RejectionHintSeconds;
         }
 
         private void PlaceBuilding(Vector2 mouse)
@@ -408,8 +509,7 @@ namespace Rts.Game.View
             if (problem != BuildProblem.None)
             {
                 // Místo nejde – příkaz se nepošle, hráč hned vidí důvod (krok 1 podle znalosti týmu).
-                rejection = "Stavbu nelze zadat: " + BuildProblemText.Describe(problem);
-                rejectionUntil = Time.GetTicksMsec() / 1000.0 + RejectionHintSeconds;
+                Reject("Stavbu nelze zadat: " + BuildProblemText.Describe(problem));
                 return;
             }
 
@@ -586,7 +686,7 @@ namespace Rts.Game.View
             }
 
             // PROVIZORNÍ „vlastní kurzor“ útoku za pohybu: systémový křížek (grafika kurzoru přijde s HUD).
-            Input.SetDefaultCursorShape(mode == InputMode.AttackMove ? Input.CursorShape.Cross : Input.CursorShape.Arrow);
+            Input.SetDefaultCursorShape(mode is InputMode.AttackMove or InputMode.Ability ? Input.CursorShape.Cross : Input.CursorShape.Arrow);
         }
 
         private void UpdateBuildGhost()
@@ -613,6 +713,7 @@ namespace Rts.Game.View
             {
                 InputMode.AttackMove => "Útok za pohybu: levé tlačítko = cíl, pravé tlačítko / Esc = zrušit",
                 InputMode.Build => "Stavba: " + buildType?.Name + " – levé tlačítko = postavit, pravé tlačítko / Esc = zrušit",
+                InputMode.Ability => ability?.Name + ": levé tlačítko = nepřátelská jednotka, pravé tlačítko / Esc = zrušit",
                 _ => string.Empty,
             };
 

@@ -30,6 +30,7 @@ namespace Rts.Game
 	/// (tým, −1 = bez mlhy), <c>--debug</c> (panel a všechny ladicí čáry),
 	/// <c>--screenshot=cesta.png</c> (uložit snímek a skončit), <c>--frames=N</c>,
 	/// <c>--select=unit|units|building</c> (ladicí výběr pro snímek HUD),
+	/// <c>--data=složka</c> (jiná herní data, např. s testovací schopností),
 	/// <c>--hud-check</c> (změří části HUD při různých velikostech okna a skončí, <see cref="HudCheck"/>).
 	/// </para>
 	/// </remarks>
@@ -56,10 +57,12 @@ namespace Rts.Game
 		private PlayerInput playerInput = null!;
 		private Hud hud = null!;
 		private InputFeedback feedback = null!;
+		private RallyView rally = null!;
 
 		private string? screenshotPath;
 		private string? selectOnStart;
 		private int screenshotFrames = DefaultScreenshotFrames;
+		private bool hudCheck;
 		private int frame;
 
 		/// <summary>Načte zápas a postaví zobrazení.</summary>
@@ -69,10 +72,13 @@ namespace Rts.Game
 			InputActions.EnsureDefaults();
 
 			string mapFile = DefaultMapFile;
+
+			// Složka data/ vedle project.godot. (Pro exportovanou hru se bude muset
+			// data přibalit – to vyřeší úkol na export.)
+			string dataDirectory = ProjectSettings.GlobalizePath("res://data");
 			int fastForward = 0;
 			int? fogTeam = null;
 			bool debug = false;
-			bool hudCheck = false;
 			float? zoom = null;
 			foreach (string arg in OS.GetCmdlineUserArgs())
 			{
@@ -92,6 +98,10 @@ namespace Rts.Game
 				else if (arg.StartsWith("--zoom=", StringComparison.Ordinal))
 				{
 					zoom = float.Parse(value, CultureInfo.InvariantCulture);
+				}
+				else if (arg.StartsWith("--data=", StringComparison.Ordinal))
+				{
+					dataDirectory = value;
 				}
 				else if (arg == "--hud-check")
 				{
@@ -115,9 +125,6 @@ namespace Rts.Game
 				}
 			}
 
-			// Složka data/ vedle project.godot. (Pro exportovanou hru se bude muset
-			// data přibalit – to vyřeší úkol na export.)
-			string dataDirectory = ProjectSettings.GlobalizePath("res://data");
 			try
 			{
 				session = new GameSession(dataDirectory, mapFile, DemoSeed, LocalPlayerId);
@@ -160,7 +167,7 @@ namespace Rts.Game
 
 			if (hudCheck)
 			{
-				AddChild(new HudCheck { Name = "HudCheck", Hud = hud, Feedback = feedback, Debug = debugPanel });
+				AddChild(new HudCheck { Name = "HudCheck", Hud = hud, Feedback = feedback, Debug = debugPanel, PlayerInput = playerInput, Rally = rally, ShotPrefix = screenshotPath?.Replace(".png", string.Empty, StringComparison.OrdinalIgnoreCase) });
 			}
 		}
 
@@ -181,10 +188,11 @@ namespace Rts.Game
 			}
 
 			entities.UpdateUnits(session, playerInput.Selection);
+			rally.Redraw(session, playerInput.Selection);
 			overlay.Redraw(session, rtsCamera.Focus);
 
 			frame++;
-			if (screenshotPath != null && frame == screenshotFrames)
+			if (screenshotPath != null && !hudCheck && frame == screenshotFrames)
 			{
 				SaveScreenshot(screenshotPath);
 				GetTree().Quit();
@@ -206,6 +214,10 @@ namespace Rts.Game
 			AddChild(entities);
 			entities.Build(game.Data.Movement);
 
+			// Bod shromáždění vybrané budovy (6.4).
+			rally = new RallyView { Name = "Rally" };
+			AddChild(rally);
+
 			overlay = new DebugOverlay { Name = "DebugOverlay" };
 			AddChild(overlay);
 
@@ -219,7 +231,7 @@ namespace Rts.Game
 			playerInput = new PlayerInput { Name = "PlayerInput", Session = game, Camera = rtsCamera, Entities = entities, Feedback = feedback };
 			AddChild(playerInput);
 
-			debugPanel = new DebugPanel { Name = "DebugPanel", Session = game, Overlay = overlay, Entities = entities };
+			debugPanel = new DebugPanel { Name = "DebugPanel", Session = game, Overlay = overlay, Entities = entities, Camera = rtsCamera };
 			debugPanel.FogTeamChanged += team =>
 			{
 				game.Viewer.FogTeam = team;
@@ -231,6 +243,9 @@ namespace Rts.Game
 			// těžit“ vybere stavitele přes ovládání (výběr je lokální, ne stav simulace).
 			// Minimapa (6.5): klik levým hýbe kamerou, pravým zadá příkaz přes ovládání.
 			hud = new Hud { Name = "Hud", Session = game, Selection = playerInput.Selection, Camera = rtsCamera, Terrain = terrain, Entities = entities, IsAttackMoveMode = () => playerInput.IsAttackMoveMode };
+			hud.UnitRemoveRequested += id => playerInput.RemoveUnit(id);
+			hud.BuildRequested += id => playerInput.StartBuild(id);
+			hud.AbilityRequested += slot => playerInput.StartAbility(slot);
 			hud.MinimapAttackMove += point => playerInput.AttackMoveAtMapPoint(point);
 			hud.MinimapCommand += point => playerInput.CommandAtMapPoint(point);
 			hud.UnitsRequested += units => playerInput.SelectUnits(units);

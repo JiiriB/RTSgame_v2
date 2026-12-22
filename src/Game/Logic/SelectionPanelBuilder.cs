@@ -28,6 +28,9 @@ namespace Rts.Game.Logic
         /// <summary>Nejvýš tolik ikon v mřížce víc jednotek; další jen „+N“.</summary>
         public const int MaxGridEntries = 48;
 
+        /// <summary>Totéž, když vedle mřížky stojí nabídka staveb (mřížka je užší).</summary>
+        public const int MaxGridEntriesWithBuildMenu = 35;
+
         /// <summary>Popíše výběr <paramref name="selection"/> z pohledu <paramref name="viewer"/>.</summary>
         public static SelectionPanelContent Describe(World world, GameData data, ViewerPerspective viewer, Selection selection)
         {
@@ -51,14 +54,16 @@ namespace Rts.Game.Logic
                 return SelectionPanelContent.Empty;
             }
 
+            List<BuildOption> build = BuildTool.Options(world, data, units);
             if (units.Count == 1)
             {
-                return SingleUnit(world, data, units[0]);
+                return SingleUnit(world, data, units[0], own: true, build);
             }
 
-            var grid = new List<UnitGridEntry>(System.Math.Min(units.Count, MaxGridEntries));
-            var key = new StringBuilder("grid");
-            for (int i = 0; i < units.Count && i < MaxGridEntries; i++)
+            int limit = build.Count > 0 ? MaxGridEntriesWithBuildMenu : MaxGridEntries;
+            var grid = new List<UnitGridEntry>(System.Math.Min(units.Count, limit));
+            var key = new StringBuilder("grid").Append(BuildKey(build));
+            for (int i = 0; i < units.Count && i < limit; i++)
             {
                 Entity unit = units[i];
                 UnitPanelInfo info = DescribeUnit(world, data, unit);
@@ -70,7 +75,8 @@ namespace Rts.Game.Logic
             {
                 Kind = SelectionPanelKind.UnitGrid,
                 Grid = grid,
-                GridOverflow = System.Math.Max(0, units.Count - MaxGridEntries),
+                GridOverflow = System.Math.Max(0, units.Count - limit),
+                BuildOptions = build,
                 LayoutKey = key.ToString(),
             };
         }
@@ -81,7 +87,7 @@ namespace Rts.Game.Logic
             if (world.TryGetEntity(selection.Single, out Entity? unit))
             {
                 // Cizí jednotku v mlze nepopisujeme (výběr ji po kroku i tak zapomene).
-                return viewer.IsUnitVisible(world, unit) ? SingleUnit(world, data, unit) : SelectionPanelContent.Empty;
+                return viewer.IsUnitVisible(world, unit) ? SingleUnit(world, data, unit, own: false, new List<BuildOption>()) : SelectionPanelContent.Empty;
             }
 
             BuildingPanelInfo? building = DescribeBuilding(world, data, viewer, selection);
@@ -101,20 +107,33 @@ namespace Rts.Game.Logic
             return new SelectionPanelContent { Kind = SelectionPanelKind.Building, Building = building, LayoutKey = key.ToString() };
         }
 
-        /// <summary>Obsah panelu s jednou jednotkou.</summary>
-        private static SelectionPanelContent SingleUnit(World world, GameData data, Entity unit)
+        /// <summary>Část klíče rozložení pro nabídku staveb (jiná nabídka = jiná tlačítka).</summary>
+        private static string BuildKey(List<BuildOption> build)
         {
-            UnitPanelInfo info = DescribeUnit(world, data, unit);
+            var key = new StringBuilder();
+            foreach (BuildOption option in build)
+            {
+                key.Append("/").Append(option.BuildingId);
+            }
+
+            return key.ToString();
+        }
+
+        /// <summary>Obsah panelu s jednou jednotkou.</summary>
+        private static SelectionPanelContent SingleUnit(World world, GameData data, Entity unit, bool own, List<BuildOption> build)
+        {
+            UnitPanelInfo info = DescribeUnit(world, data, unit, own);
             return new SelectionPanelContent
             {
                 Kind = SelectionPanelKind.SingleUnit,
                 Unit = info,
-                LayoutKey = "unit:" + unit.Id.Value + ":" + info.Abilities.Count + ":" + (info.MaxMana > 0),
+                BuildOptions = build,
+                LayoutKey = "unit:" + unit.Id.Value + ":" + info.Abilities.Count + ":" + (info.MaxMana > 0) + ":" + own + BuildKey(build),
             };
         }
 
         /// <summary>Podrobnosti jednotky ze stavu (životy, mana, cooldowny) a z dat typu.</summary>
-        public static UnitPanelInfo DescribeUnit(World world, GameData data, Entity unit)
+        public static UnitPanelInfo DescribeUnit(World world, GameData data, Entity unit, bool own = false)
         {
             UnitDef? type = unit.UnitType;
             Combatant? combatant = unit.Combatant;
@@ -145,6 +164,7 @@ namespace Rts.Game.Logic
                     CooldownTicks = ability.Cooldown,
                     CooldownLeftTicks = left,
                     Icon = Portrait.ForAbility(ability),
+                    Slot = AbilityTool.SlotOf(type, i),
                 });
             }
 
@@ -152,6 +172,7 @@ namespace Rts.Game.Logic
             {
                 Id = unit.Id,
                 OwnerId = unit.OwnerId,
+                IsOwn = own,
                 Name = type.Name,
                 Portrait = Portrait.ForUnit(type, unit.OwnerId),
                 Hp = combatant != null ? PanelFormat.CeilHp(combatant.Hp) : type.MaxHp,
@@ -177,7 +198,7 @@ namespace Rts.Game.Logic
             int player = viewer.LocalPlayerId;
             if (world.TryGetBuilding(selection.Single, out Building? real) && viewer.KnowsBuildingLive(world, real))
             {
-                return LiveBuilding(world, data, real, player);
+                return LiveBuilding(world, data, real, viewer);
             }
 
             // Naposledy viděný stav: typ a vlastník ze znalosti týmu (budova mohla být
@@ -208,8 +229,9 @@ namespace Rts.Game.Logic
         }
 
         /// <summary>Budova, jejíž aktuální stav tým zná.</summary>
-        private static BuildingPanelInfo LiveBuilding(World world, GameData data, Building building, int player)
+        private static BuildingPanelInfo LiveBuilding(World world, GameData data, Building building, ViewerPerspective viewer)
         {
+            int player = viewer.LocalPlayerId;
             bool own = building.OwnerId == player;
             var queue = new List<QueueSlotInfo>();
             var options = new List<ProduceOption>();
@@ -259,6 +281,7 @@ namespace Rts.Game.Logic
                 QueueLimit = world.ProductionQueueLimit,
                 Hold = own ? building.Hold : ProductionHold.None,
                 Options = options,
+                Rally = RallyPointInfo.Of(world, viewer, building.Id),
             };
         }
 

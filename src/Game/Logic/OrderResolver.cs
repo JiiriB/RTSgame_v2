@@ -86,6 +86,25 @@ namespace Rts.Game.Logic
         }
 
         /// <summary>
+        /// Seslání schopnosti jedinou vybranou jednotkou na objekt pod kurzorem (úkol 6.4).
+        /// Příkaz vznikne, jen když projde kontrolou simulace (<see cref="UseAbilityCommand.Check"/>);
+        /// jinak hráč hned dostane důvod a může zkusit jiný cíl.
+        /// </summary>
+        public static IssuedOrder Ability(World world, int playerId, int tick, Selection selection, string abilityId, PickTarget target, out AbilityProblem problem)
+        {
+            Entity? caster = AbilityTool.CasterOf(world, playerId, selection);
+            if (caster == null)
+            {
+                problem = AbilityProblem.InvalidUnit;
+                return IssuedOrder.Nothing;
+            }
+
+            var command = new UseAbilityCommand(playerId, tick, caster.Id, abilityId, target.Id);
+            problem = command.Check(world);
+            return problem == AbilityProblem.None ? Single(OrderKind.Ability, target.Center, command) : IssuedOrder.Nothing;
+        }
+
+        /// <summary>
         /// Stavba budovy: zkontroluje místo podle znalosti týmu (krok 1, <see cref="BuildCommand.Check"/>)
         /// a jen při úspěchu vrátí příkaz. Důvod odmítnutí jde hráči ukázat hned.
         /// </summary>

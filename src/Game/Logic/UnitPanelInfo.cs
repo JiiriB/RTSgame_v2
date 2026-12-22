@@ -15,6 +15,9 @@ namespace Rts.Game.Logic
         /// <summary>Vlastník.</summary>
         public int OwnerId { get; init; }
 
+        /// <summary>Patří místnímu hráči? Jen pak jde ikonou seslat schopnost.</summary>
+        public bool IsOwn { get; init; }
+
         /// <summary>Název typu (klíč překladu).</summary>
         public string Name { get; init; } = string.Empty;
 
