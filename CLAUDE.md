@@ -1030,7 +1030,7 @@ Každé pravidlo má vlastní roli a vlastní fázi:
 - **Takt:** pevný krok + akumulátor (`TickClock`), nejvýš 5 kroků za snímek (zbytek
   času se zahodí). Interpolace mezi dvěma posledními kroky – obraz je o krok
   (100 ms) pozadu; skok > 4 dlaždice se neinterpoluje (teleport).
-- **Terén:** jedna rovina přes celou mapu, **indexová splatmapa** (číslo povrchu
+- **Terén:** síť po kusech (viz „Výška terénu a voda“), **indexová splatmapa** (číslo povrchu
   na dlaždici + pole textur `Texture2DArray`, bilineární prolínání 4 sousedů
   v shaderu) – libovolný počet povrchů z dat bez změny shaderu. Chybí-li textura
   z `surfaces.json`, vyrobí se zástupná (šum v barvě povrchu). Voda, skály
@@ -1057,6 +1057,32 @@ Každé pravidlo má vlastní roli a vlastní fázi:
 - Naměřeno (ladicí panel, okno 1600 × 900, GTX 1660 Ti): mapa 256 × 256, 30 jednotek:
   krok ~0,4 ms, ~57 FPS se všemi ladicími čarami; mapa 512 × 512, 120 jednotek:
   krok ~1,5 ms.
+
+### Výška terénu a voda (úkol 6.5a, 12/2026)
+- **Jen vzhled:** simulace výšku nezná; test `HeightDoesNotChangeHash` porovnává hash
+  v každém z 1 000 kroků na mapě s výškou a bez ní.
+- **Formát mapy verze 2:** nepovinný klíč `version` (chybí = 1) a nepovinná sekce
+  `[visual.height]` – výšky rohů v **celých cm** (Sim nesmí používat float), `hodnota*počet`
+  = opakování. Hodnoty v `/data/terrain_looks.json` (PROVIZORNÍ): hladina −0,15 m, dno
+  −0,5 / −2 m, skály 2 m + šum 0–1,5 m, let 3 m, limit svahu 40 %.
+- **`TerrainHeights`** (`src/Game/Logic`) je jediný zdroj výšky pro síť, objekty, myš i kameru.
+  Mřížka má krok ½ dlaždice: bod, kterého se dotýká souš, zůstává na úrovni souše, břeh
+  a pata skály jsou proto celé ve vodní / skalní dlaždici a i jednodlaždicový brod má dno.
+- **Síť:** kusy 32 × 32 dlaždic sdílejí jednu plochou mřížku, výšku jim dá vertex shader
+  z textury (R32F). Úhlopříčka trojúhelníků musí být stejná v `TerrainView` i `HeightAt`.
+  Vrcholy se převádějí ze světové polohy (`skip_vertex_transform`), jinak mezi kusy
+  problikávají tečky.
+- **Objekty:** chodec stojí na dně (brodí se), způsob pohybu, který smí do hluboké vody
+  (naval, hybrid), je na hladině, letec 3 m nad povrchem. Budova na průměru své plochy,
+  podstava sahá k nejnižšímu bodu. Kroužky se na svahu zkosí. Co by zmizelo pod
+  hladinou (ryby v hluboké vodě), plave.
+- **Myš:** `RtsCamera.TryGroundUnderMouse` protíná terén i hladinu (postup po paprsku + půlení);
+  tažení kamery používá rovinu ve výšce uchopeného bodu (jinak se kamera na útesu trhá).
+- **Kamera:** zvedá se s kopcem v bodě pohledu a drží aspoň 4 m nad terénem pod sebou.
+- **Varování svahu:** `MapSlopeCheck` (generátor i hra, `GameSession.MapWarnings`); u vody se
+  hlídá výška rohu nad 0, protože hladina je všude stejná.
+- Nová věc kreslená na mapě musí brát výšku z `GameSession.Heights`, nikdy y = 0.
+- Naměřeno: mapa 512 × 512, 120 jednotek, všechny ladicí čáry: 120 FPS.
 
 ### Ovládání (úkol 6.2, 12/2026)
 - **Jen Commandy:** ovládání stav jen čte a posílá Commandy přes
@@ -1243,7 +1269,7 @@ Ověření VZHLEDU (s oknem, okno se samo zavře) – snímek obrazovky do PNG:
 "$GODOT" --path . --resolution 1600x900 -- --ticks=75 --debug --zoom=30 --screenshot=/cesta/shot.png
 ```
 Parametry za `--` (čte je `src/Game/Main.cs`): `--map=soubor.map`, `--ticks=N`
-(přetočit N kroků), `--zoom=výška kamery`, `--fog=tým` (−1 = bez mlhy),
+(přetočit N kroků), `--zoom=výška kamery`, `--focus=x,z` (bod pohledu), `--fog=tým` (−1 = bez mlhy),
 `--debug` (ladicí panel a všechny ladicí čáry), `--screenshot=cesta.png`,
 `--frames=N` (po kolika snímcích uložit, výchozí 90), `--select=unit|units|building`
 (po startu vybere vlastní bojovou jednotku / všechny vlastní jednotky / budovu –

@@ -1094,6 +1094,14 @@ strmého svahu; starší mapa bez výšky se načte; hash beze změny.
 Ověření snímkem obrazovky: jezero s mělčinou a břehem, skály, kopec,
 jednotka brodící se mělčinou.*
 
+Výsledek (12/2026): hotovo podle CLAUDE.md („Výška terénu a voda (úkol 6.5a)“),
+868 testů zelených (750 simulace + 118 prezentace), `--hud-check` v pořádku.
+- Data a formát: `terrain_looks.json` (`TerrainLookData`), `MapHeightLayer`, `MapHeightLoader`,
+  `MapSlopeCheck`; obě testovací mapy mají mírné kopce (2,5–4 m) a žádné varování,
+  jejich herní vrstva se nezměnila.
+- Logika: `TerrainHeights` (výška, sklon, plocha budovy, paprsek), `UnitGroundMode`.
+- Ověřeno snímky: jezero s mělčinou a břehem, skály, kopce, brodící se jednotky, mlha.
+
 **6.6 Hlavní menu a nastavení hry proti AI**
 Zadání: *Hlavní menu jako samostatná scéna: Nová hra, Multiplayer
 (zatím neaktivní, s popiskem „připravujeme“), Nastavení, Konec.
