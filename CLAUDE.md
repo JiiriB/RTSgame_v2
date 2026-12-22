@@ -1064,7 +1064,7 @@ Každé pravidlo má vlastní roli a vlastní fázi:
 - **Formát mapy verze 2:** nepovinný klíč `version` (chybí = 1) a nepovinná sekce
   `[visual.height]` – výšky rohů v **celých cm** (Sim nesmí používat float), `hodnota*počet`
   = opakování. Hodnoty v `/data/terrain_looks.json` (PROVIZORNÍ): hladina −0,15 m, dno
-  −0,5 / −2 m, skály 2 m + šum 0–1,5 m, let 3 m, limit svahu 40 %.
+  −0,5 / −2 m, skály 2 m + plynulý šum 0–1 m, svah skály 4 dlaždice, let 3 m, limit svahu 40 %.
 - **`TerrainHeights`** (`src/Game/Logic`) je jediný zdroj výšky pro síť, objekty, myš i kameru.
   Mřížka má krok ½ dlaždice: bod, kterého se dotýká souš, zůstává na úrovni souše, břeh
   a pata skály jsou proto celé ve vodní / skalní dlaždici a i jednodlaždicový brod má dno.
@@ -1072,8 +1072,12 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   z textury (R32F). Úhlopříčka trojúhelníků musí být stejná v `TerrainView` i `HeightAt`.
   Vrcholy se převádějí ze světové polohy (`skip_vertex_transform`), jinak mezi kusy
   problikávají tečky.
-- **Objekty:** chodec stojí na dně (brodí se), způsob pohybu, který smí do hluboké vody
-  (naval, hybrid), je na hladině, letec 3 m nad povrchem. Budova na průměru své plochy,
+- **Skály (rozhodnuto 12/2026):** pozvolné napojení na terén a hladký povrch, žádné hroty. Výška
+  roste podle vzdálenosti od kraje skály (`rock_slope_tiles`), šum je plynulý („value noise“)
+  a šrafování jen jemné. Celý svah leží ve skalních dlaždicích, průchozí zem je rovná.
+- **Objekty:** chodec stojí na dně (brodí se), **hybrid se brodí v mělké i hluboké vodě**
+  stejně hluboko (−0,5 m; rozhodnuto 12/2026 – jen vzhled, rychlost má ve vodě i na souši
+  stejnou), loď je na hladině, letec 3 m nad povrchem. Budova na průměru své plochy,
   podstava sahá k nejnižšímu bodu. Kroužky se na svahu zkosí. Co by zmizelo pod
   hladinou (ryby v hluboké vodě), plave.
 - **Myš:** `RtsCamera.TryGroundUnderMouse` protíná terén i hladinu (postup po paprsku + půlení);
