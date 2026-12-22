@@ -43,8 +43,11 @@ namespace Rts.Game.Logic
         /// <summary>Šířka sloupce hlášek (px); delší hláška se zalomí.</summary>
         public const float MessagesWidth = 440;
 
-        /// <summary>Kde začínají hlášky – podíl výšky obrazovky.</summary>
+        /// <summary>Kde začínají hlášky – podíl výšky obrazovky (na nízkém okně výš).</summary>
         private const float MessagesTopFraction = 0.35f;
+
+        /// <summary>Nejmenší výška sloupce hlášek: šest jednořádkových hlášek (px).</summary>
+        private const float MessagesMinHeight = 230;
 
         /// <summary>Strana čtverce minimapy: podíl výšky obrazovky a meze (px).</summary>
         private const float MinimapFraction = 0.25f;
@@ -63,22 +66,25 @@ namespace Rts.Game.Logic
             Screen = new HudRect(0, 0, width, height);
             ResourceBar = new HudRect(Margin, Margin, width - (2 * Margin), ResourceBarHeight);
 
-            // Minimapa: pravý dolní roh. Smí zabrat jen šířku, kterou nechá panel výběru.
+            // Minimapa: levý dolní roh. Smí zabrat jen šířku, kterou nechá panel výběru.
             float room = width - PanelWidth - (3 * Margin);
             float side = MathF.Floor(Math.Clamp(height * MinimapFraction, MinimapMinSide, MinimapMaxSide));
             side = Math.Max(MinimapMinSide, Math.Min(side, room));
-            Minimap = new HudRect(width - Margin - side, height - Margin - side, side, side);
+            Minimap = new HudRect(Margin, height - Margin - side, side, side);
 
-            // Panel výběru: uprostřed dole; na užší obrazovce se odsune doleva od minimapy.
-            float panelX = MathF.Floor(Math.Min((width - PanelWidth) / 2f, Minimap.X - Margin - PanelWidth));
-            SelectionPanel = new HudRect(Math.Max(Margin, panelX), height - Margin - PanelHeight, PanelWidth, PanelHeight);
+            // Panel výběru: uprostřed dole; na užší obrazovce se odsune doprava od minimapy.
+            float panelX = MathF.Floor(Math.Max((width - PanelWidth) / 2f, Minimap.Right + Margin));
+            SelectionPanel = new HudRect(panelX, height - Margin - PanelHeight, PanelWidth, PanelHeight);
 
-            // Hlášky: vlevo, od 35 % výšky až k panelu výběru.
-            float messagesTop = MathF.Floor(height * MessagesTopFraction);
-            Messages = new HudRect(Margin, messagesTop, MessagesWidth, SelectionPanel.Y - Margin - messagesTop);
+            // Hlášky: vlevo NAD minimapou. Na nízkém okně by mezi 35 % výšky a minimapou
+            // nebylo dost místa – sloupec se pak posune nahoru.
+            float messagesBottom = Minimap.Y - Margin;
+            float messagesTop = MathF.Floor(Math.Min(height * MessagesTopFraction, messagesBottom - MessagesMinHeight));
+            Messages = new HudRect(Margin, messagesTop, MessagesWidth, messagesBottom - messagesTop);
 
-            // Nápověda: těsně nad panelem i minimapou, uprostřed; hláškám uhne doprava.
-            float hintBottom = Math.Min(SelectionPanel.Y, Minimap.Y) - Margin;
+            // Nápověda: těsně nad panelem výběru, uprostřed; hláškám uhne doprava
+            // (sloupec hlášek je širší než minimapa, takže uhne i jí).
+            float hintBottom = SelectionPanel.Y - Margin;
             float hintX = Math.Max(MathF.Floor((width - HintWidth) / 2f), Messages.Right + Margin);
             Hint = new HudRect(hintX, hintBottom - HintHeight, HintWidth, HintHeight);
 
@@ -99,7 +105,7 @@ namespace Rts.Game.Logic
         /// <summary>Panel vybraných objektů dole uprostřed.</summary>
         public HudRect SelectionPanel { get; }
 
-        /// <summary>Čtverec minimapy v pravém dolním rohu.</summary>
+        /// <summary>Čtverec minimapy v levém dolním rohu.</summary>
         public HudRect Minimap { get; }
 
         /// <summary>Nápověda režimu (útok za pohybu, stavba) a důvod odmítnutí.</summary>

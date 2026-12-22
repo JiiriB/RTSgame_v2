@@ -48,7 +48,7 @@ namespace Rts.Game.Tests
 
         /// <summary>
         /// Panel výběru má stejnou velikost při každém rozlišení a na širší obrazovce je
-        /// přesně uprostřed; na nejužší se odsune doleva, aby se vešla minimapa.
+        /// přesně uprostřed; na nejužší se odsune doprava, aby se vešla minimapa.
         /// </summary>
         [Fact]
         public void SelectionPanel_HasOneSize()
@@ -61,7 +61,24 @@ namespace Rts.Game.Tests
             }
 
             Assert.Equal(1920 / 2f, HudLayout.For(1920, 1080).SelectionPanel.X + (HudLayout.PanelWidth / 2f));
-            Assert.True(HudLayout.For(1152, 648).SelectionPanel.X + (HudLayout.PanelWidth / 2f) < 1152 / 2f);
+            Assert.True(HudLayout.For(1152, 648).SelectionPanel.X + (HudLayout.PanelWidth / 2f) > 1152 / 2f);
+        }
+
+        /// <summary>
+        /// Minimapa je v levém dolním rohu a hlášky celé nad ní (rozhodnuto 12/2026);
+        /// i na nejnižším okně zbude místo na šest řádků hlášek.
+        /// </summary>
+        [Fact]
+        public void Minimap_IsBottomLeft_MessagesAboveIt()
+        {
+            foreach ((int width, int height) in new[] { (1152, 648), (1600, 900), (3840, 2160) })
+            {
+                HudLayout layout = HudLayout.For(width, height);
+                Assert.Equal(HudLayout.Margin, layout.Minimap.X);
+                Assert.Equal(height - HudLayout.Margin, layout.Minimap.Bottom);
+                Assert.True(layout.Messages.Bottom < layout.Minimap.Y);
+                Assert.True(layout.Messages.Height >= 230);
+            }
         }
 
         /// <summary>Překryv pozná společnou plochu, dotyk hranou ne – jinak by test výše nic neznamenal.</summary>

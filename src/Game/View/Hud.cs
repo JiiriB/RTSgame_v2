@@ -83,6 +83,12 @@ namespace Rts.Game.View
         /// <summary>Pravé tlačítko na minimapě: bod mapy (x, z) v dlaždicích.</summary>
         public event Action<Vector2>? MinimapCommand;
 
+        /// <summary>Levé tlačítko na minimapě v režimu útoku za pohybu: bod mapy (x, z).</summary>
+        public event Action<Vector2>? MinimapAttackMove;
+
+        /// <summary>Je zapnutý režim útoku za pohybu? (Minimapa podle něj mění význam levého tlačítka.)</summary>
+        public Func<bool> IsAttackMoveMode { get; set; } = () => false;
+
         /// <summary>
         /// Volá se, když HUD chce vybrat jednotky: klik na hlášku (živí stavitelé)
         /// nebo na ikonu v mřížce panelu výběru (jedna jednotka).
@@ -100,7 +106,8 @@ namespace Rts.Game.View
             selectionPanel = new SelectionPanelView { Name = "SelectionPanel", Session = Session, Selection = Selection };
             selectionPanel.UnitsRequested += units => UnitsRequested?.Invoke(units);
             AddChild(selectionPanel);
-            minimap = new MinimapView { Name = "Minimap", Session = Session, Camera = Camera, Terrain = Terrain, Entities = Entities };
+            minimap = new MinimapView { Name = "Minimap", Session = Session, Camera = Camera, Terrain = Terrain, Entities = Entities, IsAttackMoveMode = IsAttackMoveMode };
+            minimap.AttackMoveRequested += point => MinimapAttackMove?.Invoke(point);
             minimap.CommandRequested += point => MinimapCommand?.Invoke(point);
             AddChild(minimap);
             RefreshResources();

@@ -5,8 +5,9 @@ using Rts.Game.Logic;
 namespace Rts.Game.View
 {
     /// <summary>
-    /// Minimapa v pravém dolním rohu (úkol 6.5): obraz mapy z textury, obrys pohledu
+    /// Minimapa v levém dolním rohu (úkol 6.5): obraz mapy z textury, obrys pohledu
     /// kamery; levé tlačítko (i tažení) přesouvá kameru, pravé zadá příkaz do místa.
+    /// V režimu útoku za pohybu (klávesa A) zadá levé tlačítko útok za pohybu.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -15,7 +16,7 @@ namespace Rts.Game.View
     /// a překreslí se hned, jak se kamera pohne – jinak by při posunu poskakoval.
     /// </para>
     /// <para>
-    /// Uzel nic neposílá do simulace sám: pravé tlačítko jen ohlásí bod mapy a příkaz
+    /// Uzel nic neposílá do simulace sám: kliknutí jen ohlásí bod mapy a příkaz
     /// vytvoří <see cref="PlayerInput"/> stejnou cestou jako klik do mapy.
     /// </para>
     /// </remarks>
@@ -63,6 +64,12 @@ namespace Rts.Game.View
         /// <summary>Pravé tlačítko: bod mapy (x, z) v dlaždicích.</summary>
         public event Action<Vector2>? CommandRequested;
 
+        /// <summary>Je zapnutý režim útoku za pohybu? (Ptá se ovládání.)</summary>
+        public Func<bool> IsAttackMoveMode { get; set; } = () => false;
+
+        /// <summary>Levé tlačítko v režimu útoku za pohybu: bod mapy (x, z) v dlaždicích.</summary>
+        public event Action<Vector2>? AttackMoveRequested;
+
         /// <summary>Vytvoří obraz a obrys.</summary>
         public override void _Ready()
         {
@@ -108,9 +115,16 @@ namespace Rts.Game.View
             }
 
             UpdateOutline();
+
+            // Nad ovládacím prvkem platí JEHO kurzor, ne výchozí – křížek režimu útoku
+            // by jinak nad minimapou zmizel.
+            MouseDefaultCursorShape = IsAttackMoveMode() ? CursorShape.Cross : CursorShape.Arrow;
         }
 
-        /// <summary>Levé tlačítko a tažení = kamera, pravé = příkaz.</summary>
+        /// <summary>
+        /// Levé tlačítko a tažení = kamera (v režimu útoku za pohybu = cíl útoku),
+        /// pravé = příkaz.
+        /// </summary>
         /// <remarks>
         /// Godot posílá pohyb myši prvku, na kterém bylo tlačítko stisknuté, i když
         /// kurzor mezitím vyjede ven – tažení se proto nepřeruší na okraji minimapy.
@@ -119,8 +133,14 @@ namespace Rts.Game.View
         {
             if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left } left)
             {
-                movingCamera = left.Pressed;
-                if (left.Pressed)
+                bool attackMove = left.Pressed && IsAttackMoveMode();
+                movingCamera = left.Pressed && !attackMove;
+                if (attackMove)
+                {
+                    // Kamera zůstane, kde je – hráč jen posílá armádu.
+                    AttackMoveRequested?.Invoke(MapPoint(left.Position));
+                }
+                else if (left.Pressed)
                 {
                     Camera.SetFocus(MapPoint(left.Position));
                 }

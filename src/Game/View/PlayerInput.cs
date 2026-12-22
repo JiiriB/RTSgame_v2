@@ -231,8 +231,7 @@ namespace Rts.Game.View
                 case InputMode.AttackMove:
                     if (TryGroundPoint(mouse, out FixVec2 ground, out Vector3 marker))
                     {
-                        IssuedOrder order = OrderResolver.AttackMove(Session.World, Player, Session.CommandTick, Selection, ground);
-                        Issue(order, marker);
+                        IssueAttackMove(ground, marker);
                     }
 
                     SetMode(InputMode.Normal);
@@ -363,6 +362,25 @@ namespace Rts.Game.View
             IssuedOrder order = OrderResolver.Resolve(Session.World, Player, Session.CommandTick, Selection, PickTarget.None, ground);
             Issue(order, new Vector3(PositionInterpolator.ToFloat(ground.X), 0, PositionInterpolator.ToFloat(ground.Y)));
         }
+
+        /// <summary>Čeká levé tlačítko na cíl útoku za pohybu?</summary>
+        public bool IsAttackMoveMode => mode == InputMode.AttackMove;
+
+        /// <summary>
+        /// Útok za pohybu zadaný na minimapě (A + levé tlačítko, rozhodnuto 12/2026).
+        /// Stejně jako na mapě režim po zadání skončí.
+        /// </summary>
+        /// <param name="point">Bod mapy (x, z) v dlaždicích.</param>
+        public void AttackMoveAtMapPoint(Vector2 point)
+        {
+            // DETERMINISMUS: float se na Fix převádí jen tady, u hráče, který klikl.
+            FixVec2 ground = FixConvert.GroundPoint(point.X, point.Y, Session.Map);
+            IssueAttackMove(ground, new Vector3(PositionInterpolator.ToFloat(ground.X), 0, PositionInterpolator.ToFloat(ground.Y)));
+            SetMode(InputMode.Normal);
+        }
+
+        private void IssueAttackMove(FixVec2 ground, Vector3 marker)
+            => Issue(OrderResolver.AttackMove(Session.World, Player, Session.CommandTick, Selection, ground), marker);
 
         private void StartBuildMode()
         {

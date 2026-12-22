@@ -135,7 +135,8 @@ namespace Rts.Game.View
 
         /// <summary>
         /// Podstrčí Godotu kliknutí na minimapu (celá cesta událostí, ne jen výpočet):
-        /// levé musí přesunout kameru, pravé zařadit příkaz vybrané jednotce.
+        /// levé musí přesunout kameru, pravé zařadit příkaz vybrané jednotce,
+        /// A + levé útok za pohybu bez pohybu kamery.
         /// </summary>
         private int CheckMinimapClicks()
         {
@@ -169,6 +170,26 @@ namespace Rts.Game.View
             if (session.Scheduler.PendingCount != before + 1)
             {
                 problems += Report(size, "pravé tlačítko na minimapu nezadalo příkaz");
+            }
+
+            using (var key = new InputEventAction { Action = InputActions.AttackMove, Pressed = true })
+            {
+                GetViewport().PushInput(key, true);
+            }
+
+            Vector2 focus = Hud.Camera.Focus;
+            Click(rect.Position + (rect.Size / 4f), MouseButton.Left);
+            List<Rts.Sim.Commands.Command> commands = session.Scheduler.TakeFor(session.CommandTick);
+            if (commands.Count == 0 || commands[^1] is not Rts.Sim.Commands.AttackMoveCommand || Hud.Camera.Focus != focus)
+            {
+                problems += Report(size, "A + levé tlačítko na minimapu nezadalo útok za pohybu, nebo pohnulo kamerou");
+            }
+
+            // Režim po zadání skončil: další levé tlačítko už zase hýbe kamerou.
+            Click(rect.Position + (rect.Size / 4f), MouseButton.Left);
+            if (Hud.Camera.Focus == focus)
+            {
+                problems += Report(size, "po útoku za pohybu levé tlačítko nehýbe kamerou");
             }
 
             return problems;

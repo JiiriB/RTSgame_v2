@@ -230,7 +230,8 @@ namespace Rts.Game
 			// HUD (úkol 6.3): lišta surovin a hlášky; klik na hlášku „Stavitel nemá co
 			// těžit“ vybere stavitele přes ovládání (výběr je lokální, ne stav simulace).
 			// Minimapa (6.5): klik levým hýbe kamerou, pravým zadá příkaz přes ovládání.
-			hud = new Hud { Name = "Hud", Session = game, Selection = playerInput.Selection, Camera = rtsCamera, Terrain = terrain, Entities = entities };
+			hud = new Hud { Name = "Hud", Session = game, Selection = playerInput.Selection, Camera = rtsCamera, Terrain = terrain, Entities = entities, IsAttackMoveMode = () => playerInput.IsAttackMoveMode };
+			hud.MinimapAttackMove += point => playerInput.AttackMoveAtMapPoint(point);
 			hud.MinimapCommand += point => playerInput.CommandAtMapPoint(point);
 			hud.UnitsRequested += units => playerInput.SelectUnits(units);
 			AddChild(hud);
