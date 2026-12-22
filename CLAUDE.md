@@ -1154,11 +1154,12 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   z dat (`HudSamples`) – stejná velikost, obsah se vejde, nic se nepřekrývá, kliknutí
   na minimapu funguje. **Spusť ji po každé změně HUD i po přidání jednotky / budovy.**
 - Nejmenší okno je 1152 × 648 (menší hra nedovolí). Na užší obrazovce se panel výběru
-  odsune od středu doleva, aby se vešla minimapa.
+  odsune od středu doprava, aby se vešla minimapa.
 - Nápověda režimu (útok za pohybu, stavba) je nad panelem výběru (dřív přes něj);
   ladicí panel F3 je vpravo nahoře pod lištou. Dlouhá hláška se zalomí; když se hlášky
   nevejdou do sloupce, vynechají se nejstarší.
-- **Minimapa** – pravý dolní roh (PROVIZORNÍ), čtverec 25 % výšky okna (200–340 px, jen co
+- **Minimapa** – levý dolní roh (rozhodnuto 12/2026), hlášky jsou nad ní (na nízkém okně
+  začínají výš než ve 35 % výšky); čtverec 25 % výšky okna (200–340 px, jen co
   nechá panel výběru), nečtvercová mapa se zobrazí se zachovaným poměrem stran. Obraz (`MinimapImage`)
   má pixel na dlaždici a přepočítá se 5× za sekundu; obrys pohledu kamery je zvlášť
   a sleduje kameru každý snímek.
@@ -1167,7 +1168,8 @@ Každé pravidlo má vlastní roli a vlastní fázi:
   i v mlze plnou barvou), ložiska barvou z dat; značky mají aspoň 3 / 2 px na obrazovce.
 - **Ovládání:** levé tlačítko (i tažení) = kamera; pravé = příkaz do místa na zemi (jednotky
   pohyb, vybraná budova bod shromáždění), v režimu útoku za pohybu / stavby režim zruší.
-  Objekty se z minimapy nevybírají. Útok za pohybu klikem na minimapu zatím není.
+  **A + levé** = útok za pohybu do místa (rozhodnuto 12/2026), kamera se nepohne.
+  Objekty se z minimapy nevybírají.
 - Naměřeno: překreslení minimapy 1,1 ms (256 × 256) a 4,9 ms (512 × 512).
 
 ---

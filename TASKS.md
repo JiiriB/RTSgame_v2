@@ -1037,13 +1037,14 @@ i na mapě 512×512.*
 i budovu; jednotlivé části HUD se nesmí překrývat.*
 
 Výsledek (12/2026): hotovo podle CLAUDE.md („HUD – rozložení a minimapa (úkol 6.5)“),
-812 testů zelených (715 simulace + 97 prezentace).
+813 testů zelených (715 simulace + 98 prezentace).
 - Logika bez Godotu (testovaná): `MinimapMath` (převody pixel ↔ mapa), `MinimapImage`
   (obraz s mlhou), `HudLayout` + `HudRect` (rozložení HUD), `HudSamples` (nejnáročnější
   obsahy panelu); uzly `MinimapView` a `HudCheck` (`--hud-check`).
 - Opraveno z 6.4: panel výběru měnil velikost podle výběru; z 6.2: nápověda režimu
   se kreslila přes panel výběru; tažení kamery puštěné nad HUD zůstalo „viset“.
-- K rozhodnutí: roh minimapy (teď vpravo dole), útok za pohybu klikem na minimapu.
+- Rozhodnuto (12/2026): minimapa je vlevo dole, hlášky nad ní; A + levé tlačítko
+  na minimapě = útok za pohybu.
 
 **6.5a Výška terénu a voda (jen vzhled)**
 Kontext: mapa je zatím plochá. Rozhodnuto 12/2026: výška je **jen vizuální**
