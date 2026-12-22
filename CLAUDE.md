@@ -187,12 +187,19 @@ Pravidla:
   Nový povrch = nová data, ne kód.
 - Prezentace kreslí terén prolínáním povrchů (splatmap shader),
   vodu vlastním shaderem (mělká světlá a průhledná, hluboká tmavá).
-- Výška terénu je zatím jen vizuální.
+- **Výška terénu (rozhodnuto 12/2026): jen vizuální**, v grafické vrstvě
+  (výška v rozích dlaždic, úkol 6.5a). Simulace ji nezná – není ve stavu,
+  v hashi ani v uložené hře. Hloubku vody prezentace odvodí z herní vrstvy
+  (dno mělké a hluboké vody pod souší, hladina vyplní rozdíl), neprůchozí
+  dlaždice se zvednou jako skály. Herní výškové úrovně (útesy, rampy,
+  vidění z výšky) jsou pozdější úkol T.4.
 - Má-li vzhled mít herní efekt (např. „poušť zpomaluje“), je to
   nový **typ terénu** v herní vrstvě, ne grafika.
 
 - Otevřená otázka (zatím neřešit): budovy na vodě a na pobřeží (přístav).
-- Výšky terénu zatím ne.
+- **Terénní prvky a dominanty mapy** (např. kostra draka, úkol T.1): model
+  je jen vzhled, herní vliv má jen **maska plochy** v datech (neprůchozí
+  dlaždice = statická vrstva, známá všem od začátku). Otáčení jen po 90°.
 - Testovací mapy jsou textové soubory (znak = dlaždice), aby je šlo snadno
   generovat a číst.
 
@@ -1135,6 +1142,36 @@ Každé pravidlo má vlastní roli a vlastní fázi:
 
 ---
 
+### HUD – rozložení a minimapa (úkol 6.5, 12/2026)
+- **Části HUD se nepřekrývají:** místo všech částí (lišta, hlášky, panel výběru, minimapa,
+  nápověda, ladicí panel) počítá na jednom místě `HudLayout` (`src/Game/Logic`) z velikosti
+  okna. Nová část HUD = nový obdélník tam, nikdy vlastní kotvy v uzlu. Test
+  `HudLayoutTests` prochází velikosti 1152 × 648 až 3840 × 2160.
+- **Panel výběru má jedinou velikost 880 × 168 px** pro jednotku, víc jednotek i budovu
+  (do 6.5 se lišil: 640 × 112, 676 × 54, 675 × 134). Obsah je ořezaný do panelu, mřížka má
+  19 sloupců, „+N“ je v poslední buňce, důvod čekání výroby vedle nadpisu „Výroba“.
+- **Kontrola v okně `--hud-check`:** 5 velikostí okna × nejnáročnější obsahy pro všechny typy
+  z dat (`HudSamples`) – stejná velikost, obsah se vejde, nic se nepřekrývá, kliknutí
+  na minimapu funguje. **Spusť ji po každé změně HUD i po přidání jednotky / budovy.**
+- Nejmenší okno je 1152 × 648 (menší hra nedovolí). Na užší obrazovce se panel výběru
+  odsune od středu doleva, aby se vešla minimapa.
+- Nápověda režimu (útok za pohybu, stavba) je nad panelem výběru (dřív přes něj);
+  ladicí panel F3 je vpravo nahoře pod lištou. Dlouhá hláška se zalomí; když se hlášky
+  nevejdou do sloupce, vynechají se nejstarší.
+- **Minimapa** – pravý dolní roh (PROVIZORNÍ), čtverec 25 % výšky okna (200–340 px, jen co
+  nechá panel výběru), nečtvercová mapa se zobrazí se zachovaným poměrem stran. Obraz (`MinimapImage`)
+  má pixel na dlaždici a přepočítá se 5× za sekundu; obrys pohledu kamery je zvlášť
+  a sleduje kameru každý snímek.
+- **Mlha:** minimapa nemá vlastní pravidla – bere stejnou mlhu, `EntityView.ShownStatic`
+  a `ViewerPerspective.IsUnitVisible` jako mapa. Jednotky a budovy barvou hráče (budovy
+  i v mlze plnou barvou), ložiska barvou z dat; značky mají aspoň 3 / 2 px na obrazovce.
+- **Ovládání:** levé tlačítko (i tažení) = kamera; pravé = příkaz do místa na zemi (jednotky
+  pohyb, vybraná budova bod shromáždění), v režimu útoku za pohybu / stavby režim zruší.
+  Objekty se z minimapy nevybírají. Útok za pohybu klikem na minimapu zatím není.
+- Naměřeno: překreslení minimapy 1,1 ms (256 × 256) a 4,9 ms (512 × 512).
+
+---
+
 ## 5. Konvence
 
 - Identifikátory (třídy, metody, proměnné) **anglicky**, komentáře
@@ -1190,7 +1227,8 @@ Parametry za `--` (čte je `src/Game/Main.cs`): `--map=soubor.map`, `--ticks=N`
 `--debug` (ladicí panel a všechny ladicí čáry), `--screenshot=cesta.png`,
 `--frames=N` (po kolika snímcích uložit, výchozí 90), `--select=unit|units|building`
 (po startu vybere vlastní bojovou jednotku / všechny vlastní jednotky / budovu –
-snímky HUD).
+snímky HUD),
+`--hud-check` (změří části HUD při různých velikostech okna a skončí; kód 1 = problém).
 
 ## 7. Definice hotového úkolu
 

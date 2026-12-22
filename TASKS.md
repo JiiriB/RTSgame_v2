@@ -1033,6 +1033,59 @@ Klik levým = přesun kamery, pravým = příkaz pohybu. Obraz se aktualizuje
 několikrát za sekundu z textury, ne každý snímek. Musí fungovat
 i na mapě 512×512.*
 
+*Upřesnění (12/2026): panel výběru má stejnou velikost pro jednu jednotku, víc jednotek
+i budovu; jednotlivé části HUD se nesmí překrývat.*
+
+Výsledek (12/2026): hotovo podle CLAUDE.md („HUD – rozložení a minimapa (úkol 6.5)“),
+812 testů zelených (715 simulace + 97 prezentace).
+- Logika bez Godotu (testovaná): `MinimapMath` (převody pixel ↔ mapa), `MinimapImage`
+  (obraz s mlhou), `HudLayout` + `HudRect` (rozložení HUD), `HudSamples` (nejnáročnější
+  obsahy panelu); uzly `MinimapView` a `HudCheck` (`--hud-check`).
+- Opraveno z 6.4: panel výběru měnil velikost podle výběru; z 6.2: nápověda režimu
+  se kreslila přes panel výběru; tažení kamery puštěné nad HUD zůstalo „viset“.
+- K rozhodnutí: roh minimapy (teď vpravo dole), útok za pohybu klikem na minimapu.
+
+**6.5a Výška terénu a voda (jen vzhled)**
+Kontext: mapa je zatím plochá. Rozhodnuto 12/2026: výška je **jen vizuální**
+(varianta A) – simulace ji nezná, není ve stavu, v hashi ani v uložené hře.
+Výška ve hře (vyvýšená místa, útesy, rampy) je pozdější úkol T.4.
+Zadání: *Přidej do prezentace výšku terénu:*
+- *Výšková mřížka v grafické vrstvě mapy: jedna hodnota pro každý **roh**
+  dlaždice ((šířka + 1) × (výška + 1)), v metrech (1 dlaždice = 1 m).
+  Ve formátu mapy je nepovinná – chybí-li, je všude 0. Zvyš verzi formátu
+  mapy a starší mapy načti beze změny.*
+- *Automatická hloubka vody podle herní vrstvy: dno mělké vody a hluboké
+  vody leží pod souší (PROVIZORNÍ −0,5 m a −2 m, v datech, např.
+  `/data/terrain_looks.json`), na hranicích se výška plynule zaoblí (břeh).
+  Hladina je jedna rovina těsně pod úrovní souše (v datech), takže voda
+  rozdíl úrovní vyplní sama – autor mapy hloubku nekreslí.*
+- *Neprůchozí dlaždice (`blocked`) se automaticky zvednou jako skály / útesy
+  (výška v datech), s nepravidelností ze šumu se stálým seedem podle pozice
+  (stejný vzhled při každém spuštění).*
+- *Kopce z výškové mřížky jen mírné – simulace svahy nezná (jednotka jde
+  do kopce stejně rychle). Validace mapy ohlásí **varování** u svahu
+  strmějšího než limit v datech na průchozí dlaždici.*
+- *Terén jako síť (mesh) rozdělená na kusy (chunky, např. 32 × 32 dlaždic)
+  – kvůli výkonu a ořezu mimo obrazovku na mapě 512 × 512. Splatmap shader,
+  šrafování skal a mlha z 6.1 fungují na zvlněném terénu.*
+- *Jednotky, budovy a ložiska stojí na terénu (výška pod nimi se dopočítá
+  v prezentaci): pozemní jednotka v mělké vodě se **brodí** (stojí na dně,
+  je napůl ponořená), loď plave na hladině, letec letí v pevné výšce nad
+  terénem. Budova stojí na průměrné výšce své plochy.*
+- *Výběr myší a kliknutí na zem (6.2) i minimapa (6.5) počítají s výškou:
+  paprsek z kamery se protne s terénem, ne s rovinou.*
+- *Kamera drží odstup od terénu (nezajede do kopce).*
+- *Generátor testovacích map: přidej mírné kopce a ověř, že obě testovací
+  mapy projdou bez varování.*
+- *Simulace se nemění vůbec – test: hash zápasu na mapě s výškou a bez ní
+  je v každém kroku stejný.*
+
+*Testy (logika bez Godotu): výška rohu a výška v libovolném bodě dlaždice
+(interpolace); hloubka vody u břehu; průsečík paprsku s terénem; validace
+strmého svahu; starší mapa bez výšky se načte; hash beze změny.
+Ověření snímkem obrazovky: jezero s mělčinou a břehem, skály, kopec,
+jednotka brodící se mělčinou.*
+
 **6.6 Hlavní menu a nastavení hry proti AI**
 Zadání: *Hlavní menu jako samostatná scéna: Nová hra, Multiplayer
 (zatím neaktivní, s popiskem „připravujeme“), Nastavení, Konec.
@@ -1286,6 +1339,67 @@ každý příkaz z fronty dostane při spuštění vlastní `MoveOrderId`. Pří
 bez Shiftu frontu smaže. Zobrazení fronty v prezentaci (čáry mezi body).
 Navázat na pravidla pohybu (cílová místa jen u posledního bodu?) –
 podrobnosti probrat před začátkem. Testy, determinismus, uložení.*
+
+---
+
+## Pozdější fáze – Mapy a terén (po prototypu)
+
+**T.1 Terénní prvky a dominanty mapy**
+Kontext: vývojář chce vytvářet mapy s vlastními prvky, např. obří kostru
+draka uprostřed mapy. Velký 3D model (Tripo, `.glb`) je **vzhled**, ale
+jeho kosti mají v herní vrstvě blokovat pohyb – a mezi žebry může vést
+průchod (taktické úzké místo).
+Zadání: *Implementuj terénní prvky (doodady):*
+- *Definice v datech `/data/doodads/<id>.json`: model (scéna / `.glb`),
+  velikost v dlaždicích a **maska plochy** (textová mřížka znaků:
+  neprůchozí / průchozí / jen vzhled), volitelně výška prvku pro kameru
+  a stín. Nový prvek = nová data a model, ne kód.*
+- *Umístění v mapě: řádek `doodad <id> x y rotace`, rotace jen 0 / 90 /
+  180 / 270° (maska zůstane na mřížce, deterministicky).*
+- *Simulace čte **jen masku**: neprůchozí dlaždice prvku se stanou součástí
+  **statické** vrstvy (znají ji všechny týmy od začátku, počítají se
+  do oblastí dosažitelnosti, do pravidla C a do férovosti startů).
+  Model, rotace modelu a vzhled simulace nenačítá.*
+- *Validace mapy: prvek mimo mapu, překryv s ložiskem, startem nebo jiným
+  prvkem = chyba; průchod v masce užší než `MinPassageWidth` = varování.*
+- *Prezentace: model se postaví na terén (6.5a), mlha ho kreslí jako terén
+  (neprozkoumané = černé); zástupný model, pokud `.glb` chybí.*
+- *Testovací mapa „Dračí kostra“ (zástupný model): kostra uprostřed,
+  průchod pod žebry šířky 2–3 dlaždice, kolem krystaly dračího skla
+  (tematicky). Testy: jednotky obcházejí kosti a projdou pod žebry;
+  rotace masky; determinismus.*
+- *Pravidla pro modely z Tripo (měřítko 1 dlaždice = 1 m, pivot, směr −Z,
+  počet polygonů, LOD u velkých modelů) zapiš do CLAUDE.md.*
+
+**T.2 Mapa z obrázků (převodník)**
+Kontext: dokud není editor map (T.3), je nejrychlejší cesta k vlastní mapě
+nakreslit ji v libovolném grafickém programu.
+Zadání: *Nástroj `tools/MapFromImages`: z PNG vrstev vytvoří soubor mapy –
+herní vrstva (barva = typ terénu), povrchy (barva = povrch ze
+`surfaces.json`), výška (odstíny šedi = metry), ložiska, starty a terénní
+prvky (barevné značky nebo doplňkový textový soubor). Převodní tabulka
+barev v datech. Výstup projde validací mapy a vypíše zprávu (chyby,
+varování, férovost startů, pravidlo C). Testy na malých obrázcích.*
+
+**T.3 Editor map**
+Zadání: *Editor map jako samostatná scéna hry (položka v hlavním menu):
+malování typu terénu, povrchů a výšky štětcem, umisťování ložisek, startů
+a terénních prvků (T.1) s otáčením, zrcadlení / otočení mapy pro férové
+starty (2, 4, 8 hráčů), průběžná validace (chyby, varování, férovost,
+pravidlo C) se zvýrazněním míst na mapě, zkušební spuštění mapy, uložení
+a načtení. Zpět / znovu (undo / redo). Později sdílení map (Steam
+Workshop) – zatím jen připravit formát (název, autor, počet hráčů,
+náhled). Před začátkem předlož návrh rozsahu a pořadí.*
+
+**T.4 Výškové úrovně ve hře (vyvýšená místa)**
+Kontext: rozhodnuto 12/2026 – výška je zatím jen vzhled (6.5a). Herní
+výška je pozdější rozhodnutí o designu.
+Zadání: *Nejdřív se mnou proberte návrh (bez kódu): diskrétní úrovně
+terénu odvozené z výšky, útesy (hrana mezi úrovněmi blokuje pohyb) a rampy,
+vidění (jednotka dole nevidí na vyšší úroveň bez vlastní jednotky nahoře –
+dopad na mlhu války), souboj (např. postih střelby do kopce), dopad na
+hledání cesty, oblasti dosažitelnosti, flow fieldy, HPA* (7.0), hash,
+uloženou hru a výkon. Teprve po schválení implementace s testy.*
 
 ---
 
