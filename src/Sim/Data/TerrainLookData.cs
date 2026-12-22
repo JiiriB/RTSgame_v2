@@ -19,6 +19,9 @@ namespace Rts.Sim.Data
         /// <summary>Největší povolená výška nebo hloubka v datech (m).</summary>
         private static readonly Fix MaxMetres = Fix.FromInt(20);
 
+        /// <summary>Nejdelší svah skály – kolem každého bodu skály se prohledává okolí této velikosti.</summary>
+        private static readonly Fix MaxRockSlope = Fix.FromInt(8);
+
         /// <summary>Největší povolený limit svahu (%).</summary>
         private const int MaxSlopeLimit = 1000;
 
@@ -40,6 +43,9 @@ namespace Rts.Sim.Data
 
         /// <summary>Nepravidelnost skal: náhodný přídavek výšky 0 až tolik.</summary>
         public Fix RockNoise { get; private init; }
+
+        /// <summary>Na kolika dlaždicích od kraje skála vystoupá do plné výšky (větší = pozvolnější svah).</summary>
+        public Fix RockSlopeTiles { get; private init; }
 
         /// <summary>Výška letu letců nad terénem (dostřel se dál měří ve 2D).</summary>
         public Fix FlyHeight { get; private init; }
@@ -72,6 +78,7 @@ namespace Rts.Sim.Data
                 DeepDepth = reader.ReadFix("deep_depth", Fix.Zero, MaxMetres),
                 RockHeight = reader.ReadFix("rock_height", Fix.Zero, MaxMetres),
                 RockNoise = reader.ReadFix("rock_noise", Fix.Zero, MaxMetres),
+                RockSlopeTiles = reader.ReadFix("rock_slope_tiles", Fix.Half, MaxRockSlope),
                 FlyHeight = reader.ReadFix("fly_height", Fix.Zero, MaxMetres),
                 MaxSlopePercent = reader.ReadInt("max_slope_percent", 1, MaxSlopeLimit),
             };

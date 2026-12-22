@@ -97,7 +97,8 @@ Jen pro prezentaci (úkol 6.5a), v metrech (1 dlaždice = 1 m), zlomky jako text
 |---|---|
 | `water_level` | výška hladiny (záporná = pod souší) |
 | `shallow_depth`, `deep_depth` | hloubka dna pod souší (kladná) |
-| `rock_height`, `rock_noise` | zvednutí neprůchozích dlaždic a náhodný přídavek 0 až tolik |
+| `rock_height`, `rock_noise` | výška neprůchozích dlaždic a plynulý náhodný přídavek 0 až tolik |
+| `rock_slope_tiles` | na kolika dlaždicích od kraje skála vystoupá do plné výšky (větší = pozvolnější) |
 | `fly_height` | výška letu letců |
 | `max_slope_percent` | nejstrmější svah bez varování (100 = 45°) |
 

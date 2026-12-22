@@ -109,8 +109,10 @@ void fragment() {
 	vec2 look = texture(terrain_look, map_uv).rg;
 
 	// Skály: ztmavit a přidat šikmé šrafování, aby byly neprůchozí místa poznat.
-	float hatch = step(0.5, fract((tile.x + tile.y) * 1.5));
-	color = mix(color, color * mix(0.30, 0.45, hatch), look.g);
+	// Šrafy jsou jen jemné a s plynulým okrajem: překážku ukazuje hlavně výška skály (6.5a),
+	// ostré pruhy by z hladkého povrchu opticky dělaly hrubý.
+	float hatch = 0.5 + 0.5 * sin((tile.x + tile.y) * 1.5 * TAU);
+	color = mix(color, color * mix(0.46, 0.54, hatch), look.g);
 
 	// Dno pod vodou: tmavší a do modra (voda nad ním je průhledná).
 	float under_water = step(0.01, look.r) * smoothstep(0.0, 0.4, water_level - world_pos.y);

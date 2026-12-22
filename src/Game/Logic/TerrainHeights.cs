@@ -43,6 +43,15 @@ namespace Rts.Game.Logic
         /// <summary>Kolem 0 = plochá souš; o tolik smí být bod paprsku nad povrchem mapy.</summary>
         private const float Margin = 0.01f;
 
+        /// <summary>
+        /// Rozteč bodů šumu skal (dlaždice): velké vlny dělají hřbety, malé drobné hrboly.
+        /// Podíl malých vln je nízký, aby povrch zůstal hladký.
+        /// </summary>
+        private const float RockWave = 5f;
+        private const float RockDetailWave = 2.5f;
+        private const float RockDetailShare = 0.25f;
+
+        private readonly float wadeHeight;
         private readonly int width;
         private readonly int height;
         private readonly int columns;
@@ -67,6 +76,7 @@ namespace Rts.Game.Logic
             rows = (height * PointsPerTile) + 1;
             WaterLevel = PositionInterpolator.ToFloat(data.WaterLevel);
             FlyHeight = PositionInterpolator.ToFloat(data.FlyHeight);
+            wadeHeight = -PositionInterpolator.ToFloat(data.ShallowDepth);
 
             var byTerrain = new TerrainLook[map.Movement.TerrainTypes.Count];
             for (int i = 0; i < byTerrain.Length; i++)
@@ -176,13 +186,14 @@ namespace Rts.Game.Logic
             => (uint)movementIndex < (uint)unitModes.Length ? unitModes[movementIndex] : UnitGroundMode.Walk;
 
         /// <summary>
-        /// Výška, ve které jednotka stojí: chodec na dně (v mělčině se brodí), loď
-        /// a hybrid na hladině, letec v pevné výšce nad povrchem.
+        /// Výška, ve které jednotka stojí: chodec na dně (v mělčině se brodí), hybrid se
+        /// brodí i v hluboké vodě (nejníž na dně mělčiny), loď na hladině, letec v pevné výšce nad povrchem.
         /// </summary>
         public float UnitBase(int movementIndex, float x, float z) => ModeOf(movementIndex) switch
         {
             UnitGroundMode.Fly => SurfaceAt(x, z) + FlyHeight,
             UnitGroundMode.Float => SurfaceAt(x, z),
+            UnitGroundMode.Wade => MathF.Max(HeightAt(x, z), wadeHeight),
             _ => HeightAt(x, z),
         };
 
@@ -283,7 +294,8 @@ namespace Rts.Game.Logic
         /// <summary>
         /// Výška bodu mřížky ze všech dlaždic, které se ho dotýkají (střed 1, hrana 2, roh 4).
         /// Dotýká-li se souše, zůstane na úrovni souše – břeh i pata skály se vejdou do vodní
-        /// a skalní dlaždice, takže průchozí zem je rovná. Jinak průměr úrovní = plynulý přechod.
+        /// a skalní dlaždice, takže průchozí zem je rovná. Voda = průměr úrovní (plynulý
+        /// přechod), skála stoupá podle vzdálenosti od svého kraje (<see cref="RockAt"/>).
         /// </summary>
         private float ComputePoint(int column, int row, TerrainLookData data)
         {
@@ -295,7 +307,6 @@ namespace Rts.Game.Logic
             float sum = 0;
             int count = 0;
             bool rock = false;
-            bool water = false;
             for (int y = Math.Max(0, y0); y <= Math.Min(height - 1, y1); y++)
             {
                 for (int x = Math.Max(0, x0); x <= Math.Min(width - 1, x1); x++)
@@ -307,25 +318,66 @@ namespace Rts.Game.Logic
                     }
 
                     rock |= look == TerrainLook.Blocked;
-                    water |= look != TerrainLook.Blocked;
-                    sum += look switch
-                    {
-                        TerrainLook.ShallowWater => -PositionInterpolator.ToFloat(data.ShallowDepth),
-                        TerrainLook.DeepWater => -PositionInterpolator.ToFloat(data.DeepDepth),
-                        _ => PositionInterpolator.ToFloat(data.RockHeight),
-                    };
+                    sum -= PositionInterpolator.ToFloat(look == TerrainLook.DeepWater ? data.DeepDepth : data.ShallowDepth);
                     count++;
                 }
             }
 
-            if (rock && water)
+            // Na hranici skály s vodou je vzdálenost od kraje 0, takže vyjde úroveň země.
+            return rock ? hill + RockAt(column, row, data) : sum / count;
+        }
+
+        /// <summary>
+        /// Výška skály nad zemí: na kraji 0, do plné výšky vystoupá po
+        /// <c>rock_slope_tiles</c> dlaždicích.
+        /// </summary>
+        /// <remarks>
+        /// Technika „pole vzdáleností“ (distance field): výška je funkcí vzdálenosti od kraje,
+        /// takže svah navazuje na zem a obrys schodů z dlaždic se uvnitř zaoblí. Čtvrtina
+        /// sinusoidy stoupá u paty rychleji a nahoře se vyrovná – i úzká zeď, která do plné
+        /// výšky nedojde, tak zůstane zřetelnou překážkou.
+        /// </remarks>
+        private float RockAt(int column, int row, TerrainLookData data)
+        {
+            float slope = PositionInterpolator.ToFloat(data.RockSlopeTiles);
+            float x = column / (float)PointsPerTile;
+            float y = row / (float)PointsPerTile;
+            float nearest = slope;
+            for (int ty = Math.Max(0, (int)MathF.Floor(y - slope)); ty <= Math.Min(height - 1, (int)(y + slope)); ty++)
             {
-                return hill;
+                for (int tx = Math.Max(0, (int)MathF.Floor(x - slope)); tx <= Math.Min(width - 1, (int)(x + slope)); tx++)
+                {
+                    if (looks[(ty * width) + tx] != TerrainLook.Blocked)
+                    {
+                        // Vzdálenost od nejbližšího bodu dlaždice, která není skála.
+                        float dx = MathF.Max(0f, MathF.Max(tx - x, x - tx - 1));
+                        float dy = MathF.Max(0f, MathF.Max(ty - y, y - ty - 1));
+                        nearest = MathF.Min(nearest, MathF.Sqrt((dx * dx) + (dy * dy)));
+                    }
+                }
             }
 
-            return water
-                ? sum / count
-                : hill + (sum / count) + (Noise(column, row) * PositionInterpolator.ToFloat(data.RockNoise));
+            float noise = ((1f - RockDetailShare) * SmoothNoise(x / RockWave, y / RockWave))
+                + (RockDetailShare * SmoothNoise(x / RockDetailWave, y / RockDetailWave));
+            float top = PositionInterpolator.ToFloat(data.RockHeight) + (noise * PositionInterpolator.ToFloat(data.RockNoise));
+            return top * MathF.Sin(MathF.PI / 2f * nearest / slope);
+        }
+
+        /// <summary>
+        /// Plynulý šum 0–1 („value noise“): náhodné hodnoty jen v celých bodech, mezi nimi
+        /// hladký přechod. Náhoda v každém bodě sítě zvlášť dělala ze skal ostré hroty.
+        /// </summary>
+        private static float SmoothNoise(float x, float y)
+        {
+            int cx = (int)x;
+            int cy = (int)y;
+            float fx = x - cx;
+            float fy = y - cy;
+            fx = fx * fx * (3f - (2f * fx));
+            fy = fy * fy * (3f - (2f * fy));
+            float top = Noise(cx, cy) + ((Noise(cx + 1, cy) - Noise(cx, cy)) * fx);
+            float bottom = Noise(cx, cy + 1) + ((Noise(cx + 1, cy + 1) - Noise(cx, cy + 1)) * fx);
+            return top + ((bottom - top) * fy);
         }
 
         /// <summary>
@@ -342,7 +394,10 @@ namespace Rts.Game.Logic
             }
         }
 
-        /// <summary>Způsoby pohybu podle dat: bez hledání cesty letí, kdo smí do hluboké vody plave, ostatní chodí.</summary>
+        /// <summary>
+        /// Způsoby pohybu podle dat: bez hledání cesty letí; kdo smí do hluboké vody, plave –
+        /// a smí-li i na souš (hybrid), brodí se; ostatní chodí.
+        /// </summary>
         private static UnitGroundMode[] ClassifyMovement(MovementRules movement, TerrainLook[] byTerrain)
         {
             var modes = new UnitGroundMode[movement.MovementTypes.Count];
@@ -354,13 +409,15 @@ namespace Rts.Game.Logic
                     continue;
                 }
 
+                bool deep = false;
+                bool land = false;
                 for (int t = 0; t < byTerrain.Length; t++)
                 {
-                    if (byTerrain[t] == TerrainLook.DeepWater && movement.IsPassable(m, t))
-                    {
-                        modes[m] = UnitGroundMode.Float;
-                    }
+                    deep |= byTerrain[t] == TerrainLook.DeepWater && movement.IsPassable(m, t);
+                    land |= byTerrain[t] == TerrainLook.Ground && movement.IsPassable(m, t);
                 }
+
+                modes[m] = !deep ? UnitGroundMode.Walk : land ? UnitGroundMode.Wade : UnitGroundMode.Float;
             }
 
             return modes;

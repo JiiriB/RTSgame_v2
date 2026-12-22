@@ -66,7 +66,7 @@ namespace Rts.Game.Tests
         }
 
         /// <summary>
-        /// Skály se zvednou aspoň o základní výšku, nejsou rovné (šum), ale při každém
+        /// Skály uprostřed dosáhnou aspoň základní výšky, nejsou rovné (šum), ale při každém
         /// vytvoření vyjdou stejně; sousední průchozí dlaždice zůstane rovná.
         /// </summary>
         [Fact]
@@ -76,10 +76,33 @@ namespace Rts.Game.Tests
             TerrainHeights a = Create(terrain);
             TerrainHeights b = Create(terrain);
             Assert.True(a.Points.SequenceEqual(b.Points));
-            Assert.InRange(a.HeightAt(35.5f, 35.5f), 2f, 3.5f);
+            Assert.InRange(a.HeightAt(35.5f, 35.5f), 2f, 3f);
             Assert.NotEqual(a.HeightAt(35.5f, 35.5f), a.HeightAt(36.5f, 35.5f));
             Near(0f, a.HeightAt(29.5f, 35.5f));
             Near(0f, a.HeightAt(30f, 35.5f));
+        }
+
+        /// <summary>
+        /// Vzhled skal (rozhodnuto 12/2026): pozvolný svah od kraje a hladký povrch bez hrotů –
+        /// sousední body sítě se neliší o víc než pata svahu. Úzká zeď je přesto dobře vidět.
+        /// </summary>
+        [Fact]
+        public void Rocks_AreSmoothWithGentleFoot()
+        {
+            TerrainHeights heights = Create((x, y) => (x >= 30 && x < 50 && y >= 30 && y < 50) || (x == 70 && y > 30 && y < 50) ? '#' : '.');
+            float foot = heights.HeightAt(30.5f, 40.5f);
+            Assert.InRange(foot, 0.3f, 0.65f);
+            for (float x = 29f; x < 50.5f; x += 0.5f)
+            {
+                Assert.InRange(MathF.Abs(heights.HeightAt(x + 0.5f, 40.5f) - heights.HeightAt(x, 40.5f)), 0f, 0.65f);
+            }
+
+            for (float x = 34f; x < 45.5f; x += 0.5f)
+            {
+                Assert.InRange(MathF.Abs(heights.HeightAt(x + 0.5f, 40.5f) - heights.HeightAt(x, 40.5f)), 0f, 0.25f);
+            }
+
+            Assert.InRange(heights.HeightAt(70.5f, 40.5f), 0.3f, 0.65f);
         }
 
         /// <summary>
@@ -113,15 +136,24 @@ namespace Rts.Game.Tests
             Near(50f + heights.WaterLevel, z);
         }
 
-        /// <summary>Chodec se brodí po dně, loď a hybrid jsou na hladině, letec drží výšku nad povrchem.</summary>
-        [Fact]
-        public void Units_StandByMovementType()
+        /// <summary>
+        /// Chodec se brodí po dně mělčiny, hybrid se brodí stejně hluboko v mělké i hluboké vodě
+        /// (rozhodnuto 12/2026), loď je na hladině, letec drží výšku nad povrchem.
+        /// </summary>
+        [Theory]
+        [InlineData('~')]
+        [InlineData('W')]
+        public void Units_StandByMovementType(char water)
         {
-            TerrainHeights heights = Create((x, y) => '~');
+            TerrainHeights heights = Create((x, y) => water);
             float Base(string movement) => heights.UnitBase(TestMaps.Movement(movement), 50.5f, 50.5f);
-            Near(-0.5f, Base("ground"));
+            if (water == '~')
+            {
+                Near(-0.5f, Base("ground"));
+            }
+
             Near(heights.WaterLevel, Base("naval"));
-            Near(heights.WaterLevel, Base("hybrid"));
+            Near(-0.5f, Base("hybrid"));
             Near(heights.WaterLevel + heights.FlyHeight, Base("air"));
         }
 

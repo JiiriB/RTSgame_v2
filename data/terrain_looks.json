@@ -3,7 +3,8 @@
   "shallow_depth": "1/2",
   "deep_depth": 2,
   "rock_height": 2,
-  "rock_noise": "3/2",
+  "rock_noise": 1,
+  "rock_slope_tiles": 4,
   "fly_height": 3,
   "max_slope_percent": 40
 }
